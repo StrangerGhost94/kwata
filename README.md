@@ -104,7 +104,7 @@ Start the server (`npm start`), then:
 1. In Relworx, create an API key, edit it and authorize your business account, and add the server's outbound IPs under the business account's **API Authorized IPs**. Relworx support must also switch on API access and UGX for the account.
 2. Set `RELWORX_API_KEY` and `RELWORX_ACCOUNT_NO` on Railway.
 3. In the business account settings, set the webhook URL to `https://YOUR-DOMAIN/api/payments/relworx/webhook`.
-4. Cards: once Relworx enables Visa/Mastercard, set **Auto Return** to `https://YOUR-DOMAIN/api/payments/relworx/return` and `RELWORX_CARDS=on`.
+4. Cards: ask Relworx to enable Visa/Mastercard and set **Auto Return** to `https://YOUR-DOMAIN/api/payments/relworx/return`. Cards are offered whenever Relworx is set up; `RELWORX_CARDS=off` hides them.
 
 Payments are only credited after Flytte asks Relworx itself; webhooks and returns just trigger that check. Before a prompt is sent, the app shows the name Mobile Money has for the number.
 

@@ -87,7 +87,7 @@ r.get('/config', wrap(async (req, res) => {
   res.json({
     services: Object.entries(s.services).filter(([, v]) => v.enabled).map(([id, v]) => ({ id, name: v.name, icon: v.icon, vehicle: v.vehicle, seats: v.seats, blurb: v.blurb })),
     paymentsLive: payments.enabled() || payments.relworx(),   // real payments (Relworx Mobile Money and/or Flutterwave)
-    cardPayments: payments.cards(),              // cards through Relworx (RELWORX_CARDS=on)
+    cardPayments: payments.cards(),              // cards through Relworx (off with RELWORX_CARDS=off)
     paymentsAvailable: payments.available(),     // Mobile Money / card / top-ups can be used (live or local demo)
     paymentsDemo: payments.demo(),
     smsLogin: sms.enabled() || wa.enabled() || tg.enabled(), // sign in with a one-time code instead of a password
@@ -1548,7 +1548,7 @@ r.post('/split/:token/pay', limit(10, 10 * 60e3), wrap(async (req, res) => {
 // The payer comes back from a card checkout: Flutterwave sends them to GET /payments/callback?tx_ref=…,
 // Relworx POSTs to /payments/relworx/return (its "Auto Return"). Either way we ask the provider ourselves.
 async function paymentReturn(ref, req, res) {
-  const code = req.method === 'POST' ? 303 : 302;   // after a POST, the browser must come back with a GET
+  const code = req.method === 'POST' || /relworx/.test(req.path) ? 303 : 302;   // after a POST, the browser must come back with a GET
   ref = String(ref || '').slice(0, 80);
   const result = /^(?:FLY|KWT)-(TOP|TRP|DBT|SPL|PAS|BIZ)-\d+-[0-9a-f]{8}$/.test(ref) ? await payments.verifyAndApply(ref) : { ok: false };
   const p = ref && await db.one('SELECT * FROM payments WHERE tx_ref = $1', [ref]);
@@ -1558,7 +1558,7 @@ async function paymentReturn(ref, req, res) {
     const sp = await db.one('SELECT token FROM fare_splits WHERE trip_id = $1', [p.trip_id]);
     return res.redirect(code, `/split/${sp ? sp.token : ''}?payment=${outcome}`);
   }
-  res.redirect(code, `${p && p.purpose === 'debt' ? '/driver' : p && p.purpose === 'company' ? '/business' : '/'}?payment=${outcome}`);
+  res.redirect(code, `${p && p.purpose === 'debt' ? '/driver' : p && ['company', 'company_topup'].includes(p.purpose) ? '/business' : '/'}?payment=${outcome}`);
 }
 r.get('/payments/callback', wrap(async (req, res) => paymentReturn(req.query.tx_ref, req, res)));
 r.all('/payments/relworx/return', limit(60, 60e3), express.urlencoded({ extended: false, limit: '16kb' }), wrap(async (req, res) => {

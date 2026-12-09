@@ -1,4 +1,4 @@
-// Relworx extras, against a simulated Relworx (its own Flytte server and data folder, RELWORX_CARDS=on):
+// Relworx extras, against a simulated Relworx (its own Flytte server and data folder, RELWORX_CARDS=on, the default):
 //   - cards: a card top-up opens Relworx's Visa/Mastercard page; coming back credits once, after asking
 //     Relworx; a status answer for another payment credits nothing; when the status check doesn't know
 //     the reference, the account's transaction list confirms it; cards under UGX 2,000 are refused;
@@ -68,7 +68,7 @@ const balance = async (t) => (await call('/wallet', null, t)).body.balance;
   try {
     for (let i = 0; i < 60 && !/running on/.test(log); i++) await sleep(250);
     const cfg = (await call('/config')).body;
-    ok(cfg.paymentsLive && cfg.cardPayments === true, 'with RELWORX_CARDS=on, cards are offered');
+    ok(cfg.paymentsLive && cfg.cardPayments === true, 'with Relworx set, cards are offered');
 
     const rider = (await call('/auth/register', { name: 'Card Rider', phone: '0772' + rnd().slice(0, 6), password: 'secret1' })).body;
 

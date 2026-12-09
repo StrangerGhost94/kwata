@@ -3,8 +3,8 @@
 //     PIN prompt to the payer's phone; the payment stays "pending" until Relworx's own status check says
 //     it succeeded. Its webhook and a background check only trigger that check; nothing is credited from
 //     what a webhook says.
-//   - Cards through Relworx's hosted Visa/Mastercard page once Relworx has switched cards on for the
-//     account (RELWORX_CARDS=on). Relworx sends the payer back to /api/payments/relworx/return, and the
+//   - Cards through Relworx's hosted Visa/Mastercard page whenever Relworx is set up (RELWORX_CARDS=off
+//     turns them off). Relworx sends the payer back to /api/payments/relworx/return, and the
 //     payment is confirmed by asking Relworx with our own reference.
 //   - Mobile Money through Flutterwave Standard checkout (FLW_SECRET_KEY) only when Relworx isn't set up.
 //     Cards are Relworx only.
@@ -21,7 +21,7 @@ const RW_ACC = process.env.RELWORX_ACCOUNT_NO || '';
 const RW_URL = (process.env.RELWORX_URL || 'https://payments.relworx.com').replace(/\/+$/, '');
 const enabled = () => !!FLW_KEY;
 const relworx = () => !!(RW_KEY && RW_ACC);
-const relworxCards = () => relworx() && /^(on|true|1|yes)$/i.test(process.env.RELWORX_CARDS || '');
+const relworxCards = () => relworx() && !/^(off|false|0|no)$/i.test(process.env.RELWORX_CARDS || '');   // on unless RELWORX_CARDS=off
 const RW_MAX = 5000000;      // Relworx's per-payment limit in UGX, for Mobile Money and cards
 const RW_CARD_MIN = 2000;    // Relworx's smallest card payment in UGX
 const demo = () => {
