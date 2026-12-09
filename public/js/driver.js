@@ -211,6 +211,11 @@
     sock.on('trip:offer_expired', ({ id }) => { if (S.offer && S.offer.id === id) closeOffer(); });
     sock.on('trip:update', onTrip);
     sock.on('toast', (m) => K.toast(m.text));
+    // A cash out was paid (or didn't go through): refresh Earnings if it's open.
+    sock.on('earnings:update', () => {
+      const pg = document.querySelector('.page[data-tabpage="earnings"] .page-inner');
+      if (pg) drawEarnings(pg, true); else loadEarnings().catch(() => {});
+    });
     sock.on('chat:message', onChat);
     sock.on('driver:forced_offline', () => { S.online = false; render(); K.toast('You were taken offline by Flytte support.'); });
     sock.on('driver:status', () => location.reload());
@@ -872,6 +877,7 @@
     old.forEach((p) => p.remove());                 // only after the new page is in place: no gap to see through
   }
 
+  const CASHOUT = { pending: ['Waiting', 'warn'], sending: ['On its way', 'warn'], paid: ['Paid', 'ok'], failed: ['Didn’t go through', 'bad'], rejected: ['Rejected', 'bad'] };
   // Earnings were loaded when the app opened: show them instantly, refresh in the background.
   async function drawEarnings(el, fresh = false) {
     if (!S.earnings || fresh) await loadEarnings();
@@ -908,7 +914,7 @@
         <label for="wamt">Cash out to ${K.esc(prettyPhone(e.momoNumber))}</label>
         <div class="row"><input id="wamt" class="fill" type="number" inputmode="numeric" min="${S.config.minWithdrawal}" value="${Math.max(0, e.balance)}"><button class="btn btn-primary" id="wd">Cash out</button></div>
         <p class="error" id="err"></p></div>
-      ${e.withdrawals.length ? `<h3 style="margin-top:18px">Cash outs</h3>${e.withdrawals.map((w) => `<div class="tx"><span>${K.when(w.created_at)}</span><span>${K.ugx(w.amount)} <span class="badge ${w.status === 'paid' ? 'ok' : w.status === 'rejected' ? 'bad' : 'warn'}">${w.status}</span></span></div>`).join('')}` : ''}
+      ${e.withdrawals.length ? `<h3 style="margin-top:18px">Cash outs</h3>${e.withdrawals.map((w) => { const st = CASHOUT[w.status] || [w.status, 'warn']; return `<div class="tx"><span>${K.when(w.created_at)}${w.status === 'failed' ? '<br><span class="tiny faint">Back in your balance</span>' : ''}</span><span>${K.ugx(w.amount)} <span class="badge ${st[1]}">${st[0]}</span></span></div>`; }).join('')}` : ''}
       <h3 style="margin-top:18px">Trips</h3>
       <div class="seg-tabs" id="tr"><button aria-pressed="true" data-d="1">Today</button><button aria-pressed="false" data-d="7">7 days</button><button aria-pressed="false" data-d="30">30 days</button></div>
       <div id="tlist">${K.skeleton('list', 2)}</div>

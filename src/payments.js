@@ -320,4 +320,4 @@ function webhookAuthentic(req) {
   return FLW_HASH.length > 0 && got.length === want.length && crypto.timingSafeEqual(got, want);
 }
 
-module.exports = { chosenPhone, enabled, relworx, relworxCards, momoName, cards, checkPending, demo, available, PaymentsUnavailable, createCheckout, verifyAndApply, webhookAuthentic, _applyPayment: applyPayment };
+module.exports = { relworxCall, relworxAccount: () => RW_ACC, NET_PREFIX, chosenPhone, enabled, relworx, relworxCards, momoName, cards, checkPending, demo, available, PaymentsUnavailable, createCheckout, verifyAndApply, webhookAuthentic, _applyPayment: applyPayment };

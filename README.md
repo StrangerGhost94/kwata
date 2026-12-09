@@ -117,7 +117,7 @@ Without keys, **local development** runs in test mode (payments succeed instantl
 2. Set `FLW_SECRET_KEY` on Railway.
 3. In Flutterwave → Settings → Webhooks, set the URL to `https://YOUR-DOMAIN/api/payments/webhook` and a secret hash; put the same hash in `FLW_WEBHOOK_HASH`.
 
-Driver payouts are currently sent by your team by Mobile Money and marked paid in admin. Automating them uses Flutterwave's Transfers API — a natural next step.
+**Driver cash outs** are paid by Relworx ("send payment") from the business account's UGX wallet: in Admin → Cash outs, **Approve & send** sends it to the driver's MTN or Airtel number, and it shows *paid* only once Relworx confirms; a failed payout goes back to the driver's balance. Set the business account's **Send Payment Webhook** to `https://YOUR-DOMAIN/api/payments/relworx/payout`. `RELWORX_AUTO_PAYOUT_MAX=20000` sends cash outs up to that amount without waiting for an admin; `RELWORX_PAYOUTS=off` goes back to sending by hand and marking paid.
 
 ## Before public launch
 
