@@ -56,7 +56,7 @@ const assert = (c, m) => { if (!c) throw new Error('FAIL: ' + m); console.log('â
   const r1 = await ride(bob, { quoteId: est.quoteId });
   assert(r1.t.discount === eb.discount && r1.o.payable === eb.payable, 'driver offer shows the discounted cash amount to collect');
   const b1 = await bal();
-  const commission1 = Math.round(r1.t.fare * 0.12);
+  const commission1 = Math.round(r1.t.fare * 0.08);
   assert(b1 - b0 === r1.t.discount - commission1, `cash trip: driver repaid the discount by Flytte (${r1.t.discount}) minus commission (${commission1})`);
 
   // 3. Invite rewards after Bob's first trip
@@ -86,7 +86,7 @@ const assert = (c, m) => { if (!c) throw new Error('FAIL: ' + m); console.log('â
   const r2 = await ride(bob, { quoteId: est3.quoteId, promoCode: code, paymentMethod: 'wallet', walletPass: await wp(bob.token) });
   const wbAfter = (await api('/wallet', null, bob.token)).balance;
   assert(wbBefore - wbAfter === r2.t.fare - r2.t.discount, `wallet trip: Bob paid ${r2.t.fare - r2.t.discount} (fare ${r2.t.fare} less ${r2.t.discount})`);
-  assert((await bal()) - b2 === r2.t.fare - Math.round(r2.t.fare * 0.12), 'wallet trip with promo: driver still earns on the full fare');
+  assert((await bal()) - b2 === r2.t.fare - Math.round(r2.t.fare * 0.08), 'wallet trip with promo: driver still earns on the full fare');
   const again = await api('/fare/estimate', { pickup, drop, distanceKm: 3.2, durationMin: 9, promoCode: code }, bob.token);
   assert(/already used/.test(again.promoError), 'promo code can only be used once per rider');
   const promos = await api('/admin/promos', null, admin.token);
