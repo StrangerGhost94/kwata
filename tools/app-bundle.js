@@ -26,7 +26,7 @@ function walk(dir, base = dir, filter = () => true, out = []) {
 // { files: Map<relative path, Buffer>, version } for one app.
 function build(app, site) {
   if (!APPS[app]) throw new Error('unknown app ' + app);
-  site = String(site || 'https://flytte.co').replace(/\/+$/, '');
+  site = String(site || 'https://flytte.co').trim().replace(/\/+$/, '') || 'https://flytte.co';
   const files = new Map();
   const add = (rel, file) => files.set(rel, fs.readFileSync(file));
   for (const d of ['css', 'icons', 'img', 'map']) walk(path.join(PUB, d)).forEach(([rel, p]) => add(`${d}/${rel}`, p));

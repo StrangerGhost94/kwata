@@ -7,7 +7,7 @@ const { zipSync } = require('fflate');
 const { build } = require('../tools/app-bundle');
 
 const cache = new Map();   // app -> { version, zip }
-const site = () => (process.env.PUBLIC_URL || 'https://flytte.co').replace(/\/+$/, '');
+const site = () => (process.env.PUBLIC_URL || '').trim().replace(/\/+$/, '') || 'https://flytte.co';
 function current(app) {
   if (!cache.has(app)) {
     const { files, version } = build(app, site());
