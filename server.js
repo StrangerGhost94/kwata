@@ -28,6 +28,22 @@ if (CANONICAL) app.use((req, res, next) => {
 // Safety net: a stray failed promise is logged instead of stopping the server (and every live trip).
 process.on('unhandledRejection', (e) => { console.error('Unhandled promise rejection:', e); monitor.captureServer(e instanceof Error ? e : new Error(String(e))); });
 app.disable('x-powered-by');
+const CSP = [
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-inline'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob: https://tile.openstreetmap.org https://tiles.openfreemap.org",
+  "font-src 'self' data: https://tiles.openfreemap.org",
+  "connect-src 'self' https://tiles.openfreemap.org https://router.project-osrm.org https://nominatim.openstreetmap.org",
+  "worker-src 'self' blob:",
+  "child-src 'self' blob:",
+  "frame-src 'none'",
+  "frame-ancestors 'none'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self' https://payments.relworx.com",
+  "manifest-src 'self'",
+].join('; ');
 // Gzip text responses (scripts, styles, pages, JSON): about a quarter of the bytes on a phone's
 // mobile data, so the launch screen settles much sooner. Images and fonts are already compressed.
 app.use(require('compression')());
@@ -38,6 +54,10 @@ app.use((req, res, next) => {
   res.setHeader('X-Frame-Options', 'DENY');                       // no one can frame the app (clickjacking)
   res.setHeader('Permissions-Policy', 'geolocation=(self), camera=(self), microphone=()');
   if (req.secure) res.setHeader('Strict-Transport-Security', 'max-age=15552000');
+  // Content-Security-Policy: pages may only load code and data from Flytte itself and the map,
+  // route and address services they use, so injected script couldn't load or send anything
+  // elsewhere. Inline scripts are still allowed (the pages use some).
+  res.setHeader('Content-Security-Policy', CSP);
   next();
 });
 

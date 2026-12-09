@@ -498,11 +498,21 @@ r.post('/auth/otp/verify', limit(20, 10 * 60e3), wrap(async (req, res) => {
   res.json({ verified: true, phoneToken: auth.signPhone(p) });
 }));
 
+// Wrong passwords per number (any network): after 10 in 15 minutes, password sign-in for that
+// number waits, so a password can't be guessed from many phones. A sign-in code still works.
+const loginFails = new Map();
+setInterval(() => { const now = Date.now(); for (const [k, v] of loginFails) if (now - v.first > 15 * 60e3) loginFails.delete(k); }, 5 * 60e3).unref();
 r.post('/auth/login', limit(15, 10 * 60e3), wrap(async (req, res) => {
   const { phone, password } = req.body || {};
   const p = auth.normalizePhone(phone);
+  const f = p && loginFails.get(p);
+  if (f && Date.now() - f.first < 15 * 60e3 && f.n >= 10 * LIMIT_SCALE) return bad(res, 'Too many wrong passwords for this number. Wait 15 minutes, or sign in with a code.', 429);
   const u = p && await db.one('SELECT * FROM users WHERE phone = $1', [p]);
-  if (!u || !(await bcrypt.compare(String(password || ''), u.password_hash))) return bad(res, 'Wrong phone number or password.', 401);
+  if (!u || !(await bcrypt.compare(String(password || ''), u.password_hash))) {
+    if (p) { const x = f && Date.now() - f.first < 15 * 60e3 ? f : { first: Date.now(), n: 0 }; x.n++; loginFails.set(p, x); }
+    return bad(res, 'Wrong phone number or password.', 401);
+  }
+  loginFails.delete(p);
   if (u.blocked) return bad(res, 'This account is suspended. Contact support.', 403);
   res.json({ token: auth.issue(req, res, u), user: auth.publicUser(u) });
 }));
