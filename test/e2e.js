@@ -93,7 +93,7 @@ const assert = (c, m) => { if (!c) throw new Error('FAIL: ' + m); console.log('â
   assert(pay.demo && pay.status === 'successful', 'demo payment succeeds');
   const earn = await api('/driver/earnings', null, driver.token);
   assert(earn.days.length === 7 && earn.days[6].trips >= 1, 'weekly earnings chart has today');
-  assert(earn.balance === trip.fare - Math.round(trip.fare * 0.12), 'driver credited fare minus 12% (' + earn.balance + ')');
+  assert(earn.balance === trip.fare - Math.round(trip.fare * 0.08), 'driver credited fare minus 8% (' + earn.balance + ')');
   await api(`/trips/${trip.id}/rate`, { stars: 5 }, rider.token);
   await api(`/trips/${trip.id}/rate`, { stars: 4 }, driver.token);
   const me = await api('/me', null, driver.token);
@@ -129,7 +129,7 @@ const assert = (c, m) => { if (!c) throw new Error('FAIL: ' + m); console.log('â
   await api(`/trips/${t4.id}/start`, { pin: t4.pin }, driver.token);
   await api(`/trips/${t4.id}/complete`, {}, driver.token);
   const after = (await api('/driver/earnings', null, driver.token)).balance;
-  assert(before - after === Math.round(t4.fare * 0.12), 'cash trip: commission taken from driver balance');
+  assert(before - after === Math.round(t4.fare * 0.08), 'cash trip: commission taken from driver balance');
 
   // Withdrawal + SOS + share tracking + admin
   await api('/admin/settings', { minWithdrawal: 1000 }, admin.token, 'PUT');
@@ -149,7 +149,7 @@ const assert = (c, m) => { if (!c) throw new Error('FAIL: ' + m); console.log('â
   await api('/admin/settings', { commissionPct: 10, services: { boda: { surge: 1.5 } } }, admin.token, 'PUT');
   const est2 = await api('/fare/estimate', { pickup, drop, distanceKm: 3.2, durationMin: 12 }, rider.token);
   assert(est2.options.find((o) => o.id === 'boda').fare > boda.fare, 'admin surge raises fare');
-  await api('/admin/settings', { commissionPct: 12, services: { boda: { surge: 1 } } }, admin.token, 'PUT');
+  await api('/admin/settings', { commissionPct: 8, services: { boda: { surge: 1 } } }, admin.token, 'PUT');
   console.log('\nALL TESTS PASSED. Rider saw statuses:', [...new Set(updates)].join(' â†’ '));
   ds.close(); rs.close(); process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });

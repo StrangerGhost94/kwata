@@ -5,7 +5,7 @@ const db = require('./db');
 // Bolt's published Kampala route prices (Oct 2026) fit this formula almost exactly:
 //   Motorbike ≈ 700 + 620/km + 29/min   Car ≈ 4,250 + 1,800/km + 84/min   XL ≈ 2,700 + 2,270/km + 107/min
 // Flytte sits about 8–10% below Bolt for riders, while our lower commission
-// (12% vs Bolt's 15–20%) means drivers still take home about the same per trip.
+// (8% vs Bolt's 15–20%) means drivers still take home about the same per trip.
 //   fare = max(minFare, base + perKm × road km + perMin × trip minutes) × surge
 const PRICING_VERSION = 2;
 // The longest trip (road km) each service takes. Beyond it the option isn't offered: a boda to Mbarara
@@ -23,7 +23,7 @@ const DEFAULT_SERVICES = {
 const DEFAULTS = {
   services: DEFAULT_SERVICES,
   pricingVersion: PRICING_VERSION,
-  commissionPct: 12,      // Bolt 15–20%, SafeBoda 15%, Faras 10%. Low commission = happier drivers.
+  commissionPct: 8,       // Bolt 15–20%, SafeBoda 15%, Faras 10%. Low commission = happier drivers.
   dispatchRadiusKm: 8,
   offerTimeoutSec: 20,
   stopFee: 1000,          // added per extra stop on a trip, for the driver's waiting time (UGX)
