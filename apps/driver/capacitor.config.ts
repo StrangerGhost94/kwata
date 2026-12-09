@@ -13,7 +13,7 @@ const config: CapacitorConfig = {
     allowNavigation: ['payments.relworx.com', 'checkout.flutterwave.com', '*.flutterwave.com'],
   },
   // Only the plugins this app needs (location with the screen off is for drivers only).
-  includePlugins: ['@capgo/capacitor-updater', '@capacitor/app', '@capacitor/haptics', '@capacitor-firebase/messaging', '@capacitor-community/background-geolocation',
+  includePlugins: ['@capgo/capacitor-updater', '@capacitor/app', '@capacitor/browser', '@capacitor/haptics', '@capacitor-firebase/messaging', '@capacitor-community/background-geolocation',
     '@capawesome/capacitor-app-shortcuts'],
   backgroundColor: '#073B42',
   // The legacy bridge keeps location updates coming after 5 minutes in the background (plugin docs).

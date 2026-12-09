@@ -500,12 +500,27 @@
           <label for="momoNum" id="numLbl"></label>
           <input id="momoNum" type="tel" inputmode="tel" autocomplete="tel" placeholder="">
           <p class="small muted" id="numHint" style="margin:6px 0 0"></p>
+          <p class="small momo-who" id="numName" aria-live="polite" hidden></p>
         </div>
         <p class="error" id="err" role="alert"></p>
         <button class="btn btn-primary btn-block btn-lg" id="go" ${net ? '' : 'disabled'}>Send payment prompt</button>
         <p class="tiny faint" style="text-align:center;margin-top:8px">You approve it on your phone with your Mobile Money PIN.</p>`,
       { onClose: () => { if (!settled) { settled = true; resolve(null); } } });
-      const inp = K.$('#momoNum', m.el), hint = K.$('#numHint', m.el), err = K.$('#err', m.el), go = K.$('#go', m.el);
+      const inp = K.$('#momoNum', m.el), hint = K.$('#numHint', m.el), err = K.$('#err', m.el), go = K.$('#go', m.el), who = K.$('#numName', m.el);
+      // Once the number is complete, show the name Mobile Money has for it, so a typo is caught before the prompt.
+      let asked = '', whoTimer = null;
+      const lookup = (phone) => {
+        if (phone === asked) return;
+        asked = phone; clearTimeout(whoTimer); who.hidden = true; who.classList.remove('error');
+        if (!phone) return;
+        whoTimer = setTimeout(async () => {
+          let r = null;
+          try { r = await K.api('/payments/momo-name', { phone }); } catch {}
+          if (asked !== phone || !r) return;
+          if (r.invalid) { who.textContent = 'This number isn’t registered for Mobile Money. Check it before sending.'; who.classList.add('error'); who.hidden = false; }
+          else if (r.name) { who.innerHTML = `${K.ic('check', 'sm')}<span>Registered to <b>${K.esc(r.name)}</b></span>`; who.hidden = false; }
+        }, 350);
+      };
       const digits = () => inp.value.replace(/\D/g, '').replace(/^256/, '').replace(/^0/, '');
       const check = () => {
         if (!net) return false;
@@ -513,6 +528,7 @@
         hint.textContent = !d ? NET[net].hint : okNet ? `${K.momoName(net)} · ${K.prettyPhone('+256' + d)}` : d.length >= 9 && NET[other].re.test(d) ? `That’s an ${K.momoName(other)} number. Choose ${other === 'mtn' ? 'MTN' : 'Airtel'} above, or enter your ${net === 'mtn' ? 'MTN' : 'Airtel'} number.` : d.length >= 9 ? NET[net].hint : '';
         hint.classList.toggle('error', d.length >= 9 && !okNet);
         go.disabled = !okNet;
+        lookup(okNet ? '+256' + d : '');
         return okNet;
       };
       const pickNet = (n) => {
@@ -546,13 +562,23 @@
   // (still waiting when they closed it) or 'redirect'.
   K.awaitPayment = function (out) {
     if (!out) return Promise.resolve('failed');
-    if (out.link) { location.href = out.link; return Promise.resolve('redirect'); }
-    if (!out.pending) return Promise.resolve('success');
-    const net = K.momoNet(out.phone);
+    // In the store apps the pages are packed inside, so a card page's return to flytte.co can't land back
+    // here: open it in a sheet over the app and wait for the payment like a Mobile Money prompt.
+    const card = !!(out.link && K.BASE && out.tx_ref);
+    if (out.link && !card) { location.href = out.link; return Promise.resolve('redirect'); }
+    if (card) (K.openPage || ((u) => window.open(u, '_blank')))(out.link);
+    else if (!out.pending) return Promise.resolve('success');
+    const net = card ? null : K.momoNet(out.phone);
     return new Promise((resolve) => {
       let done = false, timer = null;
       const started = Date.now();
-      const m = K.modal(`<div class="momo-wait" aria-live="polite">
+      const m = card ? K.modal(`<div class="momo-wait" aria-live="polite">
+          <h2>Finish paying by card</h2>
+          <p class="muted">Enter your card details on the secure payment page. This updates by itself once the payment goes through.</p>
+          <p class="small muted" id="mwState"><span class="spin"></span> Waiting for the card payment…</p>
+          <button class="btn btn-block" data-reopen style="margin-top:6px">Open the card page again</button>
+        </div>
+        <button class="btn btn-block" data-close style="margin-top:6px">Close</button>`, { onClose: () => finish(null) }) : K.modal(`<div class="momo-wait" aria-live="polite">
           <div class="momo-phone" aria-hidden="true"><span class="momo-mark">${K.momoLogo(net)}</span><i></i></div>
           <h2>Check your phone</h2>
           <p class="muted">We sent ${net ? 'an' : 'a'} ${K.momoName(net)} prompt for <b>${K.ugx(out.amount)}</b> to <b>${K.esc(K.prettyPhone(out.phone))}</b>. Enter your PIN on your phone to approve it.</p>
@@ -560,8 +586,11 @@
           <p class="tiny faint">${K.momoUssd(net) ? `No prompt within a minute? Dial ${K.momoUssd(net)} and check your pending approvals.` : 'No prompt within a minute? Check your Mobile Money menu for pending approvals.'}</p>
         </div>
         <button class="btn btn-block" data-close style="margin-top:6px">Close</button>`, { onClose: () => finish(null) });
+      const reopen = K.$('[data-reopen]', m.el);
+      if (reopen) reopen.onclick = () => (K.openPage || ((u) => window.open(u, '_blank')))(out.link);
       const finish = (result) => {
         if (done) return; done = true; clearTimeout(timer);
+        if (card && result && K.closePage) K.closePage();
         if (result) m.close();
         resolve(result || 'pending');
         if (!result) K.toast('We’ll keep checking. The payment updates here as soon as it’s approved.', 5000);
@@ -575,6 +604,7 @@
         if (s && s.status === 'failed') {
           const st = K.$('#mwState', m.el);
           if (st) st.innerHTML = `<span class="error">${K.esc(s.message || 'The payment didn’t go through.')}</span>`;
+          if (card && K.closePage) K.closePage();
           done = true; resolve('failed'); return;
         }
         if (Date.now() - started > 4 * 60e3) {

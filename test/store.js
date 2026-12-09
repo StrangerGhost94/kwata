@@ -39,7 +39,8 @@ const EXE = process.env.CHROME || ['/opt/google/chrome/chrome', '/opt/pw-browser
     ok(aasa.status === 200 && /application\/json/.test(aasa.type), 'apple-app-site-association is served as JSON');
     const det = aasa.body.applinks.details;
     ok(det.find((d) => d.appIDs[0] === 'ABCDE12345.co.flytte.driver').components.some((c) => c['/'] === '/driver*'), 'driver links open Flytte Driver');
-    ok(det.find((d) => d.appIDs[0] === 'ABCDE12345.co.flytte.rider').components.some((c) => c['/'] === '/t/*'), 'trip links open Flytte');
+    const riderLinks = det.find((d) => d.appIDs[0] === 'ABCDE12345.co.flytte.rider').components.map((c) => c['/']);
+    ok(riderLinks.includes('/business') && riderLinks.includes('/shops') && !riderLinks.some((p) => /^\/(t|split)\//.test(p)), 'Business and Shops links open Flytte; trip and split pages (not in the app) stay in the browser');
     ok(aasa.body.webcredentials.apps.length === 2, 'passkeys work in both iPhone apps');
 
     // ---- /api/config for the apps

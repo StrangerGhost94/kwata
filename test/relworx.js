@@ -3,7 +3,8 @@
 //   - a top-up sends a PIN prompt (right account, phone, amount, reference) and stays pending;
 //   - approved: credited once, however many times the status is checked or the webhook arrives;
 //   - declined: nothing credited, the app is told; a fake webhook (Relworx says pending) credits nothing;
-//   - a "success" for less than was asked credits nothing; cards are off; Flytte Pass by Mobile Money works.
+//   - a "success" for less than was asked credits nothing; Flytte Pass by Mobile Money works;
+//   - cards: a Relworx card page is opened, the payer comes back through Auto Return, only Relworx's status credits.
 const http = require('http');
 const path = require('path');
 const fs = require('fs');
@@ -30,8 +31,14 @@ const mock = http.createServer((req, res) => {
       tx.set(id, { ...b, status: 'pending' });
       return send(200, { success: true, message: 'Request payment in progress.', internal_reference: id });
     }
+    if (req.method === 'POST' && u.pathname === '/api/visa/request-session') {
+      const b = JSON.parse(body || '{}'); reqs.push(b);
+      tx.set('card-' + b.reference, { ...b, status: 'pending', card: true });
+      return send(200, { success: true, message: 'Visa/Mastercard payment url generated successfully.', payment_url: 'https://payments.relworx.com/merchant-payment/' + rnd() + '/visa-mastercard' });
+    }
     if (req.method === 'GET' && u.pathname === '/api/mobile-money/check-request-status') {
-      const t = tx.get(u.searchParams.get('internal_reference'));
+      const q = u.searchParams.get('internal_reference');
+      const t = tx.get(q) || byRef(q);   // our own reference (customer reference) works too
       if (!t || u.searchParams.get('account_no') !== 'RELTEST123') return send(404, { success: false, message: 'Not found' });
       return send(200, { success: true, status: t.status, message: t.status === 'failed' ? 'Insufficient balance.' : 'ok', customer_reference: t.reference, internal_reference: u.searchParams.get('internal_reference'), msisdn: t.msisdn, amount: t.payAmount ?? t.amount, currency: 'UGX', provider: 'MTN_UGANDA', provider_transaction_id: 'MTN' + rnd() });
     }
@@ -57,11 +64,10 @@ const statusOf = async (ref) => { await sleep(3100); return (await call('/paymen
   try {
     for (let i = 0; i < 60 && !/running on/.test(log); i++) await sleep(250);
     const cfg = (await call('/config')).body;
-    ok(cfg.paymentsAvailable && cfg.paymentsLive && !cfg.paymentsDemo && cfg.cardPayments === false, 'with Relworx set: Mobile Money on, not test mode, cards off');
+    ok(cfg.paymentsAvailable && cfg.paymentsLive && !cfg.paymentsDemo && cfg.cardPayments === true, 'with Relworx set: Mobile Money and cards on, not test mode');
 
     const phone = '0772' + rnd().slice(0, 6);
     const rider = (await call('/auth/register', { name: 'Momo Rider', phone, password: 'secret1' })).body;
-    ok((await call('/wallet/topup', { amount: 5000, method: 'card' }, rider.token)).status === 503, 'a card top-up is refused while cards are off');
 
     // 1. Approved.
     let out = (await call('/wallet/topup', { amount: 5000, method: 'momo' }, rider.token)).body;
@@ -107,7 +113,27 @@ const statusOf = async (ref) => { await sleep(3100); return (await call('/paymen
     await statusOf(out.tx_ref);
     ok((await call('/me/pass', null, rider.token)).body.active === true, 'and the Pass starts once it’s approved');
 
-    // 7. A non-Ugandan number can't pay by Mobile Money.
+    // 7. Cards through Relworx: a card page, then Auto Return sends the payer back.
+    const balNow = (await call('/wallet', null, rider.token)).body.balance;
+    ok((await call('/wallet/topup', { amount: 1500, method: 'card' }, rider.token)).status === 503, 'a card payment under UGX 2,000 is refused');
+    out = (await call('/wallet/topup', { amount: 6000, method: 'card' }, rider.token)).body;
+    const cs = reqs[reqs.length - 1];
+    ok(/^https:\/\/payments\.relworx\.com\//.test(out.link || '') && out.tx_ref, 'a card top-up opens the Relworx card page');
+    ok(cs.account_no === 'RELTEST123' && cs.amount === 6000 && cs.currency === 'UGX' && cs.reference === out.tx_ref, 'the card session has the right account, amount and reference');
+    const ret = (body) => fetch(BASE + '/api/payments/relworx/return', { method: 'POST', redirect: 'manual', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(body) });
+    let rr = await ret({ status: 'success', customer_reference: out.tx_ref, internal_reference: 'x' });
+    ok(rr.status === 303 && /payment=pending/.test(rr.headers.get('location')) && (await call('/wallet', null, rider.token)).body.balance === balNow, 'coming back says "success" but Relworx says pending: nothing credited');
+    byRef(out.tx_ref).status = 'success';
+    rr = await ret({ status: 'success', customer_reference: out.tx_ref, internal_reference: 'x' });
+    ok(rr.status === 303 && rr.headers.get('location') === '/?payment=success', 'once Relworx confirms, the payer is sent back to the app with success');
+    await ret({ status: 'success', customer_reference: out.tx_ref });
+    ok((await call('/wallet', null, rider.token)).body.balance === balNow + 6000, 'and the card top-up is credited once');
+    out = (await call('/wallet/topup', { amount: 3000, method: 'card' }, rider.token)).body;
+    byRef(out.tx_ref).status = 'failed';
+    rr = await fetch(BASE + '/api/payments/relworx/return?customer_reference=' + out.tx_ref, { redirect: 'manual' });
+    ok(rr.status === 303 && /payment=failed/.test(rr.headers.get('location')), 'a declined card comes back as failed');
+
+    // 8. A non-Ugandan number can't pay by Mobile Money.
     const ke = (await call('/auth/register', { name: 'Kenya Rider', phone: '+254712' + rnd().slice(0, 6), password: 'secret1' })).body;
     const k = await call('/wallet/topup', { amount: 2000, method: 'momo' }, ke.token);
     ok(k.status === 503 && /Ugandan/.test(k.body.error), 'a non-Ugandan number is told it needs an MTN or Airtel number');
@@ -130,6 +156,6 @@ const statusOf = async (ref) => { await sleep(3100); return (await call('/paymen
     fs.rmSync(dir, { recursive: true, force: true });
   }
   if (failed) console.log(log.split('\n').filter((l) => /error|Relworx/i.test(l)).slice(-10).join('\n'));
-  console.log(failed ? `${failed} FAILED` : 'all Relworx Mobile Money checks passed');
+  console.log(failed ? `${failed} FAILED` : 'all Relworx Mobile Money and card checks passed');
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

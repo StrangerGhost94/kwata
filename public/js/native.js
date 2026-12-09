@@ -246,6 +246,14 @@
   // The app runs its own copy of these pages. On launch it tells the plugin this copy started fine (or
   // the plugin goes back to the last good one), then asks flytte.co for the newest copy, downloads it in
   // the background and switches to it the next time the app opens. Store releases are for native changes.
+  // Card pages (Relworx, Flutterwave) open in a sheet over the app: SFSafariViewController on iPhone,
+  // a Custom Tab on Android. The app waits on the payment itself and closes the sheet when it settles.
+  const Browser = has('Browser') ? plugin('Browser') : null;
+  if (Browser) {
+    K.openPage = (url) => Browser.open({ url, presentationStyle: 'popover', toolbarColor: '#073B42' }).catch(() => { window.open(url, '_blank'); });
+    K.closePage = () => { Browser.close().catch(() => {}); };
+  }
+
   const Updater = K.BASE && has('CapacitorUpdater') ? plugin('CapacitorUpdater') : null;
   if (Updater) {
     Updater.notifyAppReady().catch(() => {});

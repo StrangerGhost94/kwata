@@ -29,6 +29,8 @@ The driver app has long-press shortcuts too: Go online, Earnings.
 
 Changes to native code (plugins, permissions, `native.js` features that need a new plugin) still need a new store version. Both stores allow updating an app's web pages this way, as long as the app's purpose doesn't change.
 
+Card payments (Relworx, Flutterwave) open their payment page in a sheet over the app (SFSafariViewController on iPhone, a Custom Tab on Android, through `@capacitor/browser`). The app waits on the payment status and closes the sheet when it's paid, so the provider's return to flytte.co never has to land back in the app.
+
 Pages and links that aren't in the apps open in the browser: the shared trip page (`/t/…`), split payments, terms, privacy, support and the company page. flytte.co links that open the rider app are `/business`, `/shops` and invite links (`/?ref=…`); for the driver app it's `/driver`.
 
 ## What's already in the repo
@@ -80,7 +82,6 @@ To redraw them: `node tools/store-assets.js` and `node tools/store-screenshots.j
 | `MIN_APP_VERSION` (or `_RIDER` / `_DRIVER`) | e.g. `1.0.0`; leave unset until needed | forcing very old versions to update |
 | `SUPPORT_EMAIL` | default `support@flytte.co` | the support page and the apps |
 | `COMPANY_NAME`, `COMPANY_REG_NO`, `COMPANY_ADDRESS` (use ` \| ` between lines), and optionally `COMPANY_TIN`, `COMPANY_FOUNDED`, `COMPANY_DIRECTORS`, `COMPANY_EMAIL`, `COMPANY_PHONE` | the company's registered details, exactly as on the certificate of incorporation | the company page at `https://flytte.co/company`, which is the website to give Dun & Bradstreet, Apple and Google |
-| `FLW_CARD_WALLETS` | `googlepay,applepay` (either or both), once Flutterwave has switched them on for your account and UGX | Google Pay / Apple Pay on card checkout. Apple Pay appears on the website in Safari; Apple turns it off inside apps' web pages, so the iPhone app shows cards. |
 | `REVIEW_CODE`, `REVIEW_RIDER_PHONE`, `REVIEW_DRIVER_PHONE`, `REVIEW_PIN` | see section 5 | app review only |
 
 ## 4. Build and upload

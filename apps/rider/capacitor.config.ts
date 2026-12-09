@@ -13,7 +13,7 @@ const config: CapacitorConfig = {
     allowNavigation: ['payments.relworx.com', 'checkout.flutterwave.com', '*.flutterwave.com'],
   },
   // Only the plugins this app needs.
-  includePlugins: ['@capgo/capacitor-updater', '@capacitor/app', '@capacitor/haptics', '@capacitor-firebase/messaging', '@capacitor/local-notifications',
+  includePlugins: ['@capgo/capacitor-updater', '@capacitor/app', '@capacitor/browser', '@capacitor/haptics', '@capacitor-firebase/messaging', '@capacitor/local-notifications',
     '@capacitor-community/in-app-review', '@capawesome/capacitor-app-shortcuts', '@capgo/capacitor-native-biometric'],
   backgroundColor: '#073B42',
   android: { appendUserAgent: 'FlytteApp/rider', allowMixedContent: false },
