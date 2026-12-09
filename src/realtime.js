@@ -248,10 +248,11 @@ async function candidates(trip, tried) {
     list.push({ id, km, queued, away: !connected || d.visible === false });
   }
   // Commission owed on cash trips: past the limit, a driver gets no new cash trips until they pay.
-  if (trip.payment_method === 'cash' && s.drivers.cashDebtLimit > 0 && list.length) {
+  if (trip.payment_method === 'cash' && list.length) {
     const ids = list.map((x) => x.id);
-    const { rows } = await db.query(`SELECT user_id, earnings_balance FROM drivers WHERE user_id IN (${ids.map((_, i) => '$' + (i + 1)).join(',')})`, ids);
-    const owing = new Set(rows.filter((r) => r.earnings_balance <= -s.drivers.cashDebtLimit).map((r) => r.user_id));
+    const { debtLimit } = require('./drivers');
+    const { rows } = await db.query(`SELECT user_id, earnings_balance, vehicle_type, approved_at FROM drivers WHERE user_id IN (${ids.map((_, i) => '$' + (i + 1)).join(',')})`, ids);
+    const owing = new Set(rows.filter((r) => { const lim = debtLimit(s, r); return lim > 0 && r.earnings_balance <= -lim; }).map((r) => r.user_id));
     for (let i = list.length - 1; i >= 0; i--) if (owing.has(list[i].id)) list.splice(i, 1);
   }
   // Free drivers first, then by distance. A school run goes to the child's usual driver first.

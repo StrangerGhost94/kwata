@@ -55,7 +55,7 @@ When you release changes to the app, bump `VERSION` at the top of `public/sw.js`
 Set in **Admin → Driver rules**:
 
 - **Free waiting and no-show fee.** After the free waiting time the driver can leave as a no-show; the fee goes to the driver from the rider's wallet when it covers it. Defaults: 5 minutes, UGX 2,000.
-- **Cash commission limit.** Commission on cash trips is taken from the driver's balance. When a driver owes more than the limit, they stop getting cash trips (Mobile Money and wallet trips continue) until they pay it from the app by Mobile Money. Default: UGX 30,000.
+- **Cash commission limit.** Commission on cash trips is taken from the driver's balance. When a driver owes more than the limit, they stop getting cash trips (Mobile Money and wallet trips continue) until they pay it from the app by Mobile Money. Limits (Admin → Driver rules): boda UGX 5,000, car & comfort UGX 15,000, and UGX 3,000 for a driver's first 14 days after approval; 0 means no limit.
 - **Heading home.** A driver picks a place and only gets trips that take them closer, up to N times a day. Default: 2.
 - **Next trip lined up.** A request close to where the current trip ends can be offered just before drop-off.
 - **Bonuses.** Trip targets per day or week; Flytte pays the reward into the driver's balance when it's reached. None are switched on until you add them.

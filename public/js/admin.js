@@ -243,7 +243,10 @@
           <div><label for="nf">No-show fee to driver (UGX)</label><input id="nf" type="number" min="0" step="500" value="${d.noShowFee}"></div>
           <div><label for="cf">Late cancellation fee to driver (UGX)</label><input id="cf" type="number" min="0" step="500" value="${d.cancelFee}"></div>
           <div><label for="cg">Free cancellation after a driver accepts (minutes)</label><input id="cg" type="number" min="0" max="30" value="${d.cancelGraceMin}"></div>
-          <div><label for="dl">Pause cash trips when owed (UGX)</label><input id="dl" type="number" min="0" step="1000" value="${d.cashDebtLimit}"></div>
+          <div><label for="dlb">Boda: pause cash trips when owed (UGX)</label><input id="dlb" type="number" min="0" step="500" value="${d.debtBoda}"></div>
+          <div><label for="dlc">Car &amp; Comfort: pause cash trips when owed (UGX)</label><input id="dlc" type="number" min="0" step="500" value="${d.debtCar}"></div>
+          <div><label for="dln">New drivers: pause cash trips when owed (UGX)</label><input id="dln" type="number" min="0" step="500" value="${d.debtNew}"></div>
+          <div><label for="dld">A driver counts as new for (days after approval)</label><input id="dld" type="number" min="0" max="90" value="${d.newDays}"></div>
           <div><label for="hh">Heading home uses per day</label><input id="hh" type="number" min="0" max="10" value="${d.headingHomePerDay}"></div>
           <div><label for="rd">Document reminder (days before)</label><input id="rd" type="number" min="1" max="90" value="${d.docReminderDays}"></div>
           <div><label for="mp">Pause driver after reports of wrong face or plate</label><input id="mp" type="number" min="0" max="20" value="${d.mismatchPauseReports}"></div>
@@ -273,7 +276,7 @@
       K.$('#saveR').onclick = async () => {
         read();
         try {
-          const out = await K.api('/admin/settings', { drivers: { freeWaitMin: +K.$('#fw').value, noShowFee: +K.$('#nf').value, cancelFee: +K.$('#cf').value, cancelGraceMin: +K.$('#cg').value, cashDebtLimit: +K.$('#dl').value, headingHomePerDay: +K.$('#hh').value, docReminderDays: +K.$('#rd').value, mismatchPauseReports: +K.$('#mp').value, queueNext: K.$('#qn').checked, showDestination: K.$('#sd').checked }, bonuses }, 'PUT');
+          const out = await K.api('/admin/settings', { drivers: { freeWaitMin: +K.$('#fw').value, noShowFee: +K.$('#nf').value, cancelFee: +K.$('#cf').value, cancelGraceMin: +K.$('#cg').value, debtBoda: +K.$('#dlb').value, debtCar: +K.$('#dlc').value, debtNew: +K.$('#dln').value, newDays: +K.$('#dld').value, headingHomePerDay: +K.$('#hh').value, docReminderDays: +K.$('#rd').value, mismatchPauseReports: +K.$('#mp').value, queueNext: K.$('#qn').checked, showDestination: K.$('#sd').checked }, bonuses }, 'PUT');
           Object.assign(d, out.drivers); bonuses.splice(0, bonuses.length, ...out.bonuses);
           K.toast('Driver rules saved.'); draw();
         } catch (e) { K.toast(e.message); }

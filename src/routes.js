@@ -111,7 +111,7 @@ r.get('/config', wrap(async (req, res) => {
     errand: { shopFee: s.errand.shopFee, maxBudget: s.errand.maxBudget },
     pass: { enabled: s.pass.enabled, price: s.pass.price, days: s.pass.days, percent: s.pass.percent, maxDiscount: s.pass.maxDiscount },
     growth: { firstRide: s.growth.firstRide, referral: s.growth.referral, rewards: s.growth.rewards },
-    drivers: { freeWaitMin: s.drivers.freeWaitMin, noShowFee: s.drivers.noShowFee, cancelFee: s.drivers.cancelFee, cancelGraceMin: s.drivers.cancelGraceMin, cashDebtLimit: s.drivers.cashDebtLimit, headingHomePerDay: s.drivers.headingHomePerDay },
+    drivers: { freeWaitMin: s.drivers.freeWaitMin, noShowFee: s.drivers.noShowFee, cancelFee: s.drivers.cancelFee, cancelGraceMin: s.drivers.cancelGraceMin, debtBoda: s.drivers.debtBoda, debtCar: s.drivers.debtCar, debtNew: s.drivers.debtNew, newDays: s.drivers.newDays, headingHomePerDay: s.drivers.headingHomePerDay },
   });
 }));
 
@@ -163,8 +163,8 @@ async function createAccount(body, role, { approved = false } = {}) {
     const u = await t.one('INSERT INTO users(name, phone, email, password_hash, role) VALUES ($1,$2,$3,$4,$5) RETURNING *',
       [clean(name, 80), p, email ? String(email).trim().slice(0, 120) : null, hash, role]);
     if (driverInfo) {
-      await t.query(`INSERT INTO drivers(user_id, vehicle_type, services, plate, vehicle_make, vehicle_color, license_no, momo_number, status, woman)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+      await t.query(`INSERT INTO drivers(user_id, vehicle_type, services, plate, vehicle_make, vehicle_color, license_no, momo_number, status, woman, approved_at)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10, CASE WHEN $9 = 'approved' THEN NOW() END)`,
       [u.id, driverInfo.vehicleType, driverInfo.services, driverInfo.plate, driverInfo.vehicleMake, driverInfo.vehicleColor, driverInfo.licenseNo, driverInfo.momo, approved ? 'approved' : 'pending', driverInfo.woman]);
     }
     return u;
@@ -1653,8 +1653,9 @@ const todayKla = () => new Date(Date.now() + 3 * 3600e3).toISOString().slice(0, 
 // Everything the driver home screen needs beyond the trip itself.
 r.get('/driver/overview', auth.requireAuth('driver'), wrap(async (req, res) => {
   const s = await getSettings();
-  const d = await db.one('SELECT earnings_balance, home_lat, home_lng, home_address, home_uses_day, home_uses FROM drivers WHERE user_id = $1', [req.user.id]);
+  const d = await db.one('SELECT earnings_balance, home_lat, home_lng, home_address, home_uses_day, home_uses, vehicle_type, approved_at FROM drivers WHERE user_id = $1', [req.user.id]);
   const used = d.home_uses_day === todayKla() ? d.home_uses : 0;
+  const lim = dtools.debtLimit(s, d);
   const live = rt.driverState(req.user.id);
   res.json({
     stats: await dtools.stats(req.user.id),
@@ -1662,8 +1663,9 @@ r.get('/driver/overview', auth.requireAuth('driver'), wrap(async (req, res) => {
     docs: await dtools.docAlerts(req.user.id),
     balance: d.earnings_balance,
     owed: Math.max(0, -d.earnings_balance),
-    debtLimit: s.drivers.cashDebtLimit,
-    cashPaused: s.drivers.cashDebtLimit > 0 && d.earnings_balance <= -s.drivers.cashDebtLimit,
+    debtLimit: lim,
+    newDriverLimit: dtools.isNewDriver(s, d) && lim === s.drivers.debtNew ? { days: s.drivers.newDays, until: new Date(new Date(d.approved_at).getTime() + s.drivers.newDays * 86400e3).toISOString() } : null,
+    cashPaused: lim > 0 && d.earnings_balance <= -lim,
     home: live.home,
     savedHome: d.home_lat != null ? { lat: d.home_lat, lng: d.home_lng, address: d.home_address } : null,
     homeUsesLeft: Math.max(0, s.drivers.headingHomePerDay - used),
@@ -2028,7 +2030,8 @@ r.post('/admin/drivers/:id/school', admin, wrap(async (req, res) => {
 r.post('/admin/drivers/:id/status', admin, wrap(async (req, res) => {
   const status = req.body.status;
   if (!['approved', 'suspended', 'pending', 'rejected'].includes(status)) return bad(res, 'Invalid status.');
-  const d = await db.one('UPDATE drivers SET status = $1 WHERE user_id = $2 RETURNING user_id', [status, Number(req.params.id)]);
+  // approved_at: the first approval starts a driver's "new driver" period (lower cash debt limit).
+  const d = await db.one("UPDATE drivers SET status = $1, approved_at = CASE WHEN $1 = 'approved' THEN COALESCE(approved_at, NOW()) ELSE approved_at END WHERE user_id = $2 RETURNING user_id", [status, Number(req.params.id)]);
   if (!d) return bad(res, 'Driver not found.', 404);
   if (status === 'approved') {
     // Approving a new driver means the team checked their photo against the ID: approve it too.

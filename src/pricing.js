@@ -49,7 +49,12 @@ const DEFAULTS = {
   },
   // Driver protections and tools. All of these can be changed in Admin → Drivers.
   drivers: {
-    cashDebtLimit: 30000,   // commission owed (UGX) before new cash trips pause; Mobile Money/wallet trips continue
+    // Commission owed on cash trips (UGX) before new cash trips pause (Mobile Money and wallet trips continue).
+    // About a day's cash work at 8%: boda ≈ 270 a trip, car ≈ 1,250. New drivers start lower. 0 = no limit.
+    debtBoda: 5000,
+    debtCar: 15000,         // Car and Comfort
+    debtNew: 3000,          // for the first newDays after a driver is approved
+    newDays: 14,
     freeWaitMin: 5,         // free waiting at pickup before the driver may cancel as a no-show
     noShowFee: 2000,        // paid to the driver from the rider's wallet on a no-show (only if the wallet covers it)
     cancelFee: 1000,        // paid to the driver from the rider's wallet when the rider cancels late (only if the wallet covers it)
@@ -148,7 +153,10 @@ async function updateSettings(patch) {
       const num = (v, lo, hi, d) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
       const c = { ...current.drivers, ...(value || {}) };
       value = {
-        cashDebtLimit: num(c.cashDebtLimit, 0, 1000000, 30000),
+        debtBoda: num(c.debtBoda, 0, 1000000, 5000),
+        debtCar: num(c.debtCar, 0, 1000000, 15000),
+        debtNew: num(c.debtNew, 0, 1000000, 3000),
+        newDays: num(c.newDays, 0, 90, 14),
         freeWaitMin: num(c.freeWaitMin, 0, 30, 5),
         noShowFee: num(c.noShowFee, 0, 50000, 2000),
         cancelFee: num(c.cancelFee, 0, 50000, 1000),
