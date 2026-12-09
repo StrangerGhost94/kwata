@@ -16,7 +16,7 @@ const day = (n) => new Date(Date.now() + 3 * 3600e3 + n * 86400e3).toISOString()
 
 (async () => {
   const admin = await api('/auth/login', { phone: '0700000000', password: 'admin123' });
-  await api('/admin/settings', { minWithdrawal: 1000, drivers: { freeWaitMin: 0, noShowFee: 1500, cashDebtLimit: 100000, headingHomePerDay: 1, queueNext: true }, bonuses: [{ title: 'First trip of the day', trips: 1, reward: 3000, period: 'day', active: true }] }, admin.token, 'PUT');
+  await api('/admin/settings', { minWithdrawal: 1000, drivers: { freeWaitMin: 0, noShowFee: 1500, debtBoda: 100000, debtCar: 100000, debtNew: 100000, newDays: 14, headingHomePerDay: 1, queueNext: true }, bonuses: [{ title: 'First trip of the day', trips: 1, reward: 3000, period: 'day', active: true }] }, admin.token, 'PUT');
   const cfg = await api('/config');
   assert(cfg.drivers && cfg.drivers.noShowFee === 1500 && cfg.drivers.freeWaitMin === 0, 'driver settings are saved and shared with the apps');
 
@@ -108,9 +108,28 @@ const day = (n) => new Date(Date.now() + 3 * 3600e3 + n * 86400e3).toISOString()
   await api(`/trips/${t3.id}/complete`, {}, driver.token);
   ov = await api('/driver/overview', null, driver.token);
   assert(ov.owed > 0 && !ov.cashPaused, `driver owes UGX ${ov.owed} commission on a cash trip`);
-  await api('/admin/settings', { drivers: { cashDebtLimit: 100 } }, admin.token, 'PUT');
+  await api('/admin/settings', { drivers: { debtBoda: 100 } }, admin.token, 'PUT');
   ov = await api('/driver/overview', null, driver.token);
-  assert(ov.cashPaused, 'past the limit, cash trips pause');
+  assert(ov.cashPaused && ov.debtLimit === 100, 'past the boda limit, cash trips pause');
+  // This driver was approved today, so the new-driver limit applies when it's lower.
+  await api('/admin/settings', { drivers: { debtBoda: 100000, debtNew: 100 } }, admin.token, 'PUT');
+  ov = await api('/driver/overview', null, driver.token);
+  assert(ov.cashPaused && ov.debtLimit === 100 && ov.newDriverLimit && ov.newDriverLimit.days === 14, 'a new driver gets the lower new-driver limit, and is told until when');
+  await api('/admin/settings', { drivers: { newDays: 0 } }, admin.token, 'PUT');
+  ov = await api('/driver/overview', null, driver.token);
+  assert(!ov.cashPaused && ov.debtLimit === 100000 && !ov.newDriverLimit, 'once no longer new, the boda limit applies');
+  await api('/admin/settings', { drivers: { debtCar: 100, newDays: 14 } }, admin.token, 'PUT');
+  ov = await api('/driver/overview', null, driver.token);
+  assert(ov.debtLimit === 100, 'the car limit doesn’t touch a boda driver (new-driver limit still applies)');
+  const { debtLimit } = require('../src/drivers');
+  const lims = { drivers: { debtBoda: 5000, debtCar: 15000, debtNew: 3000, newDays: 14 } };
+  const old = new Date(Date.now() - 30 * 86400e3), fresh = new Date();
+  assert(debtLimit(lims, { vehicle_type: 'boda', approved_at: old }) === 5000 && debtLimit(lims, { vehicle_type: 'car', approved_at: old }) === 15000
+    && debtLimit(lims, { vehicle_type: 'car', approved_at: fresh }) === 3000 && debtLimit(lims, { vehicle_type: 'car', approved_at: null }) === 15000
+    && debtLimit({ drivers: { ...lims.drivers, debtCar: 0 } }, { vehicle_type: 'car', approved_at: old }) === 0, 'limits: boda 5,000, car 15,000, new 3,000, 0 means no limit');
+  await api('/admin/settings', { drivers: { debtBoda: 100, debtCar: 100000, debtNew: 100000 } }, admin.token, 'PUT');
+  ov = await api('/driver/overview', null, driver.token);
+  assert(ov.cashPaused, 'back past the limit');
   op = offerFor(2500);
   const t4 = await book(rider, 'cash');
   assert(!(await op), 'no cash trip is offered while the driver owes more than the limit');
@@ -201,5 +220,5 @@ const day = (n) => new Date(Date.now() + 3 * 3600e3 + n * 86400e3).toISOString()
 // Put the driver rules back to their defaults, also after a failed run, so the test bonus and fees don't leak into other tests.
 async function restoreSettings() {
   const admin = await api('/auth/login', { phone: '0700000000', password: 'admin123' });
-  await api('/admin/settings', { drivers: { freeWaitMin: 5, noShowFee: 2000, cashDebtLimit: 30000, headingHomePerDay: 2 }, bonuses: [], minWithdrawal: 5000 }, admin.token, 'PUT');
+  await api('/admin/settings', { drivers: { freeWaitMin: 5, noShowFee: 2000, debtBoda: 5000, debtCar: 15000, debtNew: 3000, newDays: 14, headingHomePerDay: 2 }, bonuses: [], minWithdrawal: 5000 }, admin.token, 'PUT');
 }

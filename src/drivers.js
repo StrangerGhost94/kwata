@@ -152,4 +152,15 @@ async function docAlerts(driverId) {
   }).filter((x) => x.expired || x.soon);
 }
 
-module.exports = { vapidKeys, subscribe, unsubscribe, hasPush, push, logEvent, stats, bonusProgress, payBonuses, periodOf, docAlerts, EXPIRING_KINDS };
+// The most commission a driver can owe from cash trips before new cash trips pause (0 = no limit):
+// by vehicle, and lower for a driver approved in the last newDays. `d` needs vehicle_type and approved_at.
+function debtLimit(s, d) {
+  const c = s.drivers || {};
+  const byType = d.vehicle_type === 'boda' ? c.debtBoda : c.debtCar;
+  const fresh = c.debtNew > 0 && c.newDays > 0 && d.approved_at && Date.now() - new Date(d.approved_at).getTime() < c.newDays * 86400e3;
+  if (!fresh) return byType || 0;
+  return byType > 0 ? Math.min(byType, c.debtNew) : c.debtNew;
+}
+const isNewDriver = (s, d) => { const c = s.drivers || {}; return !!(c.newDays > 0 && d.approved_at && Date.now() - new Date(d.approved_at).getTime() < c.newDays * 86400e3); };
+
+module.exports = { debtLimit, isNewDriver, vapidKeys, subscribe, unsubscribe, hasPush, push, logEvent, stats, bonusProgress, payBonuses, periodOf, docAlerts, EXPIRING_KINDS };

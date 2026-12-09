@@ -89,7 +89,7 @@
     }
     if (o.owed > 0) {
       cards.push(`<div class="tool-card ${o.cashPaused ? 'bad' : 'warn'}"><span class="ic">${K.ic('wallet')}</span><span class="grow"><b>You owe ${K.ugx(o.owed)} in commission</b>
-        <span>${o.cashPaused ? 'Cash trips are paused until you pay. Mobile Money and wallet trips still come to you.' : `From cash trips. Cash trips pause if it reaches ${K.ugx(o.debtLimit)}.`}${S.config.paymentsAvailable ? '' : ' It also clears from your next Mobile Money or wallet trips.'}</span></span>
+        <span>${o.cashPaused ? 'Cash trips are paused until you pay. Mobile Money and wallet trips still come to you.' : (o.debtLimit ? `From cash trips. Cash trips pause if it reaches ${K.ugx(o.debtLimit)}${o.newDriverLimit ? ` (your limit as a new driver, until ${new Date(o.newDriverLimit.until).toLocaleDateString('en-UG', { day: 'numeric', month: 'short' })})` : ''}.` : 'From cash trips.')}${S.config.paymentsAvailable ? '' : ' It also clears from your next Mobile Money or wallet trips.'}</span></span>
         ${S.config.paymentsAvailable ? '<button class="btn btn-sm btn-dark" data-t="pay">Pay now</button>' : ''}</div>`);
     }
     for (const d of o.docs || []) {

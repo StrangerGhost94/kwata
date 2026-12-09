@@ -374,6 +374,8 @@ async function migrate() {
   ALTER TABLE payments ADD COLUMN IF NOT EXISTS fee INTEGER;
   ALTER TABLE withdrawals ADD COLUMN IF NOT EXISTS fee INTEGER;
   ALTER TABLE withdrawals ADD COLUMN IF NOT EXISTS driver_fee INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE drivers ADD COLUMN IF NOT EXISTS approved_at TIMESTAMPTZ;
+  UPDATE drivers SET approved_at = created_at WHERE status = 'approved' AND approved_at IS NULL;
   ALTER TABLE drivers ADD COLUMN IF NOT EXISTS school_ok BOOLEAN NOT NULL DEFAULT FALSE;
   CREATE TABLE IF NOT EXISTS ride_plans (
     id SERIAL PRIMARY KEY,
