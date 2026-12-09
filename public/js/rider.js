@@ -2350,7 +2350,7 @@
         ${plans.map((p) => `<div class="school-card${p.active ? '' : ' off'}" data-plan="${p.id}">
             <div class="row" style="justify-content:space-between;align-items:baseline"><b>${K.esc(p.child)}</b><span class="badge ${p.active ? 'ok' : ''}">${p.active ? daysText(p.days) : 'Paused'}</span></div>
             <p class="small muted" style="margin:4px 0 0">${K.esc(String(p.school.address).split(',')[0])} · ${[p.morning ? `to school ${p.morning}` : '', p.afternoon ? `home ${p.afternoon}` : ''].filter(Boolean).join(' · ')}</p>
-            <div class="school-driver">${p.driver ? `${p.driver.photo ? `<img src="${K.esc(K.url(p.driver.photo))}" alt="">` : `<span class="acct-photo">${K.initials(p.driver.name)}</span>`}<span><b>${K.esc(p.driver.name)}</b><small>${K.esc(p.driver.vehicle)} · ${K.esc(p.driver.plate || '')} · usual driver</small></span>` : `<span class="row-ic">${K.ic('user', 'sm')}</span><span><b>Driver chosen on the first ride</b><small>Then the same driver every day</small></span>`}</div>
+            <div class="school-driver">${p.driver ? `${p.driver.photo ? `<img src="${K.esc(K.url(p.driver.photo))}" alt="" loading="lazy" decoding="async">` : `<span class="acct-photo">${K.initials(p.driver.name)}</span>`}<span><b>${K.esc(p.driver.name)}</b><small>${K.esc(p.driver.vehicle)} · ${K.esc(p.driver.plate || '')} · usual driver</small></span>` : `<span class="row-ic">${K.ic('user', 'sm')}</span><span><b>Driver chosen on the first ride</b><small>Then the same driver every day</small></span>`}</div>
             ${p.next.length && p.active ? `<p class="tiny muted" style="margin:8px 0 0">Next: ${p.next.slice(0, 2).map((t) => `${t.leg === 'morning' ? 'to school' : 'home'} ${K.when(t.at)}`).join(' · ')}</p>` : ''}
             <div class="school-code"><span class="tiny muted">Handover code for the school</span><b>${K.esc(p.handoverCode)}</b></div>
             <div class="row" style="gap:8px;margin-top:10px;flex-wrap:wrap">
@@ -2481,7 +2481,7 @@
   // ---------- Account ----------
   // Header (tap to edit) with stats, Wallet and Rewards up top, then short sections.
   const monthYear = (d) => (d ? new Date(d).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' }) : '');
-  const avatar = (u, cls = 'acct-photo') => `<span class="${cls}">${u.photo ? `<img src="${K.esc(K.url(u.photo))}" alt="">` : K.initials(u.name)}</span>`;
+  const avatar = (u, cls = 'acct-photo') => `<span class="${cls}">${u.photo ? `<img src="${K.esc(K.url(u.photo))}" alt="" loading="lazy" decoding="async">` : K.initials(u.name)}</span>`;
   const row = (a, ic, title, sub, extra = '') => `<button class="set-row" data-a="${a}"><span class="row-ic">${K.ic(ic, 'sm')}</span><span class="grow"><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</span>${extra || K.ic('chev', 'sm')}</button>`;
   function drawAccount(el) {
     const u = S.user, P = PAY[pref()], g = S.growth, sm = S.summary;

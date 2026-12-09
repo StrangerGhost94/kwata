@@ -193,7 +193,7 @@
   // Photo & plate checks: changes drivers asked for, and riders' reports that something didn't match.
   async function checks(main) {
     const [changes, reports] = await Promise.all([K.api('/admin/changes'), K.api('/admin/reports')]);
-    const img = (src, cap) => `<figure>${src ? `<a href="${src}" target="_blank" rel="noopener"><img src="${src}" alt="${K.esc(cap)}"></a>` : '<div class="noimg">None</div>'}<figcaption>${K.esc(cap)}</figcaption></figure>`;
+    const img = (src, cap) => `<figure>${src ? `<a href="${src}" target="_blank" rel="noopener"><img src="${src}" alt="${K.esc(cap)}" loading="lazy" decoding="async"></a>` : '<div class="noimg">None</div>'}<figcaption>${K.esc(cap)}</figcaption></figure>`;
     const veh = (v) => `<b class="plate-tag">${K.esc(v.plate || '—')}</b><br><span class="small muted">${K.esc([v.vehicleColor, v.vehicleMake].filter(Boolean).join(' ') || '—')}</span>`;
     const open = reports.filter((r) => !r.resolved), done = reports.filter((r) => r.resolved);
     main.innerHTML = `<h1>Photo & plate checks</h1>
@@ -293,7 +293,7 @@
     try {
       const docs = await K.api(`/admin/drivers/${id}/documents`);
       const by = (k) => docs.find((d) => d.kind === k && d.pending) || docs.find((d) => d.kind === k);
-      const fig = (d, cap) => `<figure>${d ? `<a href="${d.url}" target="_blank" rel="noopener"><img src="${d.url}" alt="${K.esc(cap)}"></a>` : '<div class="noimg">Not uploaded</div>'}<figcaption>${K.esc(cap)}${d ? `<br><span class="muted" style="font-weight:500">${K.when(d.at)}</span>` : ''}</figcaption></figure>`;
+      const fig = (d, cap) => `<figure>${d ? `<a href="${d.url}" target="_blank" rel="noopener"><img src="${d.url}" alt="${K.esc(cap)}" loading="lazy" decoding="async"></a>` : '<div class="noimg">Not uploaded</div>'}<figcaption>${K.esc(cap)}${d ? `<br><span class="muted" style="font-weight:500">${K.when(d.at)}</span>` : ''}</figcaption></figure>`;
       const photo = by('photo');
       m.el.innerHTML = `<h2>${K.esc(name)}</h2>
         <h3 style="margin:10px 0 6px">Is this the same person?</h3>
