@@ -13,7 +13,7 @@ const config: CapacitorConfig = {
     url: site + '/driver',
     errorPath: 'offline.html',              // shown when the phone can't reach Flytte
     // Card checkout stays inside the app; every other site opens in the phone's browser.
-    allowNavigation: [host, 'checkout.flutterwave.com', '*.flutterwave.com'],
+    allowNavigation: [host, 'payments.relworx.com', 'checkout.flutterwave.com', '*.flutterwave.com'],
   },
   // Only the plugins this app needs (location with the screen off is for drivers only).
   includePlugins: ['@capacitor/app', '@capacitor/haptics', '@capacitor-firebase/messaging', '@capacitor-community/background-geolocation',

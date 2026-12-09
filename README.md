@@ -35,7 +35,7 @@ The F lives in `public/js/common.js` (`K.markSvg`, `K.wordmark`). App icons, `pu
 **Money rules**
 - Cash trip: driver collects cash, Flytte's commission is deducted from their balance.
 - Wallet trip: fare comes from the rider's wallet, driver is credited fare minus commission.
-- Mobile Money / card trip: rider pays at the end through Flutterwave; driver is credited once payment is confirmed with Flutterwave's servers (never trusting the browser).
+- Mobile Money / card trip: rider pays at the end through Relworx (Mobile Money prompt or card page); driver is credited once Flytte has confirmed the payment with Relworx itself (never trusting the browser or a webhook).
 - Every balance change is written to a `transactions` ledger.
 
 **Anti-fraud** – the server recalculates every fare itself and rejects fake short distances; PINs are never sent to drivers; phone numbers are only visible during a live trip.
@@ -97,11 +97,23 @@ Start the server (`npm start`), then:
 4. Add variables: `JWT_SECRET` (long random text, **required**: a live server won't start without it), `ADMIN_PHONE`, `ADMIN_PASSWORD`, `PUBLIC_URL` (your Railway or custom domain), and `SUPPORT_PHONE` once you have a real support line (or set it in Admin → Pricing).
 5. Deploy. Tables are created automatically on first start.
 
-## Taking real payments (Flutterwave)
+## Taking real payments (Relworx, Flutterwave)
+
+**Relworx** (MTN and Airtel Mobile Money, and cards when switched on) is used whenever it is set up:
+
+1. In Relworx, create an API key, edit it and authorize your business account, and add the server's outbound IPs under the business account's **API Authorized IPs**. Relworx support must also switch on API access and UGX for the account.
+2. Set `RELWORX_API_KEY` and `RELWORX_ACCOUNT_NO` on Railway.
+3. In the business account settings, set the webhook URL to `https://YOUR-DOMAIN/api/payments/relworx/webhook`.
+4. Cards: once Relworx enables Visa/Mastercard, set **Auto Return** to `https://YOUR-DOMAIN/api/payments/relworx/return` and `RELWORX_CARDS=on`.
+
+Payments are only credited after Flytte asks Relworx itself; webhooks and returns just trigger that check. Before a prompt is sent, the app shows the name Mobile Money has for the number.
+
 
 Without keys, **local development** runs in test mode (payments succeed instantly so you can try every flow). A **live server** never fakes payments: until the keys are set, Mobile Money, card and wallet top-ups show as *Coming soon* and riders pay cash (or with wallet credit from rewards and invites). `PAYMENTS_DEMO=true` turns test mode on anyway, e.g. for a staging server.
 
-1. Open a Flutterwave business account for Uganda and enable Mobile Money Uganda + cards.
+**Flutterwave** (Mobile Money only, when Relworx isn't set up; cards are Relworx only):
+
+1. Open a Flutterwave business account for Uganda and enable Mobile Money Uganda.
 2. Set `FLW_SECRET_KEY` on Railway.
 3. In Flutterwave → Settings → Webhooks, set the URL to `https://YOUR-DOMAIN/api/payments/webhook` and a secret hash; put the same hash in `FLW_WEBHOOK_HASH`.
 
@@ -131,7 +143,7 @@ src/pricing.js       ride types, fare formula, admin settings
 src/realtime.js      live driver locations, dispatch to nearest driver, trip events
 src/routes.js        all API endpoints
 src/ledger.js        wallet, earnings and commission bookkeeping
-src/payments.js      Flutterwave Mobile Money + card
+src/payments.js      Relworx Mobile Money + cards (Flutterwave Mobile Money fallback)
 src/places.js        place search: landmarks, popular places, OpenStreetMap (Photon)
 src/landmarks.js     Kampala landmarks and their nicknames
 public/              landing, rider, driver, admin, tracking pages

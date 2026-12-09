@@ -493,12 +493,27 @@
           <label for="momoNum" id="numLbl"></label>
           <input id="momoNum" type="tel" inputmode="tel" autocomplete="tel" placeholder="">
           <p class="small muted" id="numHint" style="margin:6px 0 0"></p>
+          <p class="small momo-who" id="numName" aria-live="polite" hidden></p>
         </div>
         <p class="error" id="err" role="alert"></p>
         <button class="btn btn-primary btn-block btn-lg" id="go" ${net ? '' : 'disabled'}>Send payment prompt</button>
         <p class="tiny faint" style="text-align:center;margin-top:8px">You approve it on your phone with your Mobile Money PIN.</p>`,
       { onClose: () => { if (!settled) { settled = true; resolve(null); } } });
-      const inp = K.$('#momoNum', m.el), hint = K.$('#numHint', m.el), err = K.$('#err', m.el), go = K.$('#go', m.el);
+      const inp = K.$('#momoNum', m.el), hint = K.$('#numHint', m.el), err = K.$('#err', m.el), go = K.$('#go', m.el), who = K.$('#numName', m.el);
+      // Once the number is complete, show the name Mobile Money has for it, so a typo is caught before the prompt.
+      let asked = '', whoTimer = null;
+      const lookup = (phone) => {
+        if (phone === asked) return;
+        asked = phone; clearTimeout(whoTimer); who.hidden = true; who.classList.remove('error');
+        if (!phone) return;
+        whoTimer = setTimeout(async () => {
+          let r = null;
+          try { r = await K.api('/payments/momo-name', { phone }); } catch {}
+          if (asked !== phone || !r) return;
+          if (r.invalid) { who.textContent = 'This number isn’t registered for Mobile Money. Check it before sending.'; who.classList.add('error'); who.hidden = false; }
+          else if (r.name) { who.innerHTML = `${K.ic('check', 'sm')}<span>Registered to <b>${K.esc(r.name)}</b></span>`; who.hidden = false; }
+        }, 350);
+      };
       const digits = () => inp.value.replace(/\D/g, '').replace(/^256/, '').replace(/^0/, '');
       const check = () => {
         if (!net) return false;
@@ -506,6 +521,7 @@
         hint.textContent = !d ? NET[net].hint : okNet ? `${K.momoName(net)} · ${K.prettyPhone('+256' + d)}` : d.length >= 9 && NET[other].re.test(d) ? `That’s an ${K.momoName(other)} number. Choose ${other === 'mtn' ? 'MTN' : 'Airtel'} above, or enter your ${net === 'mtn' ? 'MTN' : 'Airtel'} number.` : d.length >= 9 ? NET[net].hint : '';
         hint.classList.toggle('error', d.length >= 9 && !okNet);
         go.disabled = !okNet;
+        lookup(okNet ? '+256' + d : '');
         return okNet;
       };
       const pickNet = (n) => {
