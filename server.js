@@ -241,6 +241,8 @@ async function activateScheduled() {
   // Mobile Money (Relworx): confirm pending payments even when the app was closed.
   const routes = require('./src/routes');
   setInterval(() => require('./src/payments').checkPending(routes.paymentSettled).catch(console.error), Number(process.env.RELWORX_POLL_MS) || 20e3);
+  // Driver cash outs sent by Relworx: settle the ones still sending.
+  setInterval(() => require('./src/payouts').checkSending(routes.payoutSettled).catch(console.error), Number(process.env.RELWORX_POLL_MS) || 20e3);
   // School runs: book the next day and a half of rides.
   setInterval(() => require('./src/school').scheduleDue().catch(console.error), 10 * 60e3);
   setTimeout(() => require('./src/school').scheduleDue().catch(console.error), 6000);

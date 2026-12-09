@@ -5,6 +5,7 @@ const db = require('./db');
 const auth = require('./auth');
 const rt = require('./realtime');
 const ledger = require('./ledger');
+const payouts = require('./payouts');
 const payments = require('./payments');
 const growth = require('./growth');
 const dtools = require('./drivers');
@@ -545,7 +546,7 @@ r.post('/me/delete', auth.requireAuth('rider', 'driver'), limit(5, 10 * 60e3), w
     const d = await db.one('SELECT earnings_balance FROM drivers WHERE user_id = $1', [u.id]);
     if (d && d.earnings_balance > 0) return bad(res, `Cash out your balance of UGX ${d.earnings_balance.toLocaleString()} first.`, 409);
     if (d && d.earnings_balance < 0) return bad(res, `Pay the UGX ${(-d.earnings_balance).toLocaleString()} you owe in commission first.`, 409);
-    const w = await db.one("SELECT id FROM withdrawals WHERE driver_id = $1 AND status = 'pending' LIMIT 1", [u.id]).catch(() => null);
+    const w = await db.one("SELECT id FROM withdrawals WHERE driver_id = $1 AND status IN ('pending','sending') LIMIT 1", [u.id]).catch(() => null);
     if (w) return bad(res, 'Wait until your cash-out is paid, then try again.', 409);
   }
   if (u.wallet_balance > 0 && !forfeit) return res.status(409).json({ error: `Your Flytte Wallet has UGX ${u.wallet_balance.toLocaleString()}. It will be lost if you delete your account.`, code: 'WALLET' });
@@ -1471,6 +1472,20 @@ async function paymentSettled(p) {
   rt.notify(p.user_id, 'payment:update', { txRef: p.tx_ref, status: 'successful', purpose: p.purpose });
 }
 r.paymentSettled = paymentSettled;
+// A Relworx payout finished: tell the driver (and refresh admin).
+function payoutSettled(w) {
+  rt.notify(w.driver_id, 'toast', { text: w.status === 'paid' ? `UGX ${Number(w.amount).toLocaleString()} sent to your Mobile Money 💸` : 'Your cash out didn’t go through. The money is back in your balance.' });
+  rt.notify(w.driver_id, 'earnings:update', { withdrawalId: w.id, status: w.status });
+  rt.io.to('admin').emit('admin:withdrawal', w);
+}
+r.payoutSettled = payoutSettled;
+
+// Relworx calls this when a payout (send payment) succeeds or fails. As with payments, the body is never
+// trusted: we look the payout up by our reference and ask Relworx. Always 200 so Relworx stops retrying.
+r.post('/payments/relworx/payout', limit(300, 60e3), wrap(async (req, res) => {
+  await payouts.checkRef(String((req.body || {}).customer_reference || '').slice(0, 80), payoutSettled).catch((e) => console.error('relworx payout webhook', e.message));
+  res.json({ ok: true });
+}));
 r.supportPhoneNow = async () => supportPhone(await getSettings()) || '';   // for the company page
 
 // The app (or the split page) waits on this after a Mobile Money prompt is sent. The reference is the
@@ -1780,8 +1795,14 @@ r.post('/driver/withdraw', auth.requireAuth('driver'), wrap(async (req, res) => 
     return t.one('INSERT INTO withdrawals(driver_id, amount, momo_number) VALUES ($1,$2,$3) RETURNING *', [req.user.id, amount, d.momo_number]);
   });
   if (out.error) return bad(res, out.error);
-  rt.io.to('admin').emit('admin:withdrawal', out);
-  res.json({ ok: true, withdrawal: out });
+  let w = out;
+  // Small cash outs can go straight out by Mobile Money (RELWORX_AUTO_PAYOUT_MAX); the rest wait for an admin.
+  if (amount <= payouts.autoMax()) {
+    const sent = await payouts.send(out.id, 'auto').catch((e) => { console.error('auto payout', e.message); return null; });
+    if (sent && !sent.error) w = sent; else if (sent && sent.withdrawal) w = sent.withdrawal;
+  }
+  rt.io.to('admin').emit('admin:withdrawal', w);
+  res.json({ ok: true, withdrawal: w });
 }));
 
 // ---------- Admin ----------
@@ -2113,6 +2134,10 @@ r.post('/admin/sos/:id/resolve', admin, wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 
+// Payouts through Relworx: is it set up, how much is in the Relworx wallet to pay from.
+r.get('/admin/payouts', admin, wrap(async (req, res) => {
+  res.json({ available: payouts.available(), autoMax: payouts.autoMax(), balance: await payouts.balance() });
+}));
 r.get('/admin/withdrawals', admin, wrap(async (req, res) => {
   const { rows } = await db.query(`SELECT w.*, u.name, u.phone FROM withdrawals w JOIN users u ON u.id = w.driver_id
     ORDER BY CASE w.status WHEN 'pending' THEN 0 ELSE 1 END, w.id DESC LIMIT 100`);
@@ -2120,6 +2145,14 @@ r.get('/admin/withdrawals', admin, wrap(async (req, res) => {
 }));
 r.post('/admin/withdrawals/:id', admin, wrap(async (req, res) => {
   const status = req.body.status;
+  const id = Number(req.params.id);
+  // "send": Relworx pays the driver's Mobile Money. "recheck": ask Relworx about one that's sending.
+  if (status === 'send') {
+    const out = await payouts.send(id, 'admin:' + req.user.id);
+    if (out && out.error) return bad(res, out.error, out.withdrawal ? 502 : 400);
+    return res.json({ ok: true, withdrawal: out });
+  }
+  if (status === 'recheck') return res.json({ ok: true, withdrawal: await payouts.check(id, payoutSettled) });
   if (!['paid', 'rejected'].includes(status)) return bad(res, 'Invalid status.');
   const out = await db.tx(async (t) => {
     const w = await t.one("SELECT * FROM withdrawals WHERE id = $1 AND status = 'pending' FOR UPDATE", [Number(req.params.id)]);
