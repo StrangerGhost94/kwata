@@ -523,6 +523,18 @@ async function migrate() {
     last_used TIMESTAMPTZ NOT NULL DEFAULT NOW()
   );
   CREATE INDEX IF NOT EXISTS places_key_idx ON places(name_key);
+  -- Lookups that grow with use: wallet history, cash outs, payment checks, business trips,
+  -- share links and referrals, so they stay quick with many riders.
+  CREATE INDEX IF NOT EXISTS transactions_user_idx ON transactions(user_id, id);
+  CREATE INDEX IF NOT EXISTS withdrawals_driver_idx ON withdrawals(driver_id, id);
+  CREATE INDEX IF NOT EXISTS withdrawals_status_idx ON withdrawals(status);
+  CREATE INDEX IF NOT EXISTS payments_status_idx ON payments(status, created_at);
+  CREATE INDEX IF NOT EXISTS trips_company_idx ON trips(company_id) WHERE company_id IS NOT NULL;
+  CREATE INDEX IF NOT EXISTS trips_share_idx ON trips(share_token);
+  CREATE INDEX IF NOT EXISTS trips_created_idx ON trips(created_at);
+  CREATE INDEX IF NOT EXISTS company_members_user_idx ON company_members(user_id);
+  CREATE INDEX IF NOT EXISTS delivery_requests_company_idx ON delivery_requests(company_id);
+  CREATE INDEX IF NOT EXISTS users_referred_idx ON users(referred_by) WHERE referred_by IS NOT NULL;
   CREATE TABLE IF NOT EXISTS place_riders (
     place_id INTEGER NOT NULL,
     rider_id INTEGER NOT NULL,
