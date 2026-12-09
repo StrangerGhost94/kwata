@@ -27,7 +27,7 @@
   // The store apps carry their own copy of these pages (tools/app-bundle.js) and mark it with the
   // server's address. There, server addresses ("/api/…", photos, website pages) go to that server;
   // on the website they stay relative. K.SITE is the public address for links people share.
-  K.BASE = ((document.querySelector('meta[name="flytte-site"]') || {}).content || '').replace(/\/+$/, '');
+  K.BASE = ((document.querySelector('meta[name="flytte-site"]') || {}).content || '').trim().replace(/\/+$/, '');
   K.SITE = K.BASE || location.origin;
   K.bundle = (document.querySelector('meta[name="flytte-bundle"]') || {}).content || null;
   K.url = (p) => (K.BASE && typeof p === 'string' && p.charAt(0) === '/' && p.charAt(1) !== '/' ? K.BASE + p : p);

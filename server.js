@@ -1,4 +1,7 @@
 require('dotenv').config();
+// Addresses pasted into Railway can carry stray spaces or a trailing slash; every link, share URL and
+// app update is built from these, so clean them once before anything reads them.
+for (const k of ['PUBLIC_URL', 'EMAIL_SITE_URL']) if (process.env[k]) process.env[k] = process.env[k].trim().replace(/\/+$/, '');
 const monitor = require('./src/monitor');
 monitor.init();   // crash reporting to Sentry when SENTRY_DSN is set
 const http = require('http');
