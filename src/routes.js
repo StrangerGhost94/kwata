@@ -87,7 +87,7 @@ r.get('/config', wrap(async (req, res) => {
   res.json({
     services: Object.entries(s.services).filter(([, v]) => v.enabled).map(([id, v]) => ({ id, name: v.name, icon: v.icon, vehicle: v.vehicle, seats: v.seats, blurb: v.blurb })),
     paymentsLive: payments.enabled() || payments.relworx(),   // real payments (Relworx Mobile Money and/or Flutterwave)
-    cardPayments: payments.cards(),              // cards: Relworx (or Flutterwave)
+    cardPayments: payments.cards(),              // cards through Relworx (off with RELWORX_CARDS=off)
     paymentsAvailable: payments.available(),     // Mobile Money / card / top-ups can be used (live or local demo)
     paymentsDemo: payments.demo(),
     smsLogin: sms.enabled() || wa.enabled() || tg.enabled(), // sign in with a one-time code instead of a password
@@ -1498,25 +1498,6 @@ r.post('/payments/relworx/webhook', limit(300, 60e3), wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 
-// Relworx sends the card payer back here (the Auto Return URL in the Relworx dashboard), by POST or GET.
-// Like the webhook, what it says is never trusted: we ask Relworx, then send the payer back into the app.
-async function relworxReturn(req, res) {
-  const b = { ...(req.query || {}), ...(req.body || {}) };
-  const ref = String(b.customer_reference || b.reference || b.tx_ref || '').slice(0, 80);
-  const known = /^FLY-(TOP|TRP|DBT|SPL|PAS|BIZ)-\d+-[0-9a-f]{8}$/.test(ref);
-  const result = known ? await payments.verifyAndApply(ref).catch((e) => { console.error('relworx return', e.message); return { ok: false }; }) : { ok: false };
-  if (result.ok && result.payment && result.payment.newly) await paymentSettled(result.payment);
-  const p = known ? await db.one('SELECT * FROM payments WHERE tx_ref = $1', [ref]) : null;
-  const outcome = result.ok ? 'success' : (p && p.status === 'pending' ? 'pending' : 'failed');
-  if (p && p.purpose === 'split') {
-    const sp = await db.one('SELECT token FROM fare_splits WHERE trip_id = $1', [p.trip_id]);
-    return res.redirect(303, `/split/${sp ? sp.token : ''}?payment=${outcome}`);
-  }
-  res.redirect(303, `${p && p.purpose === 'debt' ? '/driver' : p && ['company', 'company_topup'].includes(p.purpose) ? '/business' : '/'}?payment=${outcome}`);
-}
-r.post('/payments/relworx/return', limit(120, 60e3), express.urlencoded({ extended: false }), wrap(relworxReturn));
-r.get('/payments/relworx/return', limit(120, 60e3), wrap(relworxReturn));
-
 // ---------- Split the fare ----------
 // The rider shares a link; each friend pays an equal share by Mobile Money, which lands in the rider's
 // Flytte Wallet. The trip itself is paid as usual, so the driver is never waiting on several people.
@@ -1564,18 +1545,37 @@ r.post('/split/:token/pay', limit(10, 10 * 60e3), wrap(async (req, res) => {
   res.json(out);
 }));
 
-r.get('/payments/callback', wrap(async (req, res) => {
-  const ref = String(req.query.tx_ref || '').slice(0, 80);
+// The payer comes back from a card checkout: Flutterwave sends them to GET /payments/callback?tx_ref=…,
+// Relworx POSTs to /payments/relworx/return (its "Auto Return"). Either way we ask the provider ourselves.
+async function paymentReturn(ref, req, res) {
+  const code = req.method === 'POST' || /relworx/.test(req.path) ? 303 : 302;   // after a POST, the browser must come back with a GET
+  ref = String(ref || '').slice(0, 80);
   const result = /^(?:FLY|KWT)-(TOP|TRP|DBT|SPL|PAS|BIZ)-\d+-[0-9a-f]{8}$/.test(ref) ? await payments.verifyAndApply(ref) : { ok: false };
   const p = ref && await db.one('SELECT * FROM payments WHERE tx_ref = $1', [ref]);
-  if (p && p.trip_id && result.ok) await rt.broadcast(p.trip_id);
-  if (p && result.ok) rt.notify(p.user_id, 'toast', { text: paidText(p) });
-  const outcome = result.ok ? 'success' : (result.reason === 'unreachable' ? 'pending' : 'failed');
+  if (p && result.ok && result.payment && result.payment.newly) await paymentSettled(p);
+  const outcome = result.ok ? 'success' : (result.reason === 'unreachable' || result.reason === 'pending' ? 'pending' : 'failed');
   if (p && p.purpose === 'split') {
     const sp = await db.one('SELECT token FROM fare_splits WHERE trip_id = $1', [p.trip_id]);
-    return res.redirect(`/split/${sp ? sp.token : ''}?payment=${outcome}`);
+    return res.redirect(code, `/split/${sp ? sp.token : ''}?payment=${outcome}`);
   }
-  res.redirect(`${p && p.purpose === 'debt' ? '/driver' : p && p.purpose === 'company' ? '/business' : '/'}?payment=${outcome}`);
+  res.redirect(code, `${p && p.purpose === 'debt' ? '/driver' : p && ['company', 'company_topup'].includes(p.purpose) ? '/business' : '/'}?payment=${outcome}`);
+}
+r.get('/payments/callback', wrap(async (req, res) => paymentReturn(req.query.tx_ref, req, res)));
+r.all('/payments/relworx/return', limit(60, 60e3), express.urlencoded({ extended: false, limit: '16kb' }), wrap(async (req, res) => {
+  const b = req.body || {};
+  return paymentReturn(b.customer_reference || req.query.customer_reference || req.query.reference, req, res);
+}));
+
+// "Check the number before prompting": the name Mobile Money has for a number, shortened to a first name
+// and initials ("John D.") so the payer can tell the prompt goes to the right person.
+const shortName = (n) => {
+  const parts = String(n || '').trim().split(/\s+/).filter(Boolean).map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase());
+  return parts.length ? [parts[0], ...parts.slice(1).map((w) => w.charAt(0) + '.')].join(' ') : null;
+};
+r.post('/payments/momo-name', auth.requireAuth(), limit(20, 60 * 60e3, (req) => 'u' + req.user.id), wrap(async (req, res) => {
+  const d = String((req.body || {}).phone || '').replace(/\D/g, '').replace(/^256/, '').replace(/^0/, '');
+  const out = await payments.momoName('+256' + d);
+  res.json(out.invalid ? { invalid: true } : { name: shortName(out.name) });
 }));
 
 r.post('/payments/webhook', wrap(async (req, res) => {

@@ -3,12 +3,11 @@
 //     PIN prompt to the payer's phone; the payment stays "pending" until Relworx's own status check says
 //     it succeeded. Its webhook and a background check only trigger that check; nothing is credited from
 //     what a webhook says.
-//   - Visa / Mastercard through Relworx too: Relworx gives a card page (payment_url) the payer is sent to,
-//     then sends them back to /api/payments/relworx/return (set as the Auto Return URL in the Relworx
-//     dashboard). As with Mobile Money, only Relworx's own status check credits anything.
-//     RELWORX_CARDS=false switches Relworx cards off (then cards use Flutterwave, if it's set up).
-//   - Flutterwave Standard checkout (FLW_SECRET_KEY) is the fallback for cards, and for Mobile Money when
-//     Relworx isn't set up.
+//   - Cards through Relworx's hosted Visa/Mastercard page whenever Relworx is set up (RELWORX_CARDS=off
+//     turns them off). Relworx sends the payer back to /api/payments/relworx/return, and the
+//     payment is confirmed by asking Relworx with our own reference.
+//   - Mobile Money through Flutterwave Standard checkout (FLW_SECRET_KEY) only when Relworx isn't set up.
+//     Cards are Relworx only.
 // Without either, local development runs in DEMO mode (payments succeed instantly so every flow can be
 // tested). A live server (DATABASE_URL set) never fakes payments. PAYMENTS_DEMO=true/false overrides this.
 const crypto = require('crypto');
@@ -22,6 +21,9 @@ const RW_ACC = process.env.RELWORX_ACCOUNT_NO || '';
 const RW_URL = (process.env.RELWORX_URL || 'https://payments.relworx.com').replace(/\/+$/, '');
 const enabled = () => !!FLW_KEY;
 const relworx = () => !!(RW_KEY && RW_ACC);
+const relworxCards = () => relworx() && !/^(off|false|0|no)$/i.test(process.env.RELWORX_CARDS || '');   // on unless RELWORX_CARDS=off
+const RW_MAX = 5000000;      // Relworx's per-payment limit in UGX, for Mobile Money and cards
+const RW_CARD_MIN = 2000;    // Relworx's smallest card payment in UGX
 const demo = () => {
   if (FLW_KEY || relworx()) return false;
   if (process.env.PAYMENTS_DEMO === 'true') return true;
@@ -30,13 +32,15 @@ const demo = () => {
 };
 // Can riders pay by Mobile Money / card or top up their wallet right now?
 const available = () => enabled() || relworx() || demo();
-const relworxCards = () => relworx() && process.env.RELWORX_CARDS !== 'false';
-const cards = () => relworxCards() || enabled() || demo();   // cards: Relworx, else Flutterwave
+const cards = () => relworxCards() || demo();   // cards are Relworx only
 class PaymentsUnavailable extends Error {}
 
 function newRef(prefix) {
   return `${prefix}-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
 }
+const refFor = (purpose) => newRef({ topup: 'FLY-TOP', debt: 'FLY-DBT', split: 'FLY-SPL', pass: 'FLY-PAS', company: 'FLY-BIZ', company_topup: 'FLY-BIZ' }[purpose] || 'FLY-TRP');
+const describe = (purpose, tripId) => ({ topup: 'Flytte wallet top-up', debt: 'Flytte commission', split: 'Share of a Flytte trip', pass: 'Flytte Pass', company: 'Flytte for Business bill', company_topup: 'Flytte for Business wallet' }[purpose] || `Flytte trip ${tripId}`);
+const ugx = (n) => 'UGX ' + Number(n).toLocaleString('en-US');
 
 // `payer`: someone other than the account holder pays (a friend's share of a split fare).
 // The number the payer chose for this payment ("network" is mtn or airtel; the number must be on it).
@@ -62,7 +66,7 @@ async function createCheckout({ user, amount, purpose, tripId, method, baseUrl, 
   if (!available()) throw new PaymentsUnavailable('Mobile Money and card payments aren’t available yet. Pay with cash for now.');
   if (!(amount > 0)) throw new PaymentsUnavailable('Nothing to pay.');
   if (method === 'card' && !cards()) throw new PaymentsUnavailable('Card payments aren’t available yet. Pay with MTN or Airtel Mobile Money.');
-  if (method === 'card' && relworxCards()) return relworxCardSession({ user, amount, purpose, tripId, payer, companyId });
+  if (method === 'card' && relworxCards()) return relworxCardSession({ user, amount, purpose, tripId, companyId });
   if (method !== 'card' && relworx()) return relworxRequest({ user, amount, purpose, tripId, payer: payer || (phone ? { phone, name: user.name } : null), companyId });
   const tx_ref = newRef(purpose === 'topup' ? 'FLY-TOP' : purpose === 'debt' ? 'FLY-DBT' : purpose === 'split' ? 'FLY-SPL' : purpose === 'pass' ? 'FLY-PAS' : purpose === 'company' || purpose === 'company_topup' ? 'FLY-BIZ' : 'FLY-TRP');
   await db.query(
@@ -75,16 +79,12 @@ async function createCheckout({ user, amount, purpose, tripId, method, baseUrl, 
     return { demo: true, tx_ref, status: 'successful' };
   }
 
-  // Card payments can also offer Google Pay and Apple Pay on Flutterwave's checkout, when they're
-  // switched on for the Flytte account: FLW_CARD_WALLETS=googlepay,applepay. Apple Pay shows on the
-  // website in Safari; Apple turns it off inside apps' web pages, so the iPhone app shows cards.
-  const cardOptions = () => ['card', ...String(process.env.FLW_CARD_WALLETS || '').split(',').map((x) => x.trim().toLowerCase()).filter((x) => ['googlepay', 'applepay'].includes(x))].join(',');
   const body = {
     tx_ref,
     amount,
     currency: 'UGX',
     redirect_url: `${baseUrl}/api/payments/callback`,
-    payment_options: method === 'card' ? cardOptions() : 'mobilemoneyuganda',
+    payment_options: 'mobilemoneyuganda',
     customer: payer ? {
       email: `${payer.phone.replace('+', '')}@riders.flytte.app`,
       phonenumber: payer.phone,
@@ -118,7 +118,7 @@ async function verifyAndApply(tx_ref) {
   const p = await db.one('SELECT * FROM payments WHERE tx_ref = $1', [tx_ref]);
   if (!p) return { ok: false, reason: 'unknown payment' };
   if (p.status === 'successful') return { ok: true, payment: p };
-  if (p.provider === 'relworx') return relworxVerify(p);
+  if (p.provider === 'relworx' || p.provider === 'relworx_card') return relworxVerify(p);
   if (!enabled()) return { ok: false, reason: 'payments disabled' };
 
   let data;
@@ -187,12 +187,13 @@ async function relworxRequest({ user, amount, purpose, tripId, payer, companyId 
   const phone = String((payer && payer.phone) || user.pay_phone || user.phone || '');
   if (!MSISDN.test(phone)) throw new PaymentsUnavailable('Mobile Money needs a Ugandan MTN or Airtel number, e.g. 0772 123456. Change it in Payment methods.');
   if (amount < 500) throw new PaymentsUnavailable('Mobile Money payments start at UGX 500.');
-  const tx_ref = newRef({ topup: 'FLY-TOP', debt: 'FLY-DBT', split: 'FLY-SPL', pass: 'FLY-PAS', company: 'FLY-BIZ', company_topup: 'FLY-BIZ' }[purpose] || 'FLY-TRP');
+  if (amount > RW_MAX) throw new PaymentsUnavailable(`Mobile Money payments go up to ${ugx(RW_MAX)}. Pay in parts, or pay with cash.`);
+  const tx_ref = refFor(purpose);
   await db.query(
     "INSERT INTO payments(tx_ref, user_id, purpose, trip_id, amount, payer_name, company_id, provider, phone) VALUES ($1,$2,$3,$4,$5,$6,$7,'relworx',$8)",
     [tx_ref, user.id, purpose, tripId || null, amount, payer ? payer.name : null, companyId || null, phone]
   );
-  const description = { topup: 'Flytte wallet top-up', debt: 'Flytte commission', split: 'Share of a Flytte trip', pass: 'Flytte Pass', company: 'Flytte for Business bill', company_topup: 'Flytte for Business wallet' }[purpose] || `Flytte trip ${tripId}`;
+  const description = describe(purpose, tripId);
   let res;
   try { res = await relworxCall('/api/mobile-money/request-payment', { method: 'POST', body: { account_no: RW_ACC, reference: tx_ref, msisdn: phone, currency: 'UGX', amount, description } }); }
   catch (e) {
@@ -210,42 +211,79 @@ async function relworxRequest({ user, amount, purpose, tripId, payer, companyId 
   return { pending: true, tx_ref, phone, amount };
 }
 
-// Visa / Mastercard: ask Relworx for a card page and send the payer there. Relworx returns no reference of
-// its own here, so the status check looks the payment up by ours (its "customer reference").
-const CARD_MIN = 2000;   // Relworx's smallest UGX card payment
-async function relworxCardSession({ user, amount, purpose, tripId, payer, companyId }) {
-  if (amount < CARD_MIN) throw new PaymentsUnavailable(`Card payments start at UGX ${CARD_MIN.toLocaleString()}. Use Mobile Money for smaller amounts.`);
-  const tx_ref = newRef({ topup: 'FLY-TOP', debt: 'FLY-DBT', split: 'FLY-SPL', pass: 'FLY-PAS', company: 'FLY-BIZ', company_topup: 'FLY-BIZ' }[purpose] || 'FLY-TRP');
+// Card payment: Relworx gives a link to its own Visa/Mastercard page, which the app opens; Relworx sends the payer back to /api/payments/relworx/return (set as "Auto Return" on the
+// business account), and the webhook and background check confirm it too.
+async function relworxCardSession({ user, amount, purpose, tripId, companyId }) {
+  if (amount < RW_CARD_MIN) throw new PaymentsUnavailable(`Card payments start at ${ugx(RW_CARD_MIN)}.`);
+  if (amount > RW_MAX) throw new PaymentsUnavailable(`Card payments go up to ${ugx(RW_MAX)}.`);
+  const tx_ref = refFor(purpose);
   await db.query(
-    "INSERT INTO payments(tx_ref, user_id, purpose, trip_id, amount, payer_name, company_id, provider, provider_internal) VALUES ($1,$2,$3,$4,$5,$6,$7,'relworx',$1)",
-    [tx_ref, user.id, purpose, tripId || null, amount, payer ? payer.name : null, companyId || null]
+    "INSERT INTO payments(tx_ref, user_id, purpose, trip_id, amount, company_id, provider) VALUES ($1,$2,$3,$4,$5,$6,'relworx_card')",
+    [tx_ref, user.id, purpose, tripId || null, amount, companyId || null]
   );
-  const description = { topup: 'Flytte wallet top-up', debt: 'Flytte commission', split: 'Share of a Flytte trip', pass: 'Flytte Pass', company: 'Flytte for Business bill', company_topup: 'Flytte for Business wallet' }[purpose] || `Flytte trip ${tripId}`;
   let res;
-  try { res = await relworxCall('/api/visa/request-session', { method: 'POST', body: { account_no: RW_ACC, reference: tx_ref, currency: 'UGX', amount, description } }); }
+  try { res = await relworxCall('/api/visa/request-session', { method: 'POST', body: { account_no: RW_ACC, reference: tx_ref, currency: 'UGX', amount, description: describe(purpose, tripId) } }); }
   catch (e) {
     console.error('Relworx card session failed', e.message);
     await db.query("UPDATE payments SET status = 'failed', message = 'unreachable' WHERE tx_ref = $1", [tx_ref]);
-    throw new PaymentsUnavailable('We couldn’t reach the card payment page just now. Try again in a moment, or pay with Mobile Money.');
+    throw new PaymentsUnavailable('We couldn’t open the card payment just now. Try again in a moment, or pay another way.');
   }
   const d = res.data || {};
-  if (res.status >= 400 || !d.success || !/^https:\/\//.test(String(d.payment_url || ''))) {
+  if (res.status >= 400 || !d.success || !/^https:\/\/[^/]*relworx\.com\//.test(String(d.payment_url || ''))) {
     console.error('Relworx refused the card session', res.status, d.message);
     await db.query("UPDATE payments SET status = 'failed', message = $2 WHERE tx_ref = $1", [tx_ref, String(d.message || res.status).slice(0, 200)]);
-    throw new PaymentsUnavailable('We couldn’t open the card payment page. Try again, or pay with Mobile Money.');
+    throw new PaymentsUnavailable('We couldn’t open the card payment. Try again, or pay with Mobile Money.');
   }
   return { demo: false, tx_ref, link: d.payment_url };
+}
+
+// The name registered to a Mobile Money number, so the payer can see the prompt goes to the right person.
+// Only MTN and Airtel Uganda. Returns { name } (null when Relworx can't say) or { invalid: true }.
+const nameCache = new Map();
+async function momoName(phone) {
+  if (!NET_PREFIX.mtn.test(phone) && !NET_PREFIX.airtel.test(phone)) return { invalid: true };
+  if (!relworx()) return { name: null };
+  const hit = nameCache.get(phone);
+  if (hit && hit.at > Date.now() - 864e5) return hit.out;
+  let res;
+  try { res = await relworxCall('/api/mobile-money/validate', { method: 'POST', body: { msisdn: phone } }); }
+  catch { return { name: null }; }
+  const d = res.data || {};
+  let out = { name: null };
+  if (d.success && d.customer_name) out = { name: String(d.customer_name).trim().slice(0, 80) };
+  else if (res.status === 422 || res.status === 404 || (res.status === 400 && /invalid|not registered|not found/i.test(String(d.message || '')))) out = { invalid: true };
+  else return out;   // 401/403/5xx: say nothing, and ask again next time
+  nameCache.set(phone, { at: Date.now(), out });
+  if (nameCache.size > 5000) nameCache.delete(nameCache.keys().next().value);
+  return out;
 }
 
 // Ask Relworx how the payment went. Only its "success" in UGX for at least the amount asked credits anything.
 async function relworxVerify(p) {
   if (p.status !== 'pending') return { ok: false, reason: p.status, message: p.message };
-  if (!p.provider_internal) return { ok: false, reason: 'pending' };
+  const card = p.provider === 'relworx_card';
+  // A card session gives back no reference of its own: Relworx looks it up by ours ("or customer reference").
+  const ref = p.provider_internal || (card ? p.tx_ref : null);
+  if (!ref) return { ok: false, reason: 'pending' };
   let res;
-  try { res = await relworxCall(`/api/mobile-money/check-request-status?${new URLSearchParams({ internal_reference: p.provider_internal, account_no: RW_ACC })}`); }
+  try { res = await relworxCall(`/api/mobile-money/check-request-status?${new URLSearchParams({ internal_reference: ref, account_no: RW_ACC })}`); }
   catch (e) { console.error('Relworx status check failed', e.message); return { ok: false, reason: 'unreachable' }; }
   await db.query('UPDATE payments SET checked_at = NOW() WHERE tx_ref = $1', [p.tx_ref]);
-  const d = res.data || {};
+  let d = res.data || {};
+  // Never let another payment's answer stand for this one.
+  if (d.customer_reference && String(d.customer_reference) !== p.tx_ref) {
+    console.error('Relworx status was for another payment', p.tx_ref, d.customer_reference);
+    return { ok: false, reason: 'pending' };
+  }
+  // Cards: if the status check doesn't know our reference, look for it in the account's recent transactions.
+  if (card && !(d.success && (d.status || d.request_status))) {
+    try {
+      const list = await relworxCall(`/api/payment-requests/transactions?${new URLSearchParams({ account_no: RW_ACC })}`);
+      const tx = ((list.data || {}).transactions || []).find((x) => x && x.customer_reference === p.tx_ref && x.transaction_type !== 'payout');
+      if (!tx) return { ok: false, reason: 'pending' };
+      d = { success: true, status: tx.status, currency: tx.currency, amount: tx.amount, message: tx.status === 'failed' ? 'The card payment didn’t go through.' : '' };
+    } catch (e) { console.error('Relworx transactions failed', e.message); return { ok: false, reason: 'unreachable' }; }
+  }
   const status = String(d.status || d.request_status || '').toLowerCase();
   if (d.success && status === 'success') {
     if (String(d.currency).toUpperCase() !== 'UGX' || Number(d.amount) < p.amount) {
@@ -253,7 +291,7 @@ async function relworxVerify(p) {
       await db.query("UPDATE payments SET status = 'failed', message = 'amount mismatch' WHERE tx_ref = $1 AND status = 'pending'", [p.tx_ref]);
       return { ok: false, reason: 'failed', message: 'The payment didn’t match. Contact Flytte support.' };
     }
-    const payment = await applyPayment(p.tx_ref, String(d.provider_transaction_id || p.provider_internal));
+    const payment = await applyPayment(p.tx_ref, String(d.provider_transaction_id || d.internal_reference || p.provider_internal || p.tx_ref));
     return { ok: true, payment };
   }
   if (status === 'failed' || status === 'cancelled' || status === 'declined') {
@@ -268,8 +306,8 @@ async function relworxVerify(p) {
 // finish are given up on after 30 minutes. `settled(payment)` tells the app.
 async function checkPending(settled) {
   if (!relworx()) return;
-  await db.query("UPDATE payments SET status = 'expired' WHERE provider = 'relworx' AND status = 'pending' AND created_at < NOW() - INTERVAL '30 minutes'");
-  const { rows } = await db.query("SELECT tx_ref FROM payments WHERE provider = 'relworx' AND status = 'pending' AND (checked_at IS NULL OR checked_at < NOW() - INTERVAL '15 seconds') ORDER BY created_at LIMIT 25");
+  await db.query("UPDATE payments SET status = 'expired' WHERE provider IN ('relworx','relworx_card') AND status = 'pending' AND created_at < NOW() - INTERVAL '30 minutes'");
+  const { rows } = await db.query("SELECT tx_ref FROM payments WHERE provider IN ('relworx','relworx_card') AND status = 'pending' AND (checked_at IS NULL OR checked_at < NOW() - INTERVAL '15 seconds') ORDER BY created_at LIMIT 25");
   for (const r of rows) {
     const out = await verifyAndApply(r.tx_ref).catch((e) => { console.error('payment check', e.message); return null; });
     if (out && out.ok && out.payment && out.payment.newly && settled) settled(out.payment);
@@ -282,4 +320,4 @@ function webhookAuthentic(req) {
   return FLW_HASH.length > 0 && got.length === want.length && crypto.timingSafeEqual(got, want);
 }
 
-module.exports = { chosenPhone, enabled, relworx, relworxCards, cards, checkPending, demo, available, PaymentsUnavailable, createCheckout, verifyAndApply, webhookAuthentic, _applyPayment: applyPayment };
+module.exports = { chosenPhone, enabled, relworx, relworxCards, momoName, cards, checkPending, demo, available, PaymentsUnavailable, createCheckout, verifyAndApply, webhookAuthentic, _applyPayment: applyPayment };
