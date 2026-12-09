@@ -908,7 +908,7 @@
         <label for="wamt">Cash out to ${K.esc(prettyPhone(e.momoNumber))}</label>
         <div class="row"><input id="wamt" class="fill" type="number" inputmode="numeric" min="${S.config.minWithdrawal}" value="${Math.max(0, e.balance)}"><button class="btn btn-primary" id="wd">Cash out</button></div>
         <p class="error" id="err"></p></div>
-      ${e.withdrawals.length ? `<h3 style="margin-top:18px">Cash outs</h3>${e.withdrawals.map((w) => `<div class="tx"><span>${K.when(w.created_at)}</span><span>${K.ugx(w.amount)} <span class="badge ${w.status === 'paid' ? 'ok' : w.status === 'rejected' ? 'bad' : 'warn'}">${w.status}</span></span></div>`).join('')}` : ''}
+      ${e.withdrawals.length ? `<h3 style="margin-top:18px">Cash outs</h3>${e.withdrawals.map((w) => `<div class="tx"><span>${K.when(w.created_at)}</span><span>${K.ugx(w.amount)} <span class="badge ${w.status === 'paid' ? 'ok' : ['rejected', 'failed'].includes(w.status) ? 'bad' : 'warn'}">${w.status}</span></span></div>`).join('')}` : ''}
       <h3 style="margin-top:18px">Trips</h3>
       <div class="seg-tabs" id="tr"><button aria-pressed="true" data-d="1">Today</button><button aria-pressed="false" data-d="7">7 days</button><button aria-pressed="false" data-d="30">30 days</button></div>
       <div id="tlist">${K.skeleton('list', 2)}</div>

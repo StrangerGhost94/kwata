@@ -6,6 +6,7 @@ const auth = require('./auth');
 const rt = require('./realtime');
 const ledger = require('./ledger');
 const payments = require('./payments');
+const payouts = require('./payouts');
 const growth = require('./growth');
 const dtools = require('./drivers');
 const sms = require('./sms');
@@ -1491,7 +1492,10 @@ r.get('/payments/:ref/status', limit(120, 10 * 60e3, (req) => 'ref:' + req.param
 // and ask Relworx ourselves. Always answer 200 so Relworx stops retrying.
 r.post('/payments/relworx/webhook', limit(300, 60e3), wrap(async (req, res) => {
   const ref = String((req.body || {}).customer_reference || '').slice(0, 80);
-  if (/^FLY-(TOP|TRP|DBT|SPL|PAS|BIZ)-\d+-[0-9a-f]{8}$/.test(ref)) {
+  if (payouts.REF.test(ref)) {   // a driver cash-out (send payment)
+    const out = await payouts.check(ref).catch((e) => { console.error('relworx payout webhook', e.message); return null; });
+    if (out) payoutSettled(await db.one('SELECT * FROM withdrawals WHERE tx_ref = $1', [ref]), out);
+  } else if (/^FLY-(TOP|TRP|DBT|SPL|PAS|BIZ)-\d+-[0-9a-f]{8}$/.test(ref)) {
     const out = await payments.verifyAndApply(ref).catch((e) => { console.error('relworx webhook', e.message); return null; });
     if (out && out.ok && out.payment && out.payment.newly) await paymentSettled(out.payment);
   }
@@ -1746,6 +1750,7 @@ r.post('/driver/withdraw', auth.requireAuth('driver'), wrap(async (req, res) => 
   const s = await getSettings();
   const amount = Math.round(Number(req.body.amount));
   if (!(amount >= s.minWithdrawal)) return bad(res, `Minimum withdrawal is UGX ${s.minWithdrawal.toLocaleString()}.`);
+  if (payments.relworx() && amount > payments.RW_MAX) return bad(res, 'You can cash out up to UGX 5,000,000 at a time.');
   const out = await db.tx(async (t) => {
     const d = await t.one('SELECT * FROM drivers WHERE user_id = $1 FOR UPDATE', [req.user.id]);
     if (d.earnings_balance < amount) return { error: 'You cannot withdraw more than your balance.' };
@@ -1774,7 +1779,7 @@ r.get('/admin/stats', admin, wrap(async (req, res) => {
     allTime: await q("SELECT COUNT(*)::int trips, COALESCE(SUM(fare),0)::int gmv, COALESCE(SUM(commission),0)::int revenue FROM trips WHERE status = 'completed'"),
     openSos: (await q('SELECT COUNT(*)::int n FROM sos_alerts WHERE resolved = FALSE')).n,
     openIssues: (await q("SELECT COUNT(*)::int n FROM trip_issues WHERE status = 'open'")).n,
-    pendingWithdrawals: (await q("SELECT COUNT(*)::int n FROM withdrawals WHERE status = 'pending'")).n,
+    pendingWithdrawals: (await q("SELECT COUNT(*)::int n FROM withdrawals WHERE status IN ('pending', 'review')")).n,
     pendingChanges: (await q("SELECT COUNT(*)::int n FROM driver_changes WHERE status = 'pending'")).n,
     openReports: (await q('SELECT COUNT(*)::int n FROM driver_reports WHERE resolved = FALSE')).n,
     byService: (await db.query("SELECT service, COUNT(*)::int trips, COALESCE(SUM(fare),0)::int gmv FROM trips WHERE status = 'completed' GROUP BY service ORDER BY trips DESC")).rows,
@@ -1817,7 +1822,7 @@ r.get('/admin/drivers', admin, wrap(async (req, res) => {
     ORDER BY CASE d.status WHEN 'pending' THEN 0 ELSE 1 END, u.id DESC LIMIT 300`);
   res.json(rows.map((x) => ({
     id: x.id, name: x.name, phone: x.phone, status: x.status, vehicleType: x.vehicle_type, plate: x.plate,
-    vehicle: [x.vehicle_color, x.vehicle_make].filter(Boolean).join(' '), licenseNo: x.license_no, momoNumber: x.momo_number,
+    vehicle: [x.vehicle_color, x.vehicle_make].filter(Boolean).join(' '), licenseNo: x.license_no, momoNumber: x.momo_number, momoName: x.momo_name,
     balance: x.earnings_balance, trips: x.trips, rating: x.rating_count ? Math.round((x.rating_sum / x.rating_count) * 10) / 10 : null,
     createdAt: x.created_at, docs: x.docs, woman: !!x.woman, school: !!x.school_ok,
     nextExpiry: x.next_expiry ? (x.next_expiry instanceof Date ? x.next_expiry.toISOString() : String(x.next_expiry)).slice(0, 10) : null,
@@ -2092,11 +2097,25 @@ r.get('/admin/withdrawals', admin, wrap(async (req, res) => {
     ORDER BY CASE w.status WHEN 'pending' THEN 0 ELSE 1 END, w.id DESC LIMIT 100`);
   res.json(rows);
 }));
+// Relworx wallet balance and whether automatic payouts are on, for the admin's Payouts page.
+r.get('/admin/payouts/info', admin, wrap(async (req, res) => {
+  res.json({ relworx: payments.relworx(), balance: await payouts.walletBalance() });
+}));
 r.post('/admin/withdrawals/:id', admin, wrap(async (req, res) => {
   const status = req.body.status;
+  if (status === 'send') {   // pay it now through Relworx (src/payouts.js)
+    try {
+      const w = await payouts.send(req.params.id, { confirmName: req.body.confirmName === true });
+      return res.json({ ok: true, withdrawal: w });
+    } catch (e) {
+      if (!(e instanceof payouts.PayoutError)) throw e;
+      return res.status(e.needsConfirm ? 409 : 400).json({ error: e.message, needsConfirm: !!e.needsConfirm, momoName: e.momoName, driverName: e.driverName });
+    }
+  }
   if (!['paid', 'rejected'].includes(status)) return bad(res, 'Invalid status.');
   const out = await db.tx(async (t) => {
-    const w = await t.one("SELECT * FROM withdrawals WHERE id = $1 AND status = 'pending' FOR UPDATE", [Number(req.params.id)]);
+    // "review": Relworx reported something unexpected; a person checks the dashboard and decides.
+    const w = await t.one("SELECT * FROM withdrawals WHERE id = $1 AND status IN ('pending', 'review') FOR UPDATE", [Number(req.params.id)]);
     if (!w) return null;
     await t.query('UPDATE withdrawals SET status = $1, processed_at = NOW() WHERE id = $2', [status, w.id]);
     if (status === 'rejected') { // give the money back
@@ -2109,6 +2128,17 @@ r.post('/admin/withdrawals/:id', admin, wrap(async (req, res) => {
   rt.notify(out.driver_id, 'toast', { text: status === 'paid' ? `UGX ${out.amount.toLocaleString()} sent to your Mobile Money 💸` : 'Withdrawal was rejected and refunded to your balance.' });
   res.json({ ok: true });
 }));
+
+// A cash-out sent through Relworx finished: tell the driver.
+function payoutSettled(w, outcome) {
+  if (!w) return;
+  const text = outcome === 'paid' ? `UGX ${w.amount.toLocaleString()} sent to your Mobile Money 💸`
+    : `Your cash-out of UGX ${w.amount.toLocaleString()} didn’t go through, so it’s back in your balance.`;
+  rt.notify(w.driver_id, 'toast', { text });
+  require('./drivers').push(w.driver_id, { type: 'payout', title: 'Cash out', body: text }, { ttl: 86400, urgency: 'normal' }).catch(() => {});
+  rt.io.to('admin').emit('admin:withdrawal', w);
+}
+r.payoutSettled = payoutSettled;
 
 
 // Flytte for Business, Flytte for Shops and school runs have their own files.

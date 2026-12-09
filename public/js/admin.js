@@ -97,7 +97,7 @@
     ['save', 'saveR', 'saveG'].forEach((id) => { const b = main.querySelector('#' + id); if (b) b.classList.add('save-sticky'); });
   }
 
-  const badge = (s) => `<span class="badge ${({ approved: 'ok', completed: 'ok', paid: 'ok', pending: 'warn', requested: 'warn', accepted: 'warn', arrived: 'warn', in_progress: 'warn', suspended: 'bad', rejected: 'bad', cancelled: 'bad', no_drivers: 'bad' })[s] || ''}">${K.esc(String(s).replace('_', ' '))}</span>`;
+  const badge = (s) => `<span class="badge ${({ approved: 'ok', completed: 'ok', paid: 'ok', pending: 'warn', sending: 'warn', review: 'bad', failed: 'bad', requested: 'warn', accepted: 'warn', arrived: 'warn', in_progress: 'warn', suspended: 'bad', rejected: 'bad', cancelled: 'bad', no_drivers: 'bad' })[s] || ''}">${K.esc(String(s).replace('_', ' '))}</span>`;
 
   async function overview(main) {
     await refreshCounts();
@@ -567,13 +567,38 @@
   }
 
   async function payouts(main) {
-    const list = await K.api('/admin/withdrawals');
-    main.innerHTML = `<h1>Driver cash outs</h1><p class="muted">Send the money by Mobile Money, then mark it paid. Rejecting returns the amount to the driver's balance.</p>
+    const [list, info] = await Promise.all([K.api('/admin/withdrawals'), K.api('/admin/payouts/info').catch(() => ({}))]);
+    const auto = !!info.relworx;
+    const intro = auto
+      ? `<p class="muted"><b>Send by Mobile Money</b> pays the driver through Relworx: Flytte first checks the number is registered in the driver’s name, then sends it and marks it paid once Relworx confirms. If it fails, the money goes back to the driver’s balance. ${info.balance != null ? `Relworx wallet: <b>${K.ugx(info.balance)}</b>.` : ''}</p>`
+      : '<p class="muted">Send the money by Mobile Money, then mark it paid. Rejecting returns the amount to the driver’s balance. Set RELWORX_API_KEY and RELWORX_ACCOUNT_NO to send payouts automatically.</p>';
+    const actions = (w) => {
+      if (w.status === 'pending') return `${auto ? `<button class="btn btn-primary btn-sm" data-id="${w.id}" data-s="send">Send by Mobile Money</button> ` : ''}<button class="btn ${auto ? 'btn-ghost' : 'btn-primary'} btn-sm" data-id="${w.id}" data-s="paid">${auto ? 'Mark paid (sent by hand)' : 'Mark paid'}</button> <button class="btn btn-ghost btn-sm" data-id="${w.id}" data-s="rejected">Reject</button>`;
+      if (w.status === 'review') return `<button class="btn btn-ghost btn-sm" data-id="${w.id}" data-s="paid">Mark paid</button> <button class="btn btn-ghost btn-sm" data-id="${w.id}" data-s="rejected">Reject and refund</button>`;
+      return '';
+    };
+    main.innerHTML = `<h1>Driver cash outs</h1>${intro}
       <div class="table-wrap"><table><thead><tr><th>When</th><th>Driver</th><th>Send to</th><th>Amount</th><th>Status</th><th></th></tr></thead><tbody>
-      ${list.map((w) => `<tr><td class="small">${K.when(w.created_at)}</td><td><b>${K.esc(w.name)}</b><br><span class="small muted">${K.esc(K.prettyPhone(w.phone))}</span></td><td>${K.esc(K.prettyPhone(w.momo_number))}</td><td><b>${K.ugx(w.amount)}</b></td><td>${badge(w.status)}</td>
-        <td style="white-space:nowrap">${w.status === 'pending' ? `<button class="btn btn-primary btn-sm" data-id="${w.id}" data-s="paid">Mark paid</button> <button class="btn btn-ghost btn-sm" data-id="${w.id}" data-s="rejected">Reject</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">No cash-out requests.</td></tr>'}
+      ${list.map((w) => `<tr><td class="small">${K.when(w.created_at)}</td><td><b>${K.esc(w.name)}</b><br><span class="small muted">${K.esc(K.prettyPhone(w.phone))}</span></td>
+        <td>${K.esc(K.prettyPhone(w.momo_number))}${w.momo_name ? `<br><span class="small muted">Registered to ${K.esc(w.momo_name)}${w.name_confirmed ? ' (sent after a name warning)' : ''}</span>` : ''}</td>
+        <td><b>${K.ugx(w.amount)}</b></td><td>${badge(w.status)}${w.message ? `<br><span class="small muted">${K.esc(w.message)}</span>` : ''}</td>
+        <td style="white-space:nowrap">${actions(w)}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">No cash-out requests.</td></tr>'}
       </tbody></table></div>`;
-    main.querySelectorAll('[data-s]').forEach((b) => b.onclick = async () => { await K.api(`/admin/withdrawals/${b.dataset.id}`, { status: b.dataset.s }); await refreshCounts(); show(); });
+    main.querySelectorAll('[data-s]').forEach((b) => b.onclick = async () => {
+      const id = b.dataset.id, s = b.dataset.s;
+      if (s === 'paid' && auto && !confirm('Mark as paid? Only do this if you have already sent the money by hand.')) return;
+      b.disabled = true;
+      try {
+        try { await K.api(`/admin/withdrawals/${id}`, { status: s }); }
+        catch (e) {
+          if (!(s === 'send' && e.status === 409)) throw e;
+          if (!confirm(`${e.message}\n\nOur policy is to pay only to a number in the driver’s own name. Send anyway?`)) { b.disabled = false; return; }
+          await K.api(`/admin/withdrawals/${id}`, { status: 'send', confirmName: true });
+        }
+        if (s === 'send') K.toast('Sent to Relworx. It shows as paid once Mobile Money confirms.');
+      } catch (e) { K.toast(e.message); }
+      await refreshCounts(); show();
+    });
   }
 
   window.addEventListener('hashchange', () => { const t = location.hash.slice(1); if (t && t !== tab) { tab = t; show(); } });

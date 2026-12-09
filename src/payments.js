@@ -15,6 +15,7 @@ const FLW_HASH = process.env.FLW_WEBHOOK_HASH || '';
 const RW_KEY = process.env.RELWORX_API_KEY || '';
 const RW_ACC = process.env.RELWORX_ACCOUNT_NO || '';
 const RW_URL = (process.env.RELWORX_URL || 'https://payments.relworx.com').replace(/\/+$/, '');
+const RW_MIN = 500, RW_MAX = 5000000;   // Relworx's limits for one MTN / Airtel Uganda payment, in UGX
 const enabled = () => !!FLW_KEY;
 const relworx = () => !!(RW_KEY && RW_ACC);
 const demo = () => {
@@ -179,7 +180,8 @@ async function relworxCall(path, { method = 'GET', body } = {}) {
 async function relworxRequest({ user, amount, purpose, tripId, payer, companyId }) {
   const phone = String((payer && payer.phone) || user.pay_phone || user.phone || '');
   if (!MSISDN.test(phone)) throw new PaymentsUnavailable('Mobile Money needs a Ugandan MTN or Airtel number, e.g. 0772 123456. Change it in Payment methods.');
-  if (amount < 500) throw new PaymentsUnavailable('Mobile Money payments start at UGX 500.');
+  if (amount < RW_MIN) throw new PaymentsUnavailable('Mobile Money payments start at UGX 500.');
+  if (amount > RW_MAX) throw new PaymentsUnavailable('Mobile Money payments go up to UGX 5,000,000 at a time. Pay a smaller amount now and the rest in another payment.');
   const tx_ref = newRef({ topup: 'FLY-TOP', debt: 'FLY-DBT', split: 'FLY-SPL', pass: 'FLY-PAS', company: 'FLY-BIZ', company_topup: 'FLY-BIZ' }[purpose] || 'FLY-TRP');
   await db.query(
     "INSERT INTO payments(tx_ref, user_id, purpose, trip_id, amount, payer_name, company_id, provider, phone) VALUES ($1,$2,$3,$4,$5,$6,$7,'relworx',$8)",
@@ -248,4 +250,4 @@ function webhookAuthentic(req) {
   return FLW_HASH.length > 0 && got.length === want.length && crypto.timingSafeEqual(got, want);
 }
 
-module.exports = { chosenPhone, enabled, relworx, cards, checkPending, demo, available, PaymentsUnavailable, createCheckout, verifyAndApply, webhookAuthentic, _applyPayment: applyPayment };
+module.exports = { relworxCall, relworxAccount: () => RW_ACC, RW_MIN, RW_MAX, MSISDN, chosenPhone, enabled, relworx, cards, checkPending, demo, available, PaymentsUnavailable, createCheckout, verifyAndApply, webhookAuthentic, _applyPayment: applyPayment };

@@ -125,6 +125,17 @@ const statusOf = async (ref) => { await sleep(3100); return (await call('/paymen
     const patch = (body) => fetch(BASE + '/api/me', { method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + rider.token }, body: JSON.stringify(body) });
     ok((await patch({ payPhone: '0791234567' })).status === 400, 'a Mobile Money number that isn’t MTN or Airtel Uganda is refused');
     ok((await patch({ payPhone: '0701234567' })).status === 200, 'an Airtel number is accepted');
+
+    // Driver payouts through Relworx (the logic itself is tested in test/payouts.js).
+    const adm = (await call('/auth/login', { phone: '0700000000', password: 'admin123' })).body.token;
+    const info = (await call('/admin/payouts/info', null, adm)).body;
+    ok(info.relworx === true, 'the admin Payouts page knows automatic payouts are on');
+    const nope = await call('/admin/withdrawals/999999', { status: 'send' }, adm);
+    ok(nope.status === 400 && /already been processed/.test(nope.body.error), 'sending an unknown cash-out is refused');
+    ok((await call('/admin/withdrawals/1', { status: 'send' }, rider.token)).status === 403, 'only admins can send payouts');
+    ok((await call('/payments/relworx/webhook', { status: 'success', customer_reference: 'FLY-PAY-1-deadbeef' })).status === 200, 'a payout webhook for an unknown cash-out is acknowledged and ignored');
+    const big = await call('/wallet/topup', { amount: 2500000, method: 'momo' }, rider.token);
+    ok(big.status === 400, 'rider top-ups stay capped at UGX 2,000,000');
   } finally {
     app.kill(); mock.close();
     fs.rmSync(dir, { recursive: true, force: true });

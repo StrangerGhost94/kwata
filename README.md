@@ -105,7 +105,18 @@ Without keys, **local development** runs in test mode (payments succeed instantl
 2. Set `FLW_SECRET_KEY` on Railway.
 3. In Flutterwave → Settings → Webhooks, set the URL to `https://YOUR-DOMAIN/api/payments/webhook` and a secret hash; put the same hash in `FLW_WEBHOOK_HASH`.
 
-Driver payouts are currently sent by your team by Mobile Money and marked paid in admin. Automating them uses Flutterwave's Transfers API — a natural next step.
+## Mobile Money through Relworx (MTN and Airtel Uganda)
+
+Relworx is used for Mobile Money when it is set up; Flutterwave then only handles cards.
+
+1. In the Relworx dashboard, copy your **business account number** and generate an **API key**.
+2. In Railway → Variables, set `RELWORX_API_KEY` and `RELWORX_ACCOUNT_NO`, then redeploy.
+3. In the business account's settings in Relworx, set the webhook URL to `https://YOUR-DOMAIN/api/payments/relworx/webhook`.
+4. Test with a real UGX 1,000 wallet top-up from an MTN and an Airtel number.
+
+Relworx takes UGX 500 to 5,000,000 per payment, and up to 5 payment prompts per number every 10 minutes.
+
+**Driver payouts.** In Admin → Payouts, **Send by Mobile Money** pays a driver's cash-out through Relworx (`src/payouts.js`). Flytte first asks Relworx whose name the number is registered in; if it isn't the driver's, the admin has to confirm before anything is sent. It also checks the Relworx wallet has enough money, so keep the wallet topped up in the Relworx dashboard. The cash-out shows as *sending* until Relworx confirms it, then *paid*; if it fails, the money goes back to the driver's balance. **Mark paid (sent by hand)** and **Reject** still work as before.
 
 ## Before public launch
 
@@ -131,7 +142,8 @@ src/pricing.js       ride types, fare formula, admin settings
 src/realtime.js      live driver locations, dispatch to nearest driver, trip events
 src/routes.js        all API endpoints
 src/ledger.js        wallet, earnings and commission bookkeeping
-src/payments.js      Flutterwave Mobile Money + card
+src/payments.js      Mobile Money (Relworx) and cards (Flutterwave)
+src/payouts.js       driver cash-outs sent through Relworx
 src/places.js        place search: landmarks, popular places, OpenStreetMap (Photon)
 src/landmarks.js     Kampala landmarks and their nicknames
 public/              landing, rider, driver, admin, tracking pages
