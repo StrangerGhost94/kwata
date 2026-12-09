@@ -1819,6 +1819,14 @@ r.get('/admin/stats', admin, wrap(async (req, res) => {
     today: await q(`SELECT COUNT(*)::int trips, COALESCE(SUM(fare),0)::int gmv, COALESCE(SUM(commission),0)::int revenue
       FROM trips WHERE status = 'completed' AND completed_at > NOW() - INTERVAL '24 hours'`),
     allTime: await q("SELECT COUNT(*)::int trips, COALESCE(SUM(fare),0)::int gmv, COALESCE(SUM(commission),0)::int revenue FROM trips WHERE status = 'completed'"),
+    // What Relworx charged Flytte: on money coming in (payments) and going out (driver payouts).
+    fees: await q(`SELECT
+        (SELECT COALESCE(SUM(fee),0)::int FROM payments WHERE status = 'successful' AND created_at > NOW() - INTERVAL '24 hours') "inToday",
+        (SELECT COALESCE(SUM(fee),0)::int FROM withdrawals WHERE status = 'paid' AND processed_at > NOW() - INTERVAL '24 hours') "outToday",
+        (SELECT COALESCE(SUM(fee),0)::int FROM payments WHERE status = 'successful') "inAll",
+        (SELECT COALESCE(SUM(amount),0)::int FROM payments WHERE status = 'successful' AND fee IS NOT NULL) "inAmount",
+        (SELECT COALESCE(SUM(fee),0)::int FROM withdrawals WHERE status = 'paid') "outAll",
+        (SELECT COUNT(*)::int FROM payments WHERE status = 'successful' AND provider IN ('relworx','relworx_card') AND fee IS NULL) "unknown"`),
     openSos: (await q('SELECT COUNT(*)::int n FROM sos_alerts WHERE resolved = FALSE')).n,
     openIssues: (await q("SELECT COUNT(*)::int n FROM trip_issues WHERE status = 'open'")).n,
     pendingWithdrawals: (await q("SELECT COUNT(*)::int n FROM withdrawals WHERE status = 'pending'")).n,

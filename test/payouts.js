@@ -34,7 +34,7 @@ const mock = http.createServer((req, res) => {
       const q = u.searchParams.get('internal_reference');
       const [ref, t] = [...byRef.entries()].find(([r, x]) => r === q || x.internal === q) || [];
       if (!t || u.searchParams.get('account_no') !== 'RELTEST123') return send(404, { success: false });
-      return send(200, { success: true, status: t.status, message: t.status === 'failed' ? 'Recipient account is not active.' : 'ok', customer_reference: t.other || ref, amount: t.payAmount ?? t.amount, currency: 'UGX', provider_transaction_id: 'MP' + Date.now() });
+      return send(200, { success: true, status: t.status, message: t.status === 'failed' ? 'Recipient account is not active.' : 'ok', customer_reference: t.other || ref, amount: t.payAmount ?? t.amount, currency: 'UGX', charge: t.status === 'success' ? 750 : 0, provider_transaction_id: 'MP' + Date.now() });
     }
     if (req.method === 'GET' && u.pathname === '/api/mobile-money/check-wallet-balance') return send(200, { success: true, balance: 250000 });
     send(404, { success: false });
@@ -83,6 +83,7 @@ const mock = http.createServer((req, res) => {
     await payouts.check(w1, done);
     ok((await st(w1)).status === 'paid' && settled.length === 1 && settled[0].status === 'paid', 'once Relworx confirms, it’s paid and the driver is told');
     await payouts.checkRef(w.provider_ref, done); await payouts.check(w1, done);
+    ok((await st(w1)).fee === 750, 'Relworx’s fee for the payout is recorded (UGX 750)');
     ok(settled.length === 1 && await bal(d1) === 10000, 'a repeated webhook or check changes nothing (balance stays UGX 10,000)');
 
     // 2. Failed: the money goes back.
@@ -134,6 +135,15 @@ const mock = http.createServer((req, res) => {
     byRef.get(w.provider_ref).status = 'success';
     await payouts.checkSending(done);
     ok((await st(w7)).status === 'paid' && (await st(w7)).sent_by === 'auto', 'the background check settles payouts still sending');
+
+    // Fees on incoming payments: read from Relworx's "charge", and filled in later for older ones.
+    const pm = require('../src/payments');
+    ok(pm.feeOf({ charge: 60 }) === 60 && pm.feeOf({ charge: '12.5' }) === 13 && pm.feeOf({}) === null && pm.feeOf({ charge: -1 }) === null, 'a fee is read from Relworx’s charge (and nothing when it isn’t given)');
+    const pu = await db.one("SELECT id FROM users LIMIT 1");
+    await db.query("INSERT INTO payments(tx_ref, user_id, amount, purpose, provider, status) VALUES ('FLY-TOP-1-aaaabbbb', $1, 2000, 'topup', 'relworx', 'successful')", [pu.id]);
+    byRef.set('FLY-TOP-1-aaaabbbb', { status: 'success', amount: 2000 });
+    await pm.checkPending(() => {});
+    ok((await db.one("SELECT fee FROM payments WHERE tx_ref = 'FLY-TOP-1-aaaabbbb'")).fee === 750, 'an earlier payment’s fee is filled in by the background check');
 
     // Off switch.
     process.env.RELWORX_PAYOUTS = 'off';

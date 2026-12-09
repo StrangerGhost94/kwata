@@ -84,7 +84,7 @@ async function check(id, done) {
     const out = await db.tx(async (t) => {
       const x = await t.one("SELECT * FROM withdrawals WHERE id = $1 AND status = 'sending' FOR UPDATE", [w.id]);
       if (!x) return null;
-      await t.query("UPDATE withdrawals SET status = 'paid', processed_at = NOW(), message = $2 WHERE id = $1", [w.id, d.provider_transaction_id ? `Mobile Money ref ${String(d.provider_transaction_id).slice(0, 60)}` : null]);
+      await t.query("UPDATE withdrawals SET status = 'paid', processed_at = NOW(), message = $2, fee = $3 WHERE id = $1", [w.id, d.provider_transaction_id ? `Mobile Money ref ${String(d.provider_transaction_id).slice(0, 60)}` : null, payments.feeOf(d)]);
       return { ...x, status: 'paid' };
     });
     if (out && done) done(out);

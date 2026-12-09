@@ -109,6 +109,7 @@
         <div class="kpi"><span class="small muted">Trips (24h)</span><b>${s.today.trips}</b></div>
         <div class="kpi"><span class="small muted">Rider spend (24h)</span><b>${K.ugx(s.today.gmv)}</b></div>
         <div class="kpi"><span class="small muted">Flytte revenue (24h)</span><b>${K.ugx(s.today.revenue)}</b></div>
+        ${s.fees ? `<div class="kpi"><span class="small muted">Payment fees (24h)</span><b>${K.ugx(s.fees.inToday + s.fees.outToday)}</b><span class="small muted">charged by Relworx</span></div>` : ''}
         <div class="kpi"><span class="small muted">Drivers online</span><b>${s.onlineDrivers}</b><span class="small muted">of ${s.drivers} approved</span></div>
         <div class="kpi"><span class="small muted">Live trips</span><b>${s.activeTrips}</b></div>
         <div class="kpi"><span class="small muted">Riders</span><b>${s.riders}</b></div>
@@ -122,6 +123,8 @@
         <div class="kpi"><span class="small muted">Completed trips</span><b>${s.allTime.trips}</b></div>
         <div class="kpi"><span class="small muted">Rider spend</span><b>${K.ugx(s.allTime.gmv)}</b></div>
         <div class="kpi"><span class="small muted">Flytte revenue</span><b>${K.ugx(s.allTime.revenue)}</b></div>
+        ${s.fees ? `<div class="kpi"><span class="small muted">Payment fees</span><b>${K.ugx(s.fees.inAll + s.fees.outAll)}</b><span class="small muted">${K.ugx(s.fees.inAll)} on payments${s.fees.inAmount ? ` (${(100 * s.fees.inAll / s.fees.inAmount).toFixed(1)}%)` : ''} · ${K.ugx(s.fees.outAll)} on payouts${s.fees.unknown ? ` · ${s.fees.unknown} still being checked` : ''}</span></div>
+        <div class="kpi"><span class="small muted">Revenue after fees</span><b>${K.ugx(s.allTime.revenue - s.fees.inAll - s.fees.outAll)}</b></div>` : ''}
         ${s.byService.map((x) => `<div class="kpi"><span class="small muted">${K.SERVICE_LABEL[x.service] || x.service}</span><b>${x.trips}</b><span class="small muted">${K.ugx(x.gmv)}</span></div>`).join('')}
       </div>`;
     liveMap = K.map('liveMap', K.KAMPALA, 12);
@@ -578,7 +581,7 @@
       : w.status === 'sending' ? `<button class="btn btn-ghost btn-sm" data-id="${w.id}" data-s="recheck">Check now</button>` : '';
     main.innerHTML = `<h1>Driver cash outs</h1>${intro}
       <div class="table-wrap"><table><thead><tr><th>When</th><th>Driver</th><th>Send to</th><th>Amount</th><th>Status</th><th></th></tr></thead><tbody>
-      ${list.map((w) => `<tr><td class="small">${K.when(w.created_at)}</td><td><b>${K.esc(w.name)}</b><br><span class="small muted">${K.esc(K.prettyPhone(w.phone))}</span></td><td>${K.esc(K.prettyPhone(w.momo_number))}</td><td><b>${K.ugx(w.amount)}</b></td><td>${badge(label[w.status] || w.status)}${w.message ? `<br><span class="small muted">${K.esc(w.message)}</span>` : ''}</td>
+      ${list.map((w) => `<tr><td class="small">${K.when(w.created_at)}</td><td><b>${K.esc(w.name)}</b><br><span class="small muted">${K.esc(K.prettyPhone(w.phone))}</span></td><td>${K.esc(K.prettyPhone(w.momo_number))}</td><td><b>${K.ugx(w.amount)}</b>${w.fee != null ? `<br><span class="small muted">fee ${K.ugx(w.fee)}</span>` : ''}</td><td>${badge(label[w.status] || w.status)}${w.message ? `<br><span class="small muted">${K.esc(w.message)}</span>` : ''}</td>
         <td style="white-space:nowrap">${actions(w)}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">No cash-out requests.</td></tr>'}
       </tbody></table></div>`;
     if (K.$('#poRefresh', main)) K.$('#poRefresh', main).onclick = () => payouts(main);

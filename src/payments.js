@@ -291,6 +291,8 @@ async function relworxVerify(p) {
       await db.query("UPDATE payments SET status = 'failed', message = 'amount mismatch' WHERE tx_ref = $1 AND status = 'pending'", [p.tx_ref]);
       return { ok: false, reason: 'failed', message: 'The payment didn’t match. Contact Flytte support.' };
     }
+    const fee = feeOf(d);
+    if (fee != null) await db.query('UPDATE payments SET fee = $1 WHERE tx_ref = $2', [fee, p.tx_ref]);
     const payment = await applyPayment(p.tx_ref, String(d.provider_transaction_id || d.internal_reference || p.provider_internal || p.tx_ref));
     return { ok: true, payment };
   }
@@ -300,6 +302,28 @@ async function relworxVerify(p) {
     return { ok: false, reason: 'failed', message };
   }
   return { ok: false, reason: 'pending' };
+}
+
+// Relworx's fee for a transaction ("charge" in its status answer), in whole UGX; null when it doesn't say.
+const feeOf = (d) => { const n = Number(d && d.charge); return d && d.charge != null && d.charge !== '' && Number.isFinite(n) && n >= 0 ? Math.round(n) : null; };
+
+// Fees for payments confirmed before fees were recorded (or confirmed by the card fallback, which
+// doesn't carry one): ask Relworx again, a few at a time, at most every 10 minutes per payment.
+async function backfillFees() {
+  const { rows } = await db.query(`SELECT tx_ref, provider, provider_internal FROM payments
+    WHERE provider IN ('relworx','relworx_card') AND status = 'successful' AND fee IS NULL AND created_at > NOW() - INTERVAL '60 days'
+      AND (checked_at IS NULL OR checked_at < NOW() - INTERVAL '10 minutes') ORDER BY created_at DESC LIMIT 5`);
+  for (const p of rows) {
+    const ref = p.provider_internal || p.tx_ref;
+    let res;
+    try { res = await relworxCall(`/api/mobile-money/check-request-status?${new URLSearchParams({ internal_reference: ref, account_no: RW_ACC })}`); }
+    catch { return; }
+    await db.query('UPDATE payments SET checked_at = NOW() WHERE tx_ref = $1', [p.tx_ref]);
+    const d = res.data || {};
+    if (d.customer_reference && String(d.customer_reference) !== p.tx_ref) continue;
+    const fee = feeOf(d);
+    if (d.success && fee != null) await db.query('UPDATE payments SET fee = $1 WHERE tx_ref = $2 AND fee IS NULL', [fee, p.tx_ref]);
+  }
 }
 
 // Background check: pending Relworx payments are confirmed even if the app was closed; ones that never
@@ -312,6 +336,7 @@ async function checkPending(settled) {
     const out = await verifyAndApply(r.tx_ref).catch((e) => { console.error('payment check', e.message); return null; });
     if (out && out.ok && out.payment && out.payment.newly && settled) settled(out.payment);
   }
+  await backfillFees().catch((e) => console.error('fee backfill', e.message));
 }
 
 function webhookAuthentic(req) {
@@ -320,4 +345,4 @@ function webhookAuthentic(req) {
   return FLW_HASH.length > 0 && got.length === want.length && crypto.timingSafeEqual(got, want);
 }
 
-module.exports = { relworxCall, relworxAccount: () => RW_ACC, NET_PREFIX, chosenPhone, enabled, relworx, relworxCards, momoName, cards, checkPending, demo, available, PaymentsUnavailable, createCheckout, verifyAndApply, webhookAuthentic, _applyPayment: applyPayment };
+module.exports = { feeOf, relworxCall, relworxAccount: () => RW_ACC, NET_PREFIX, chosenPhone, enabled, relworx, relworxCards, momoName, cards, checkPending, demo, available, PaymentsUnavailable, createCheckout, verifyAndApply, webhookAuthentic, _applyPayment: applyPayment };
