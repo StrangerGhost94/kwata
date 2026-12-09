@@ -3,7 +3,12 @@
 //     PIN prompt to the payer's phone; the payment stays "pending" until Relworx's own status check says
 //     it succeeded. Its webhook and a background check only trigger that check; nothing is credited from
 //     what a webhook says.
-//   - Cards (and Mobile Money when Relworx isn't set up) through Flutterwave Standard checkout (FLW_SECRET_KEY).
+//   - Visa / Mastercard through Relworx too: Relworx gives a card page (payment_url) the payer is sent to,
+//     then sends them back to /api/payments/relworx/return (set as the Auto Return URL in the Relworx
+//     dashboard). As with Mobile Money, only Relworx's own status check credits anything.
+//     RELWORX_CARDS=false switches Relworx cards off (then cards use Flutterwave, if it's set up).
+//   - Flutterwave Standard checkout (FLW_SECRET_KEY) is the fallback for cards, and for Mobile Money when
+//     Relworx isn't set up.
 // Without either, local development runs in DEMO mode (payments succeed instantly so every flow can be
 // tested). A live server (DATABASE_URL set) never fakes payments. PAYMENTS_DEMO=true/false overrides this.
 const crypto = require('crypto');
@@ -25,7 +30,8 @@ const demo = () => {
 };
 // Can riders pay by Mobile Money / card or top up their wallet right now?
 const available = () => enabled() || relworx() || demo();
-const cards = () => enabled() || demo();   // cards need Flutterwave
+const relworxCards = () => relworx() && process.env.RELWORX_CARDS !== 'false';
+const cards = () => relworxCards() || enabled() || demo();   // cards: Relworx, else Flutterwave
 class PaymentsUnavailable extends Error {}
 
 function newRef(prefix) {
@@ -56,6 +62,7 @@ async function createCheckout({ user, amount, purpose, tripId, method, baseUrl, 
   if (!available()) throw new PaymentsUnavailable('Mobile Money and card payments aren’t available yet. Pay with cash for now.');
   if (!(amount > 0)) throw new PaymentsUnavailable('Nothing to pay.');
   if (method === 'card' && !cards()) throw new PaymentsUnavailable('Card payments aren’t available yet. Pay with MTN or Airtel Mobile Money.');
+  if (method === 'card' && relworxCards()) return relworxCardSession({ user, amount, purpose, tripId, payer, companyId });
   if (method !== 'card' && relworx()) return relworxRequest({ user, amount, purpose, tripId, payer: payer || (phone ? { phone, name: user.name } : null), companyId });
   const tx_ref = newRef(purpose === 'topup' ? 'FLY-TOP' : purpose === 'debt' ? 'FLY-DBT' : purpose === 'split' ? 'FLY-SPL' : purpose === 'pass' ? 'FLY-PAS' : purpose === 'company' || purpose === 'company_topup' ? 'FLY-BIZ' : 'FLY-TRP');
   await db.query(
@@ -203,6 +210,33 @@ async function relworxRequest({ user, amount, purpose, tripId, payer, companyId 
   return { pending: true, tx_ref, phone, amount };
 }
 
+// Visa / Mastercard: ask Relworx for a card page and send the payer there. Relworx returns no reference of
+// its own here, so the status check looks the payment up by ours (its "customer reference").
+const CARD_MIN = 2000;   // Relworx's smallest UGX card payment
+async function relworxCardSession({ user, amount, purpose, tripId, payer, companyId }) {
+  if (amount < CARD_MIN) throw new PaymentsUnavailable(`Card payments start at UGX ${CARD_MIN.toLocaleString()}. Use Mobile Money for smaller amounts.`);
+  const tx_ref = newRef({ topup: 'FLY-TOP', debt: 'FLY-DBT', split: 'FLY-SPL', pass: 'FLY-PAS', company: 'FLY-BIZ', company_topup: 'FLY-BIZ' }[purpose] || 'FLY-TRP');
+  await db.query(
+    "INSERT INTO payments(tx_ref, user_id, purpose, trip_id, amount, payer_name, company_id, provider, provider_internal) VALUES ($1,$2,$3,$4,$5,$6,$7,'relworx',$1)",
+    [tx_ref, user.id, purpose, tripId || null, amount, payer ? payer.name : null, companyId || null]
+  );
+  const description = { topup: 'Flytte wallet top-up', debt: 'Flytte commission', split: 'Share of a Flytte trip', pass: 'Flytte Pass', company: 'Flytte for Business bill', company_topup: 'Flytte for Business wallet' }[purpose] || `Flytte trip ${tripId}`;
+  let res;
+  try { res = await relworxCall('/api/visa/request-session', { method: 'POST', body: { account_no: RW_ACC, reference: tx_ref, currency: 'UGX', amount, description } }); }
+  catch (e) {
+    console.error('Relworx card session failed', e.message);
+    await db.query("UPDATE payments SET status = 'failed', message = 'unreachable' WHERE tx_ref = $1", [tx_ref]);
+    throw new PaymentsUnavailable('We couldn’t reach the card payment page just now. Try again in a moment, or pay with Mobile Money.');
+  }
+  const d = res.data || {};
+  if (res.status >= 400 || !d.success || !/^https:\/\//.test(String(d.payment_url || ''))) {
+    console.error('Relworx refused the card session', res.status, d.message);
+    await db.query("UPDATE payments SET status = 'failed', message = $2 WHERE tx_ref = $1", [tx_ref, String(d.message || res.status).slice(0, 200)]);
+    throw new PaymentsUnavailable('We couldn’t open the card payment page. Try again, or pay with Mobile Money.');
+  }
+  return { demo: false, tx_ref, link: d.payment_url };
+}
+
 // Ask Relworx how the payment went. Only its "success" in UGX for at least the amount asked credits anything.
 async function relworxVerify(p) {
   if (p.status !== 'pending') return { ok: false, reason: p.status, message: p.message };
@@ -248,4 +282,4 @@ function webhookAuthentic(req) {
   return FLW_HASH.length > 0 && got.length === want.length && crypto.timingSafeEqual(got, want);
 }
 
-module.exports = { chosenPhone, enabled, relworx, cards, checkPending, demo, available, PaymentsUnavailable, createCheckout, verifyAndApply, webhookAuthentic, _applyPayment: applyPayment };
+module.exports = { chosenPhone, enabled, relworx, relworxCards, cards, checkPending, demo, available, PaymentsUnavailable, createCheckout, verifyAndApply, webhookAuthentic, _applyPayment: applyPayment };

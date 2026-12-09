@@ -87,7 +87,7 @@ r.get('/config', wrap(async (req, res) => {
   res.json({
     services: Object.entries(s.services).filter(([, v]) => v.enabled).map(([id, v]) => ({ id, name: v.name, icon: v.icon, vehicle: v.vehicle, seats: v.seats, blurb: v.blurb })),
     paymentsLive: payments.enabled() || payments.relworx(),   // real payments (Relworx Mobile Money and/or Flutterwave)
-    cardPayments: payments.cards(),              // cards need Flutterwave
+    cardPayments: payments.cards(),              // cards: Relworx (or Flutterwave)
     paymentsAvailable: payments.available(),     // Mobile Money / card / top-ups can be used (live or local demo)
     paymentsDemo: payments.demo(),
     smsLogin: sms.enabled() || wa.enabled() || tg.enabled(), // sign in with a one-time code instead of a password
@@ -1497,6 +1497,25 @@ r.post('/payments/relworx/webhook', limit(300, 60e3), wrap(async (req, res) => {
   }
   res.json({ ok: true });
 }));
+
+// Relworx sends the card payer back here (the Auto Return URL in the Relworx dashboard), by POST or GET.
+// Like the webhook, what it says is never trusted: we ask Relworx, then send the payer back into the app.
+async function relworxReturn(req, res) {
+  const b = { ...(req.query || {}), ...(req.body || {}) };
+  const ref = String(b.customer_reference || b.reference || b.tx_ref || '').slice(0, 80);
+  const known = /^FLY-(TOP|TRP|DBT|SPL|PAS|BIZ)-\d+-[0-9a-f]{8}$/.test(ref);
+  const result = known ? await payments.verifyAndApply(ref).catch((e) => { console.error('relworx return', e.message); return { ok: false }; }) : { ok: false };
+  if (result.ok && result.payment && result.payment.newly) await paymentSettled(result.payment);
+  const p = known ? await db.one('SELECT * FROM payments WHERE tx_ref = $1', [ref]) : null;
+  const outcome = result.ok ? 'success' : (p && p.status === 'pending' ? 'pending' : 'failed');
+  if (p && p.purpose === 'split') {
+    const sp = await db.one('SELECT token FROM fare_splits WHERE trip_id = $1', [p.trip_id]);
+    return res.redirect(303, `/split/${sp ? sp.token : ''}?payment=${outcome}`);
+  }
+  res.redirect(303, `${p && p.purpose === 'debt' ? '/driver' : p && ['company', 'company_topup'].includes(p.purpose) ? '/business' : '/'}?payment=${outcome}`);
+}
+r.post('/payments/relworx/return', limit(120, 60e3), express.urlencoded({ extended: false }), wrap(relworxReturn));
+r.get('/payments/relworx/return', limit(120, 60e3), wrap(relworxReturn));
 
 // ---------- Split the fare ----------
 // The rider shares a link; each friend pays an equal share by Mobile Money, which lands in the rider's
