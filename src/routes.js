@@ -1474,7 +1474,7 @@ async function paymentSettled(p) {
 r.paymentSettled = paymentSettled;
 // A Relworx payout finished: tell the driver (and refresh admin).
 function payoutSettled(w) {
-  rt.notify(w.driver_id, 'toast', { text: w.status === 'paid' ? `UGX ${Number(w.amount).toLocaleString()} sent to your Mobile Money 💸` : 'Your cash out didn’t go through. The money is back in your balance.' });
+  rt.notify(w.driver_id, 'toast', { text: w.status === 'paid' ? `UGX ${Number(payouts.net(w)).toLocaleString()} sent to your Mobile Money 💸` : 'Your cash out didn’t go through. The money is back in your balance.' });
   rt.notify(w.driver_id, 'earnings:update', { withdrawalId: w.id, status: w.status });
   rt.io.to('admin').emit('admin:withdrawal', w);
 }
@@ -1622,7 +1622,7 @@ r.get('/driver/earnings', auth.requireAuth('driver'), wrap(async (req, res) => {
   const week = await db.one(`SELECT COUNT(*)::int AS trips, COALESCE(SUM(fare - commission),0)::int AS net
     FROM trips WHERE driver_id = $1 AND status = 'completed' AND completed_at > NOW() - INTERVAL '7 days'`, [req.user.id]);
   const { rows: tx } = await db.query('SELECT type, amount, note, trip_id, created_at FROM transactions WHERE user_id = $1 ORDER BY id DESC LIMIT 40', [req.user.id]);
-  const { rows: wd } = await db.query('SELECT id, amount, status, created_at FROM withdrawals WHERE driver_id = $1 ORDER BY id DESC LIMIT 10', [req.user.id]);
+  const { rows: wd } = await db.query('SELECT id, amount, driver_fee, status, created_at FROM withdrawals WHERE driver_id = $1 ORDER BY id DESC LIMIT 10', [req.user.id]);
   // Last 7 days, Kampala time, for the earnings chart.
   const { rows: byDay } = await db.query(`SELECT to_char(completed_at AT TIME ZONE 'Africa/Kampala', 'YYYY-MM-DD') AS day,
       COUNT(*)::int AS trips, COALESCE(SUM(fare - commission),0)::int AS net
@@ -1644,7 +1644,7 @@ r.get('/driver/earnings', auth.requireAuth('driver'), wrap(async (req, res) => {
     FROM trips WHERE created_at > NOW() - INTERVAL '28 days' AND status IN ('completed','no_drivers','cancelled','in_progress','accepted','arrived','requested')
     GROUP BY 1 ORDER BY n DESC LIMIT 3`);
   const summary = { prevWeek, busyHours: hours.map((x) => ({ hour: x.h, trips: x.n })).sort((a, z) => a.hour - z.hour), avgTrip: week.trips ? Math.round(week.net / week.trips) : 0 };
-  res.json({ summary, balance: d.earnings_balance, momoNumber: d.momo_number, today, week, days, cashWeek: mix.cash, commissionWeek: mix.commission, allTrips: all.trips, transactions: tx, withdrawals: wd });
+  res.json({ summary, balance: d.earnings_balance, momoNumber: d.momo_number, today, week, days, cashWeek: mix.cash, commissionWeek: mix.commission, allTrips: all.trips, transactions: tx, withdrawals: wd, cashoutFee: await (async () => { const s = await getSettings(); const q = await payouts.quote(db, req.user.id, 0, s.cashoutFee); return { pct: q.pct, fixed: q.fixed, freeLeft: q.freeLeft, freePerWeek: s.cashoutFee.freePerWeek }; })() });
 }));
 
 // ---------- Driver tools ----------
@@ -1790,11 +1790,14 @@ r.post('/driver/withdraw', auth.requireAuth('driver'), wrap(async (req, res) => 
   const out = await db.tx(async (t) => {
     const d = await t.one('SELECT * FROM drivers WHERE user_id = $1 FOR UPDATE', [req.user.id]);
     if (d.earnings_balance < amount) return { error: 'You cannot withdraw more than your balance.' };
+    const f = await payouts.quote(t, req.user.id, amount, s.cashoutFee);
+    // The app showed this fee; if it has changed since, say so instead of taking a different one.
+    if (req.body.fee !== undefined && Math.round(Number(req.body.fee)) !== f.fee) return { error: `The cash-out fee is now UGX ${f.fee.toLocaleString()}. Check the amount and try again.`, quote: f };
     await t.query('UPDATE drivers SET earnings_balance = earnings_balance - $1 WHERE user_id = $2', [amount, req.user.id]);
-    await t.query("INSERT INTO transactions(user_id, type, amount, note) VALUES ($1,'withdrawal',$2,$3)", [req.user.id, -amount, `To ${d.momo_number}`]);
-    return t.one('INSERT INTO withdrawals(driver_id, amount, momo_number) VALUES ($1,$2,$3) RETURNING *', [req.user.id, amount, d.momo_number]);
+    await t.query("INSERT INTO transactions(user_id, type, amount, note) VALUES ($1,'withdrawal',$2,$3)", [req.user.id, -amount, `To ${d.momo_number}${f.fee ? ` (you get UGX ${f.receive.toLocaleString()} after the UGX ${f.fee.toLocaleString()} fee)` : ''}`]);
+    return t.one('INSERT INTO withdrawals(driver_id, amount, momo_number, driver_fee) VALUES ($1,$2,$3,$4) RETURNING *', [req.user.id, amount, d.momo_number, f.fee]);
   });
-  if (out.error) return bad(res, out.error);
+  if (out.error) return res.status(400).json({ error: out.error, quote: out.quote });
   let w = out;
   // Small cash outs can go straight out by Mobile Money (RELWORX_AUTO_PAYOUT_MAX); the rest wait for an admin.
   if (amount <= payouts.autoMax()) {
@@ -1819,6 +1822,14 @@ r.get('/admin/stats', admin, wrap(async (req, res) => {
     today: await q(`SELECT COUNT(*)::int trips, COALESCE(SUM(fare),0)::int gmv, COALESCE(SUM(commission),0)::int revenue
       FROM trips WHERE status = 'completed' AND completed_at > NOW() - INTERVAL '24 hours'`),
     allTime: await q("SELECT COUNT(*)::int trips, COALESCE(SUM(fare),0)::int gmv, COALESCE(SUM(commission),0)::int revenue FROM trips WHERE status = 'completed'"),
+    // What Relworx charged Flytte: on money coming in (payments) and going out (driver payouts).
+    fees: await q(`SELECT
+        (SELECT COALESCE(SUM(fee),0)::int FROM payments WHERE status = 'successful' AND created_at > NOW() - INTERVAL '24 hours') "inToday",
+        (SELECT COALESCE(SUM(fee),0)::int FROM withdrawals WHERE status = 'paid' AND processed_at > NOW() - INTERVAL '24 hours') "outToday",
+        (SELECT COALESCE(SUM(fee),0)::int FROM payments WHERE status = 'successful') "inAll",
+        (SELECT COALESCE(SUM(amount),0)::int FROM payments WHERE status = 'successful' AND fee IS NOT NULL) "inAmount",
+        (SELECT COALESCE(SUM(fee),0)::int FROM withdrawals WHERE status = 'paid') "outAll",
+        (SELECT COUNT(*)::int FROM payments WHERE status = 'successful' AND provider IN ('relworx','relworx_card') AND fee IS NULL) "unknown"`),
     openSos: (await q('SELECT COUNT(*)::int n FROM sos_alerts WHERE resolved = FALSE')).n,
     openIssues: (await q("SELECT COUNT(*)::int n FROM trip_issues WHERE status = 'open'")).n,
     pendingWithdrawals: (await q("SELECT COUNT(*)::int n FROM withdrawals WHERE status = 'pending'")).n,
@@ -2165,7 +2176,7 @@ r.post('/admin/withdrawals/:id', admin, wrap(async (req, res) => {
     return w;
   });
   if (!out) return bad(res, 'Already processed.');
-  rt.notify(out.driver_id, 'toast', { text: status === 'paid' ? `UGX ${out.amount.toLocaleString()} sent to your Mobile Money 💸` : 'Withdrawal was rejected and refunded to your balance.' });
+  rt.notify(out.driver_id, 'toast', { text: status === 'paid' ? `UGX ${payouts.net(out).toLocaleString()} sent to your Mobile Money 💸` : 'Withdrawal was rejected and refunded to your balance.' });
   res.json({ ok: true });
 }));
 

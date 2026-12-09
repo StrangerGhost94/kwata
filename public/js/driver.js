@@ -913,8 +913,9 @@
         ${e.balance < 0 ? `<p class="small" style="margin:6px 0 0">Negative because commission on cash trips is taken here. It clears from your next Mobile Money or wallet trips${S.config.paymentsAvailable ? ', or pay it now' : ''}.</p>${S.config.paymentsAvailable ? '<button class="btn btn-dark btn-sm" id="payd" style="margin-top:8px">Pay commission by Mobile Money</button>' : ''}` : ''}
         <label for="wamt">Cash out to ${K.esc(prettyPhone(e.momoNumber))}</label>
         <div class="row"><input id="wamt" class="fill" type="number" inputmode="numeric" min="${S.config.minWithdrawal}" value="${Math.max(0, e.balance)}"><button class="btn btn-primary" id="wd">Cash out</button></div>
+        <p class="small" id="wfee" aria-live="polite" style="margin:8px 0 0"></p>
         <p class="error" id="err"></p></div>
-      ${e.withdrawals.length ? `<h3 style="margin-top:18px">Cash outs</h3>${e.withdrawals.map((w) => { const st = CASHOUT[w.status] || [w.status, 'warn']; return `<div class="tx"><span>${K.when(w.created_at)}${w.status === 'failed' ? '<br><span class="tiny faint">Back in your balance</span>' : ''}</span><span>${K.ugx(w.amount)} <span class="badge ${st[1]}">${st[0]}</span></span></div>`; }).join('')}` : ''}
+      ${e.withdrawals.length ? `<h3 style="margin-top:18px">Cash outs</h3>${e.withdrawals.map((w) => { const st = CASHOUT[w.status] || [w.status, 'warn']; return `<div class="tx"><span>${K.when(w.created_at)}${w.status === 'failed' ? '<br><span class="tiny faint">Back in your balance</span>' : ''}</span><span>${K.ugx(w.amount - (w.driver_fee || 0))} <span class="badge ${st[1]}">${st[0]}</span></span></div>`; }).join('')}` : ''}
       <h3 style="margin-top:18px">Trips</h3>
       <div class="seg-tabs" id="tr"><button aria-pressed="true" data-d="1">Today</button><button aria-pressed="false" data-d="7">7 days</button><button aria-pressed="false" data-d="30">30 days</button></div>
       <div id="tlist">${K.skeleton('list', 2)}</div>
@@ -927,12 +928,25 @@
     };
     el.querySelectorAll('[data-r]').forEach((b) => b.onclick = () => range(b.dataset.r));
     range('week');
+    // The cash-out fee, worked out as the server does: shown before the driver taps Cash out.
+    const cf = e.cashoutFee || { pct: 0, fixed: 0, freeLeft: 0 };
+    const feeFor = (a) => (cf.freeLeft || !(a > 0) ? 0 : Math.min(Math.floor(a / 2), Math.ceil((a * cf.pct / 100 + cf.fixed) / 50) * 50));
+    const showFee = () => {
+      const a = Math.round(+K.$('#wamt', el).value || 0), f = feeFor(a), box = K.$('#wfee', el);
+      if (!(a > 0)) { box.textContent = ''; return; }
+      box.innerHTML = cf.freeLeft
+        ? `You get <b>${K.ugx(a)}</b>. Free cash out (${cf.freeLeft} free left this week).`
+        : f ? `You get <b>${K.ugx(a - f)}</b> on Mobile Money, after the ${K.ugx(f)} cash-out fee${cf.pct ? ` (${cf.pct}%${cf.fixed ? ` + ${K.ugx(cf.fixed)}` : ''})` : ''}.`
+          : `You get <b>${K.ugx(a)}</b> on Mobile Money.`;
+    };
+    K.$('#wamt', el).oninput = showFee; showFee();
     K.$('#wd', el).onclick = async () => {
-      const amount = +K.$('#wamt', el).value;
+      const amount = Math.round(+K.$('#wamt', el).value);
+      const fee = feeFor(amount);
       try {
-        await K.api('/driver/withdraw', { amount });
+        await K.api('/driver/withdraw', { amount, fee });
         K.hapticNotify('SUCCESS');
-        K.modal(`<div class="cash-done"><div class="cd-ic">${K.ic('check')}</div><h2>${K.ugx(amount)} is on its way</h2>
+        K.modal(`<div class="cash-done"><div class="cd-ic">${K.ic('check')}</div><h2>${K.ugx(amount - fee)} is on its way</h2>
           <p class="muted">We’re sending it to ${K.esc(prettyPhone(e.momoNumber))}. Follow it under <b>Cash outs</b> on this page.</p>
           <button class="btn btn-primary btn-block btn-lg" data-close>Done</button></div>`);
         drawEarnings(el, true);

@@ -28,6 +28,9 @@ const DEFAULTS = {
   offerTimeoutSec: 20,
   stopFee: 1000,          // added per extra stop on a trip, for the driver's waiting time (UGX)
   minWithdrawal: 5000,
+  // What a driver pays to cash out (Mobile Money charges us to send it): pct of the amount plus a fixed
+  // part, taken from what they receive. freePerWeek: cash outs in any 7 days that cost nothing.
+  cashoutFee: { pct: 3, fixed: 0, freePerWeek: 0 },
   // "Buy it for me": a fee for the courier's shopping time, and the most a courier is asked to spend on goods.
   errand: { shopFee: 2000, maxBudget: 200000 },
   // Flytte Pass: monthly subscription (see src/pass.js).
@@ -77,6 +80,7 @@ async function getSettings() {
   s.pass = { ...DEFAULTS.pass, ...(s.pass || {}) };
   s.business = { ...DEFAULTS.business, ...(s.business || {}) };
   s.drivers = { ...DEFAULTS.drivers, ...(s.drivers || {}) };
+  s.cashoutFee = { ...DEFAULTS.cashoutFee, ...(s.cashoutFee || {}) };
   if (!Array.isArray(s.bonuses)) s.bonuses = [];
   const g = s.growth || {};
   s.growth = { firstRide: { ...DEFAULTS.growth.firstRide, ...(g.firstRide || {}) }, referral: { ...DEFAULTS.growth.referral, ...(g.referral || {}) }, rewards: { ...DEFAULTS.growth.rewards, ...(g.rewards || {}) } };
@@ -105,7 +109,7 @@ async function getSettings() {
 
 async function updateSettings(patch) {
   const current = await getSettings();
-  const allowed = ['services', 'commissionPct', 'dispatchRadiusKm', 'offerTimeoutSec', 'minWithdrawal', 'stopFee', 'errand', 'pass', 'business', 'supportPhone', 'dynamic', 'growth', 'drivers', 'bonuses'];
+  const allowed = ['services', 'commissionPct', 'dispatchRadiusKm', 'offerTimeoutSec', 'minWithdrawal', 'cashoutFee', 'stopFee', 'errand', 'pass', 'business', 'supportPhone', 'dynamic', 'growth', 'drivers', 'bonuses'];
   for (const key of allowed) {
     if (patch[key] === undefined) continue;
     let value = patch[key];
@@ -166,6 +170,10 @@ async function updateSettings(patch) {
         period: b.period === 'week' ? 'week' : 'day',
         active: !!b.active,
       }));
+    } else if (key === 'cashoutFee') {
+      const c = { ...current.cashoutFee, ...(value || {}) };
+      const n = (v, lo, hi, d) => { const x = Number(v); return Number.isFinite(x) ? Math.min(hi, Math.max(lo, x)) : d; };
+      value = { pct: Math.round(n(c.pct, 0, 10, 3) * 10) / 10, fixed: Math.round(n(c.fixed, 0, 5000, 0)), freePerWeek: Math.round(n(c.freePerWeek, 0, 7, 0)) };
     } else if (key === 'errand') {
       const num = (v, lo, hi, d) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
       const c = { ...current.errand, ...(value || {}) };
