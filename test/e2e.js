@@ -133,7 +133,12 @@ const assert = (c, m) => { if (!c) throw new Error('FAIL: ' + m); console.log('â
 
   // Withdrawal + SOS + share tracking + admin
   await api('/admin/settings', { minWithdrawal: 1000 }, admin.token, 'PUT');
-  await api('/driver/withdraw', { amount: 1000 }, driver.token);
+  const stale = await fetch(BASE + '/api/driver/withdraw', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + driver.token }, body: JSON.stringify({ amount: 1000, fee: 999 }) });
+  const sj = await stale.json();
+  assert(stale.status === 400 && /cash-out fee is now UGX 50/.test(sj.error) && sj.quote.receive === 950, 'a cash-out fee that changed since the app showed it is not taken: ' + JSON.stringify(sj));
+  await api('/driver/withdraw', { amount: 1000, fee: 50 }, driver.token);
+  const mine = (await api('/driver/earnings', null, driver.token)).withdrawals[0];
+  assert(mine.amount === 1000 && mine.driver_fee === 50, 'the driver pays the 3% cash-out fee (UGX 50 of UGX 1,000)');
   await api('/admin/settings', { minWithdrawal: 5000 }, admin.token, 'PUT');
   const wds = await api('/admin/withdrawals', null, admin.token);
   await api(`/admin/withdrawals/${wds[0].id}`, { status: 'paid' }, admin.token);

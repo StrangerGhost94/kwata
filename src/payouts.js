@@ -24,6 +24,19 @@ const msisdn = (n) => {
 };
 const ugx = (n) => 'UGX ' + Number(n).toLocaleString('en-US');
 
+// The driver's cash-out fee: free while they have free cash outs left in the last 7 days, otherwise
+// pct of the amount plus the fixed part, rounded up to UGX 50 and never more than half of it.
+async function quote(q, driverId, amount, cfg) {
+  const c = cfg || { pct: 0, fixed: 0, freePerWeek: 0 };
+  const used = c.freePerWeek ? (await q.one("SELECT COUNT(*)::int n FROM withdrawals WHERE driver_id = $1 AND driver_fee = 0 AND status NOT IN ('failed','rejected') AND created_at > NOW() - INTERVAL '7 days'", [driverId])).n : 0;
+  const freeLeft = Math.max(0, c.freePerWeek - used);
+  const raw = amount * (Number(c.pct) || 0) / 100 + (Number(c.fixed) || 0);
+  const fee = freeLeft || !(amount > 0) ? 0 : Math.min(Math.floor(amount / 2), Math.ceil(raw / 50) * 50);
+  return { fee, receive: Math.max(0, amount - fee), freeLeft, pct: Number(c.pct) || 0, fixed: Number(c.fixed) || 0 };
+}
+// What actually goes to the driver's phone.
+const net = (w) => w.amount - (w.driver_fee || 0);
+
 // Send one pending withdrawal. `by` is who sent it ('admin:<id>' or 'auto'). Returns the withdrawal,
 // or { error } for the admin.
 async function send(id, by) {
@@ -34,7 +47,7 @@ async function send(id, by) {
     if (!x) return null;
     const phone = msisdn(x.momo_number);
     if (!phone) return { error: `${x.momo_number} isn’t an MTN or Airtel Uganda number. Ask the driver to fix their Mobile Money number, or reject it.` };
-    if (x.amount < MIN || x.amount > MAX) return { error: `Mobile Money payouts must be between ${ugx(MIN)} and ${ugx(MAX)}.` };
+    if (net(x) < MIN || net(x) > MAX) return { error: `Mobile Money payouts must be between ${ugx(MIN)} and ${ugx(MAX)}.` };
     await t.query("UPDATE withdrawals SET status = 'sending', provider_ref = $1, provider_internal = NULL, message = NULL, sent_at = NOW(), checked_at = NULL, sent_by = $2 WHERE id = $3", [ref, by, id]);
     return { ...x, phone };
   });
@@ -42,7 +55,7 @@ async function send(id, by) {
   if (w.error) return w;
   let res;
   try {
-    res = await payments.relworxCall('/api/mobile-money/send-payment', { method: 'POST', body: { account_no: payments.relworxAccount(), reference: ref, msisdn: w.phone, currency: 'UGX', amount: w.amount, description: `Flytte driver cash out #${w.id}` } });
+    res = await payments.relworxCall('/api/mobile-money/send-payment', { method: 'POST', body: { account_no: payments.relworxAccount(), reference: ref, msisdn: w.phone, currency: 'UGX', amount: net(w), description: `Flytte driver cash out #${w.id}` } });
   } catch (e) {
     // Unknown whether Relworx got it: stay "sending"; the status check finds out by our reference.
     console.error('Relworx payout unreachable', w.id, e.message);
@@ -76,8 +89,8 @@ async function check(id, done) {
   if (d.customer_reference && String(d.customer_reference) !== w.provider_ref) { console.error('Relworx payout status was for another request', w.id, d.customer_reference); return w; }
   const status = String(d.status || d.request_status || '').toLowerCase();
   if (d.success && status === 'success') {
-    if (String(d.currency || 'UGX').toUpperCase() !== 'UGX' || Number(d.amount) !== w.amount) {
-      console.error('Relworx payout amount did not match', w.id, d.currency, d.amount, w.amount);
+    if (String(d.currency || 'UGX').toUpperCase() !== 'UGX' || Number(d.amount) !== net(w)) {
+      console.error('Relworx payout amount did not match', w.id, d.currency, d.amount, net(w));
       await db.query("UPDATE withdrawals SET message = 'Relworx reported a different amount. Check it in Relworx before doing anything.' WHERE id = $1", [w.id]);
       return one(w.id);
     }
@@ -130,4 +143,4 @@ async function balance() {
   } catch { return null; }
 }
 
-module.exports = { available, autoMax, send, check, checkSending, checkRef, balance, msisdn, MIN, MAX };
+module.exports = { quote, net, available, autoMax, send, check, checkSending, checkRef, balance, msisdn, MIN, MAX };

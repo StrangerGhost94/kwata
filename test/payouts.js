@@ -145,6 +145,32 @@ const mock = http.createServer((req, res) => {
     await pm.checkPending(() => {});
     ok((await db.one("SELECT fee FROM payments WHERE tx_ref = 'FLY-TOP-1-aaaabbbb'")).fee === 750, 'an earlier payment’s fee is filled in by the background check');
 
+    // Drivers pay the cash-out fee: worked out the same way everywhere, taken from what's sent.
+    const d3 = await driver('0752 345678', 50000);
+    const c3 = { pct: 3, fixed: 0, freePerWeek: 0 };
+    let q = await payouts.quote(db, d3, 20000, c3);
+    ok(q.fee === 600 && q.receive === 19400, '3% of UGX 20,000: the driver pays UGX 600 and gets UGX 19,400');
+    q = await payouts.quote(db, d3, 7777, { pct: 3, fixed: 200, freePerWeek: 0 });
+    ok(q.fee === 450, '3% + UGX 200 on UGX 7,777 is rounded up to UGX 450');
+    ok((await payouts.quote(db, d3, 20000, { pct: 3, fixed: 0, freePerWeek: 1 })).fee === 0, 'the week’s free cash out costs nothing');
+    await db.query('UPDATE drivers SET earnings_balance = earnings_balance - 20000 WHERE user_id = $1', [d3]);
+    const w8 = (await db.one("INSERT INTO withdrawals(driver_id, amount, momo_number, driver_fee) VALUES ($1, 20000, '0752 345678', 600) RETURNING id", [d3])).id;
+    ok((await payouts.quote(db, d3, 20000, { pct: 3, fixed: 0, freePerWeek: 1 })).fee === 0, 'a paid-for cash out doesn’t use up the free one');
+    await db.query('UPDATE withdrawals SET driver_fee = 0 WHERE id = $1', [w8]);
+    q = await payouts.quote(db, d3, 20000, { pct: 3, fixed: 0, freePerWeek: 1 });
+    ok(q.fee === 600 && q.freeLeft === 0, 'once the free one is used, the fee applies');
+    await db.query('UPDATE withdrawals SET driver_fee = 600 WHERE id = $1', [w8]);
+    w = await payouts.send(w8, 'admin:1');
+    ok(sent[sent.length - 1].amount === 19400, 'Relworx is asked to send UGX 19,400 (the cash out minus the driver’s fee)');
+    byRef.get(w.provider_ref).status = 'success';
+    await payouts.check(w8, done);
+    ok((await st(w8)).status === 'paid', 'and it’s paid when Relworx confirms UGX 19,400');
+    const w9 = (await db.one("INSERT INTO withdrawals(driver_id, amount, momo_number, driver_fee) VALUES ($1, 10000, '0752 345678', 300) RETURNING id", [d3])).id;
+    w = await payouts.send(w9, 'admin:1');
+    byRef.get(w.provider_ref).status = 'failed';
+    await payouts.check(w9, done);
+    ok(await bal(d3) === 40000, 'if it fails, the whole cash out comes back, the fee included');
+
     // Off switch.
     process.env.RELWORX_PAYOUTS = 'off';
     ok(!payouts.available() && (await payouts.send(w6, 'admin:1')).error, 'RELWORX_PAYOUTS=off: back to sending by hand');

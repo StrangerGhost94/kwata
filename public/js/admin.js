@@ -399,6 +399,9 @@
         <div><label for="rad">Search radius (km)</label><input id="rad" type="number" min="1" max="30" value="${s.dispatchRadiusKm}"></div>
         <div><label for="to">Seconds to accept</label><input id="to" type="number" min="8" max="60" value="${s.offerTimeoutSec}"></div>
         <div><label for="mw">Min cash out (UGX)</label><input id="mw" type="number" min="0" value="${s.minWithdrawal}"></div>
+        <div><label for="cfp">Driver cash-out fee (%)</label><input id="cfp" type="number" min="0" max="10" step="0.1" value="${(s.cashoutFee || {}).pct ?? 3}"></div>
+        <div><label for="cff">Plus a fixed cash-out fee (UGX)</label><input id="cff" type="number" min="0" step="50" value="${(s.cashoutFee || {}).fixed ?? 0}"></div>
+        <div><label for="cfw">Free cash outs per week</label><input id="cfw" type="number" min="0" max="7" value="${(s.cashoutFee || {}).freePerWeek ?? 0}"></div>
         <div><label for="sf">Fee per extra stop (UGX)</label><input id="sf" type="number" min="0" step="500" value="${s.stopFee}"></div>
         <div><label for="ef">Errand shopping fee (UGX)</label><input id="ef" type="number" min="0" step="500" value="${(s.errand || {}).shopFee ?? 2000}"></div>
         <div><label for="eb">Most a courier spends on one errand (UGX)</label><input id="eb" type="number" min="5000" step="5000" value="${(s.errand || {}).maxBudget ?? 200000}"></div>
@@ -442,7 +445,7 @@
         tr.querySelectorAll('[data-f]').forEach((i) => { o[i.dataset.f] = i.type === 'checkbox' ? i.checked : i.type === 'text' ? i.value : +i.value; });
         services[tr.dataset.id] = o;
       });
-      await K.api('/admin/settings', { services, commissionPct: +K.$('#cp').value, dispatchRadiusKm: +K.$('#rad').value, offerTimeoutSec: +K.$('#to').value, minWithdrawal: +K.$('#mw').value, stopFee: +K.$('#sf').value, errand: { shopFee: +K.$('#ef').value, maxBudget: +K.$('#eb').value },
+      await K.api('/admin/settings', { services, commissionPct: +K.$('#cp').value, dispatchRadiusKm: +K.$('#rad').value, offerTimeoutSec: +K.$('#to').value, minWithdrawal: +K.$('#mw').value, cashoutFee: { pct: +K.$('#cfp').value, fixed: +K.$('#cff').value, freePerWeek: +K.$('#cfw').value }, stopFee: +K.$('#sf').value, errand: { shopFee: +K.$('#ef').value, maxBudget: +K.$('#eb').value },
         pass: { price: +K.$('#pp').value, percent: +K.$('#ppc').value, maxDiscount: +K.$('#ppm').value, enabled: K.$('#ppe').value === '1' }, business: { creditLimit: +K.$('#bcl').value }, supportPhone: K.$('#sp').value,
         dynamic: { enabled: K.$('#dyn').checked, weather: K.$('#wx').checked, sensitivity: +K.$('#sens').value, maxBoda: +K.$('#mb').value, maxCar: +K.$('#mc').value } }, 'PUT');
       K.toast('Pricing saved. New requests use it right away.');
@@ -580,8 +583,8 @@
       ? `${po.available ? `<button class="btn btn-primary btn-sm" data-id="${w.id}" data-s="send">Approve &amp; send</button> <button class="btn btn-ghost btn-sm" data-id="${w.id}" data-s="paid" data-confirm="Mark it paid only if you already sent the money yourself.">Mark paid</button>` : `<button class="btn btn-primary btn-sm" data-id="${w.id}" data-s="paid">Mark paid</button>`} <button class="btn btn-ghost btn-sm" data-id="${w.id}" data-s="rejected">Reject</button>`
       : w.status === 'sending' ? `<button class="btn btn-ghost btn-sm" data-id="${w.id}" data-s="recheck">Check now</button>` : '';
     main.innerHTML = `<h1>Driver cash outs</h1>${intro}
-      <div class="table-wrap"><table><thead><tr><th>When</th><th>Driver</th><th>Send to</th><th>Amount</th><th>Status</th><th></th></tr></thead><tbody>
-      ${list.map((w) => `<tr><td class="small">${K.when(w.created_at)}</td><td><b>${K.esc(w.name)}</b><br><span class="small muted">${K.esc(K.prettyPhone(w.phone))}</span></td><td>${K.esc(K.prettyPhone(w.momo_number))}</td><td><b>${K.ugx(w.amount)}</b>${w.fee != null ? `<br><span class="small muted">fee ${K.ugx(w.fee)}</span>` : ''}</td><td>${badge(label[w.status] || w.status)}${w.message ? `<br><span class="small muted">${K.esc(w.message)}</span>` : ''}</td>
+      <div class="table-wrap"><table><thead><tr><th>When</th><th>Driver</th><th>Send to</th><th>To send</th><th>Status</th><th></th></tr></thead><tbody>
+      ${list.map((w) => `<tr><td class="small">${K.when(w.created_at)}</td><td><b>${K.esc(w.name)}</b><br><span class="small muted">${K.esc(K.prettyPhone(w.phone))}</span></td><td>${K.esc(K.prettyPhone(w.momo_number))}</td><td><b>${K.ugx(w.amount - (w.driver_fee || 0))}</b>${w.driver_fee ? `<br><span class="small muted">${K.ugx(w.amount)} − ${K.ugx(w.driver_fee)}<br>driver’s fee</span>` : ''}${w.fee != null ? `<br><span class="small muted">Relworx took ${K.ugx(w.fee)}</span>` : ''}</td><td>${badge(label[w.status] || w.status)}${w.message ? `<br><span class="small muted">${K.esc(w.message)}</span>` : ''}</td>
         <td style="white-space:nowrap">${actions(w)}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">No cash-out requests.</td></tr>'}
       </tbody></table></div>`;
     if (K.$('#poRefresh', main)) K.$('#poRefresh', main).onclick = () => payouts(main);

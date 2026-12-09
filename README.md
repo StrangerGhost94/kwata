@@ -119,6 +119,8 @@ Without keys, **local development** runs in test mode (payments succeed instantl
 
 **Driver cash outs** are paid by Relworx ("send payment") from the business account's UGX wallet: in Admin → Cash outs, **Approve & send** sends it to the driver's MTN or Airtel number, and it shows *paid* only once Relworx confirms; a failed payout goes back to the driver's balance. Set the business account's **Send Payment Webhook** to `https://YOUR-DOMAIN/api/payments/relworx/payout`. `RELWORX_AUTO_PAYOUT_MAX=20000` sends cash outs up to that amount without waiting for an admin; `RELWORX_PAYOUTS=off` goes back to sending by hand and marking paid.
 
+**Cash-out fee:** drivers pay for sending their money (Admin → Pricing: a % plus an optional fixed part, 3% by default, and optional free cash outs per week). The app shows what they'll receive before they confirm; the fee comes off what's sent, and a failed cash out returns all of it. **Payment fees:** what Relworx charges on each payment and payout is recorded, and the admin overview shows the totals and revenue after fees.
+
 ## Before public launch
 
 - **Maps at scale**: the app uses OpenFreeMap vector maps (OpenStreetMap data), the public OSRM demo router, Nominatim for turning a dropped pin into an address, and the public Photon server for place search. These are fine for testing and a pilot but have usage limits and no uptime guarantee. Before heavy traffic, self-host Photon (set `PHOTON_URL`) or switch to a paid provider (Mapbox, Google Maps Platform), and self-host OSRM. The routing and map calls live in `public/js/common.js`, place search in `src/places.js`.
