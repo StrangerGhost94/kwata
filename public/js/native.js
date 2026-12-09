@@ -90,7 +90,7 @@
     function sendNative(loc) {
       if (!Http || !document.hidden || !K.token() || Date.now() - lastHttp < 8000) return;
       lastHttp = Date.now();
-      Http.post({ url: location.origin + '/api/driver/location', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + K.token() },
+      Http.post({ url: K.SITE + '/api/driver/location', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + K.token() },
         data: { lat: loc.latitude, lng: loc.longitude, heading: loc.bearing == null ? null : loc.bearing } }).catch(() => {});
     }
     const webWatch = K.geo.watch, webClear = K.geo.clear;
@@ -205,7 +205,8 @@
   // ---------- quick actions on the app icon (long-press) ----------
   // The list itself is in capacitor.config.ts, so it's there before the app is first opened.
   if (Shortcuts) {
-    const go = { boda: '/?service=boda', parcel: '/?service=parcel', airport: '/?service=airport', online: '/driver?go=online', earnings: '/driver?tab=earnings' };
+    // The app's own copy of its page is at "/" (rider or driver), so both apps' shortcuts start there.
+    const go = { boda: '/?service=boda', parcel: '/?service=parcel', airport: '/?service=airport', online: '/?go=online', earnings: '/?tab=earnings' };
     Shortcuts.addListener('click', ({ shortcutId }) => { if (go[shortcutId]) location.href = go[shortcutId]; });
   }
 
@@ -213,7 +214,7 @@
   // A random secret kept in the Keychain (iPhone) or Keystore (Android) that only opens after a live
   // biometric check; the server keeps a hash (src/walletlock.js). Replaces passkeys in the app.
   if (Bio && K.walletLock && K.walletLock.engine) {
-    const SERVER = location.hostname + '/flytte-wallet', DEV = 'flytte_wallet_device';
+    const SERVER = new URL(K.SITE).hostname + '/flytte-wallet', DEV = 'flytte_wallet_device';
     const eng = K.walletLock.engine;
     const hex = (n) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => b.toString(16).padStart(2, '0')).join('');
     // Cancelled or not recognised: try again. Anything else (code 21: the secret is gone, e.g. new fingerprints): set up again.
@@ -241,12 +242,43 @@
     };
   }
 
+  // ---------- live updates of the app's own pages (src/appupdate.js) ----------
+  // The app runs its own copy of these pages. On launch it tells the plugin this copy started fine (or
+  // the plugin goes back to the last good one), then asks flytte.co for the newest copy, downloads it in
+  // the background and switches to it the next time the app opens. Store releases are for native changes.
+  const Updater = K.BASE && has('CapacitorUpdater') ? plugin('CapacitorUpdater') : null;
+  if (Updater) {
+    Updater.notifyAppReady().catch(() => {});
+    let checking = false;
+    const NEXT = 'flytte_next_bundle';
+    async function checkPages() {
+      if (checking || !K.bundle) return;
+      checking = true;
+      try {
+        const r = await fetch(K.url('/api/app/web?app=' + APP));
+        if (!r.ok) return;
+        const w = await r.json();
+        if (!w.version || w.version === K.bundle || store.get(NEXT) === w.version) return;
+        const b = await Updater.download({ url: w.url, version: w.version });
+        await Updater.next({ id: b.id });
+        store.set(NEXT, w.version);
+      } catch {} finally { checking = false; }
+    }
+    setTimeout(checkPages, 4000);
+    if (App) App.addListener('resume', checkPages);
+  }
+
   // ---------- links to flytte.co open here (Android App Links, iOS Universal Links) ----------
   if (App) {
     App.addListener('appUrlOpen', ({ url }) => {
       try {
         const u = new URL(url);
-        if (/(^|\.)flytte\.co$/.test(u.hostname) || u.hostname === location.hostname) location.href = u.pathname + u.search + u.hash;
+        if (!/(^|\.)flytte\.co$/.test(u.hostname) && u.hostname !== new URL(K.SITE).hostname) return;
+        // The app's own page is "/"; flytte.co/driver, /business and /shops are the same page with a different start.
+        const q = new URLSearchParams(u.search);
+        if (u.pathname === '/business') q.set('open', 'business');
+        if (u.pathname === '/shops') q.set('open', 'shop');
+        if (['/', '/driver', '/business', '/shops'].includes(u.pathname.replace(/\/$/, '') || '/')) location.href = '/' + (q.toString() ? '?' + q : '');
       } catch {}
     });
   }

@@ -55,7 +55,8 @@ function appleAssociation() {
     applinks: {
       details: [
         { appIDs: [driver], components: [{ '/': '/driver*' }] },
-        { appIDs: [rider], components: [{ '/': '/t/*' }, { '/': '/split/*' }, { '/': '/business' }, { '/': '/shops' }, { '/': '/', '?': { ref: '?*' } }] },
+        // Trip-tracking (/t/) and fare-split (/split/) pages are for other people: they stay in the browser.
+        { appIDs: [rider], components: [{ '/': '/business' }, { '/': '/shops' }, { '/': '/', '?': { ref: '?*' } }] },
       ],
     },
     webcredentials: { apps: [rider, driver] },

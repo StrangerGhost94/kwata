@@ -16,7 +16,8 @@ const F = [
 const APPS = {
   rider: {
     name: 'Flytte',
-    links: ['/t/', '/split/', '/business', '/shops'],
+    // Trip-tracking (/t/) and fare-split (/split/) pages are for other people, so they open in the browser.
+    links: ['/business', '/shops'],
     text: {
       NSLocationWhenInUseUsageDescription: 'Flytte uses your location to set your pickup point, show drivers near you and share your trip with people you choose.',
       NSCameraUsageDescription: 'Flytte uses the camera when you take a profile photo.',

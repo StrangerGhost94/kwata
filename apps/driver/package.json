@@ -12,6 +12,7 @@
     "@capacitor/haptics": "^8.0.2",
     "@capacitor/ios": "^8.6.0",
     "@capawesome/capacitor-app-shortcuts": "^8.0.3",
+    "@capgo/capacitor-updater": "^8.54.0",
     "firebase": "^12.19.0"
   }
 }

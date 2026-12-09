@@ -82,6 +82,13 @@ function supportPhone(s) {
 }
 
 // ---------- Public ----------
+// The store apps ask this on launch: the newest copy of their pages (src/appupdate.js).
+r.get('/app/web', wrap(async (req, res) => {
+  const app = req.query.app === 'driver' ? 'driver' : 'rider';
+  res.set('Cache-Control', 'no-cache');
+  res.json(require('./appupdate').info(app, baseUrl(req)));
+}));
+
 r.get('/config', wrap(async (req, res) => {
   const s = await getSettings();
   res.json({
