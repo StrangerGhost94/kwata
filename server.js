@@ -38,6 +38,25 @@ app.use((req, res, next) => {
   next();
 });
 
+// The store apps run their own copy of the pages (tools/app-bundle.js) from the phone, at
+// capacitor://localhost (iPhone) or https://localhost (Android), and call this server from there.
+// Sign-in is a Bearer token, not a cookie, so allowing these origins exposes nothing extra.
+const APP_ORIGINS = new Set(['capacitor://localhost', 'ionic://localhost', 'https://localhost', 'http://localhost']);
+app.use(['/api', '/app-bundles'], (req, res, next) => {
+  const o = req.headers.origin;
+  if (o && APP_ORIGINS.has(o)) {
+    res.setHeader('Access-Control-Allow-Origin', o);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, PUT, DELETE, OPTIONS');
+    res.setHeader('Access-Control-Max-Age', '86400');
+    if (req.method === 'OPTIONS') return res.status(204).end();
+  }
+  next();
+});
+// Live updates for the store apps: the current copy of each app's pages, as a zip (src/appupdate.js).
+app.get('/app-bundles/:file', (req, res) => require('./src/appupdate').serve(req, res));
+
 app.get('/health', (req, res) => res.json({ ok: true, db: db.kind }));
 // Links to flytte.co open the installed store app (src/apps.js). Served as JSON, never redirected.
 app.get('/.well-known/assetlinks.json', (req, res) => { res.set('Cache-Control', 'public, max-age=3600'); res.json(require('./src/apps').assetLinks()); });

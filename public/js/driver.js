@@ -742,7 +742,7 @@
       ${S.config.supportPhone ? `<a class="btn btn-block" href="tel:${K.esc(S.config.supportPhone.replace(/\s/g, ''))}" style="margin-top:8px">Call driver support</a>` : ''}`);
     const sh = K.$('#shareTrip', m.el);
     if (sh) sh.onclick = async () => {
-      const url = `${location.origin}/t/${S.trip.shareToken}`;
+      const url = `${K.SITE}/t/${S.trip.shareToken}`;
       const text = `I’m driving a Flytte trip. Follow it live: ${url}`;
       try { if (navigator.share) await navigator.share({ title: 'My Flytte trip', text, url }); else { await navigator.clipboard.writeText(url); K.toast('Trip link copied. Send it to someone you trust.'); } }
       catch {}

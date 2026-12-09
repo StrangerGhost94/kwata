@@ -24,6 +24,13 @@
   // Script errors on the phone go to the server log, and to Sentry when it's set up (src/monitor.js).
   // A few per page load at most, each message once.
   K.native = false; K.platform = 'web';   // the store apps set these in native.js
+  // The store apps carry their own copy of these pages (tools/app-bundle.js) and mark it with the
+  // server's address. There, server addresses ("/api/…", photos, website pages) go to that server;
+  // on the website they stay relative. K.SITE is the public address for links people share.
+  K.BASE = ((document.querySelector('meta[name="flytte-site"]') || {}).content || '').replace(/\/+$/, '');
+  K.SITE = K.BASE || location.origin;
+  K.bundle = (document.querySelector('meta[name="flytte-bundle"]') || {}).content || null;
+  K.url = (p) => (K.BASE && typeof p === 'string' && p.charAt(0) === '/' && p.charAt(1) !== '/' ? K.BASE + p : p);
   (function () {
     const sent = new Set();
     function report(e) {
@@ -32,7 +39,7 @@
         if (!msg || sent.has(msg) || sent.size >= 5 || /^Script error\.?$|^ResizeObserver loop/.test(msg)) return;   // browser noise, not our bugs
         sent.add(msg);
         const s = JSON.parse(localStorage.getItem(KEY) || 'null');
-        fetch('/api/client-error', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json', ...(s && s.token ? { Authorization: 'Bearer ' + s.token } : {}) },
+        fetch(K.url('/api/client-error'), { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json', ...(s && s.token ? { Authorization: 'Bearer ' + s.token } : {}) },
           body: JSON.stringify({ message: msg, name: e.name, stack: e.stack, source: e.source, line: e.line, app: APP, platform: K.platform, version: K.appVersion || '', page: location.pathname }) }).catch(() => {});
       } catch {}
     }
@@ -224,7 +231,7 @@
   K.resume = async function () {
     try { if (localStorage.getItem(KEY + '_out')) return false; } catch {}
     try {
-      const r = await fetch('/api/auth/resume', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ app: APP }) });
+      const r = await fetch(K.url('/api/auth/resume'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ app: APP }) });
       const j = await r.json();
       if (j && j.session && j.session.token) { K.session.set(j.session); return true; }
     } catch {}
@@ -233,7 +240,7 @@
   // Log out only when the person chooses to.
   K.logout = async function () {
     try { localStorage.setItem(KEY + '_out', '1'); } catch {}
-    try { await fetch('/api/auth/logout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ app: APP }) }); } catch {}
+    try { await fetch(K.url('/api/auth/logout'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ app: APP }) }); } catch {}
     K.session.clear(); location.reload();
   };
   // Start the app: signed in → start(); otherwise try to resume, then show sign-in.
@@ -258,7 +265,7 @@
     const ctl = typeof AbortController === 'function' ? new AbortController() : null;
     const timer = ctl && setTimeout(() => ctl.abort(), timeout); // never leave a button spinning forever
     try {
-      res = await fetch('/api' + path, { method: method || (body ? 'POST' : 'GET'), headers, body: body ? JSON.stringify(body) : undefined, signal: ctl ? ctl.signal : undefined });
+      res = await fetch(K.url('/api' + path), { method: method || (body ? 'POST' : 'GET'), headers, body: body ? JSON.stringify(body) : undefined, signal: ctl ? ctl.signal : undefined });
     } catch (e) {
       throw new Error(e && e.name === 'AbortError' ? 'Flytte is taking too long to respond. Check your connection and try again.'
         : navigator.onLine === false ? 'You’re offline. Check your data or Wi-Fi and try again.' : 'Couldn’t reach Flytte. Check your connection and try again.');
@@ -555,13 +562,23 @@
   // (still waiting when they closed it) or 'redirect'.
   K.awaitPayment = function (out) {
     if (!out) return Promise.resolve('failed');
-    if (out.link) { location.href = out.link; return Promise.resolve('redirect'); }
-    if (!out.pending) return Promise.resolve('success');
-    const net = K.momoNet(out.phone);
+    // In the store apps the pages are packed inside, so a card page's return to flytte.co can't land back
+    // here: open it in a sheet over the app and wait for the payment like a Mobile Money prompt.
+    const card = !!(out.link && K.BASE && out.tx_ref);
+    if (out.link && !card) { location.href = out.link; return Promise.resolve('redirect'); }
+    if (card) (K.openPage || ((u) => window.open(u, '_blank')))(out.link);
+    else if (!out.pending) return Promise.resolve('success');
+    const net = card ? null : K.momoNet(out.phone);
     return new Promise((resolve) => {
       let done = false, timer = null;
       const started = Date.now();
-      const m = K.modal(`<div class="momo-wait" aria-live="polite">
+      const m = card ? K.modal(`<div class="momo-wait" aria-live="polite">
+          <h2>Finish paying by card</h2>
+          <p class="muted">Enter your card details on the secure payment page. This updates by itself once the payment goes through.</p>
+          <p class="small muted" id="mwState"><span class="spin"></span> Waiting for the card payment…</p>
+          <button class="btn btn-block" data-reopen style="margin-top:6px">Open the card page again</button>
+        </div>
+        <button class="btn btn-block" data-close style="margin-top:6px">Close</button>`, { onClose: () => finish(null) }) : K.modal(`<div class="momo-wait" aria-live="polite">
           <div class="momo-phone" aria-hidden="true"><span class="momo-mark">${K.momoLogo(net)}</span><i></i></div>
           <h2>Check your phone</h2>
           <p class="muted">We sent ${net ? 'an' : 'a'} ${K.momoName(net)} prompt for <b>${K.ugx(out.amount)}</b> to <b>${K.esc(K.prettyPhone(out.phone))}</b>. Enter your PIN on your phone to approve it.</p>
@@ -569,8 +586,11 @@
           <p class="tiny faint">${K.momoUssd(net) ? `No prompt within a minute? Dial ${K.momoUssd(net)} and check your pending approvals.` : 'No prompt within a minute? Check your Mobile Money menu for pending approvals.'}</p>
         </div>
         <button class="btn btn-block" data-close style="margin-top:6px">Close</button>`, { onClose: () => finish(null) });
+      const reopen = K.$('[data-reopen]', m.el);
+      if (reopen) reopen.onclick = () => (K.openPage || ((u) => window.open(u, '_blank')))(out.link);
       const finish = (result) => {
         if (done) return; done = true; clearTimeout(timer);
+        if (card && result && K.closePage) K.closePage();
         if (result) m.close();
         resolve(result || 'pending');
         if (!result) K.toast('We’ll keep checking. The payment updates here as soon as it’s approved.', 5000);
@@ -584,6 +604,7 @@
         if (s && s.status === 'failed') {
           const st = K.$('#mwState', m.el);
           if (st) st.innerHTML = `<span class="error">${K.esc(s.message || 'The payment didn’t go through.')}</span>`;
+          if (card && K.closePage) K.closePage();
           done = true; resolve('failed'); return;
         }
         if (Date.now() - started > 4 * 60e3) {
@@ -832,7 +853,8 @@
   }
 
   // ---------- installable app ----------
-  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  // Not in the store apps: their pages are already on the phone (and live updates replace them).
+  if (!K.BASE && 'serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
     window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
   }
   let installEvt = null;
@@ -1090,7 +1112,7 @@
         <p class="error" role="alert"></p>
         <button class="btn btn-primary btn-block btn-lg" type="submit" data-label="Continue">Continue</button>
         <p class="fine" data-fine>We’ll send a one-time code to verify your number.${driver ? ' New drivers are reviewed before their first trip.' : ''}</p>
-        <p class="fine legal">By continuing, you agree to Flytte’s <a href="/terms" target="_blank" rel="noopener">Terms of Service</a> and <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>.</p>
+        <p class="fine legal">By continuing, you agree to Flytte’s <a href="${K.url('/terms')}" target="_blank" rel="noopener">Terms of Service</a> and <a href="${K.url('/privacy')}" target="_blank" rel="noopener">Privacy Policy</a>.</p>
         <ul class="auth-why" aria-label="${driver ? 'Why drive with Flytte' : 'Why ride with Flytte'}">
           ${(driver ? [['cash', 'Keep <span data-keep>most</span> of every fare', 'Cash out to Mobile Money whenever you like'], ['power', 'Drive when you want', 'Go online and offline with one tap'], ['shield', 'Know before you accept', 'See the pickup, the trip and what you’ll earn']]
             : [['receipt', 'The price before you book', 'And that’s the price you pay'], ['lock', 'A PIN starts every trip', 'Share your live trip, SOS if you need it'], ['wallet', 'Pay your way', 'Cash, Mobile Money, card or Flytte Wallet']])
@@ -1667,8 +1689,8 @@
         </div>
         <h3 class="set-h">Legal</h3>
         <div class="set-card list">
-          <a class="set-row" href="/terms" target="_blank" rel="noopener"><span class="grow"><b>Terms of Service</b></span>${K.ic('chev', 'sm')}</a>
-          <a class="set-row" href="/privacy" target="_blank" rel="noopener"><span class="grow"><b>Privacy Policy</b></span>${K.ic('chev', 'sm')}</a>
+          <a class="set-row" href="${K.url('/terms')}" target="_blank" rel="noopener"><span class="grow"><b>Terms of Service</b></span>${K.ic('chev', 'sm')}</a>
+          <a class="set-row" href="${K.url('/privacy')}" target="_blank" rel="noopener"><span class="grow"><b>Privacy Policy</b></span>${K.ic('chev', 'sm')}</a>
         </div>
         <div class="set-card list" style="margin-top:22px"><button class="set-row danger" data-del><span class="grow"><b>Delete my account</b></span>${K.ic('chev', 'sm')}</button></div>
         <p class="set-foot">Flytte ${role === 'driver' ? 'Driver ' : ''}1.0</p>`;
@@ -1715,7 +1737,7 @@
       try {
         await K.api('/me/delete', { forfeit: !!forfeit });
         try { localStorage.removeItem('flytte_onboarded'); localStorage.setItem(KEY + '_out', '1'); } catch {}
-        try { await fetch('/api/auth/logout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ app: APP }) }); } catch {}
+        try { await fetch(K.url('/api/auth/logout'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ app: APP }) }); } catch {}
         K.session.clear();
         m.close(); K.toast('Your account has been deleted.'); setTimeout(() => location.reload(), 900);
       } catch (e) {
@@ -1732,7 +1754,7 @@
   K.themePref = () => { try { return localStorage.getItem('flytte_theme') || 'light'; } catch { return 'light'; } };
   K.dark = () => document.documentElement.classList.contains('theme-dark');
   // Flytte's own map look (tools/map-style.js): calm greys, soft teal water and parks; map data from OpenFreeMap.
-  K.mapStyle = (dark) => `/map/flytte-${dark ? 'dark' : 'light'}.json?v=2`;
+  K.mapStyle = (dark) => `/map/flytte-${dark ? 'dark' : 'light'}.json?v=2`;   // in the store apps this is their own copy
   const mqDark = matchMedia('(prefers-color-scheme: dark)');
   K.applyTheme = function () {
     const p = K.themePref(), dark = p === 'dark' || (p === 'auto' && mqDark.matches), was = K.dark();
@@ -1828,7 +1850,7 @@
       addEventListener('online', () => location.reload(), { once: true });
       return { on() {}, emit(ev, data, cb) { if (typeof cb === 'function') cb({ ok: false, error: 'You’re offline.' }); }, connected: false };
     }
-    const sock = io({ auth: { token }, transports: ['websocket', 'polling'] });
+    const sock = K.BASE ? io(K.BASE, { auth: { token }, transports: ['websocket', 'polling'] }) : io({ auth: { token }, transports: ['websocket', 'polling'] });
     let t;
     sock.on('disconnect', () => { clearTimeout(t); t = setTimeout(() => { if (!sock.connected && navigator.onLine !== false) K.netBanner(true, 'Reconnecting to Flytte…'); }, 4000); });
     sock.on('connect', () => { clearTimeout(t); if (navigator.onLine !== false) K.netBanner(false); });

@@ -2,12 +2,12 @@
 
 Two apps, each on both stores:
 
-| App | Android package / iOS bundle ID | Opens | Icon |
+| App | Android package / iOS bundle ID | Pages | Icon |
 |---|---|---|---|
-| **Flytte** (riders) | `co.flytte.rider` | `https://flytte.co/` | gold tile, teal F |
-| **Flytte Driver** | `co.flytte.driver` | `https://flytte.co/driver` | teal tile, gold F |
+| **Flytte** (riders) | `co.flytte.rider` | the rider app, packed inside | gold tile, teal F |
+| **Flytte Driver** | `co.flytte.driver` | the driver app, packed inside | teal tile, gold F |
 
-Both are Capacitor apps (`apps/rider`, `apps/driver`) that load the live web app and add native features through `public/js/native.js`:
+Both are Capacitor apps (`apps/rider`, `apps/driver`). Each carries its own copy of the app's pages, scripts, styles, fonts, map code and images, so it opens without the network and isn't a website in a frame (Apple's guideline 4.2). It talks to flytte.co only for data: the API, the live socket, photos and map tiles. Native features come through `public/js/native.js`:
 - push alerts through Firebase
 - location while the screen is off, for online drivers only
 - haptics
@@ -22,7 +22,16 @@ The rider app also has:
 
 The driver app has long-press shortcuts too: Go online, Earnings.
 
-Web deploys reach the apps straight away. Only native changes need a new store version.
+**Live updates.** A web deploy still reaches the apps without a store release:
+1. The server packs the same pages into a zip and reports its version at `GET /api/app/web?app=rider|driver` (`src/appupdate.js`).
+2. When the app opens or comes back to the front, it compares that version with its own (the `flytte-bundle` tag in its page). If they differ, it downloads the zip from `/app-bundles/` in the background.
+3. The new pages are used from the next launch. If they fail to start within 15 seconds, the app goes back to the pages it had (`@capgo/capacitor-updater`, manual mode, no third-party server).
+
+Changes to native code (plugins, permissions, `native.js` features that need a new plugin) still need a new store version. Both stores allow updating an app's web pages this way, as long as the app's purpose doesn't change.
+
+Card payments (Relworx, Flutterwave) open their payment page in a sheet over the app (SFSafariViewController on iPhone, a Custom Tab on Android, through `@capacitor/browser`). The app waits on the payment status and closes the sheet when it's paid, so the provider's return to flytte.co never has to land back in the app.
+
+Pages and links that aren't in the apps open in the browser: the shared trip page (`/t/…`), split payments, terms, privacy, support and the company page. flytte.co links that open the rider app are `/business`, `/shops` and invite links (`/?ref=…`); for the driver app it's `/driver`.
 
 ## What's already in the repo
 
@@ -85,11 +94,13 @@ npm install
 npm run sync           # pages, `cap sync` for both apps, then the native settings
 ```
 
-To build against a test server, prefix the command with its address: `FLYTTE_URL=https://flytte-staging.up.railway.app npm run sync`.
+`npm run sync` builds the packed pages into `apps/<app>/www` (`tools/app-bundle.js`; not kept in git). They point at `https://flytte.co`. To build against a test server, prefix the command with its address: `FLYTTE_URL=https://flytte-staging.up.railway.app npm run sync`. That server's `PUBLIC_URL` must be the same address, or the app will see a different version and download the server's pages on first launch.
+
+Always run `npm run sync` right before archiving or building a release, so the app ships with the newest pages.
 
 ### Android (each app)
 
-1. Open the project in Android Studio with `npm run open:rider:android` (or `open:driver:android`).
+1. Open the project in Android Studio with `npm run open:rider:android` (or `open:driver:android`). Command-line Gradle builds need JDK 17 or 21; Gradle 8.14 can't run on Java 25. Android Studio builds use the right Java on their own.
 2. Bump the version in `android/app/build.gradle`: `versionCode` +1 each upload, and `versionName`.
 3. Go to **Build → Generate Signed App Bundle** and create an upload key. Keep the key safe and backed up.
 4. Upload the `.aab` in Play Console. Accept **Play App Signing**.

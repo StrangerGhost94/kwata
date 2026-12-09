@@ -244,7 +244,7 @@
     } else if (v === 'trip' && S.trip.driver && ['accepted', 'arrived'].includes(S.trip.status)) {
       // Before pickup, the countdown and plate stay in view on the map, where riders look.
       const d = S.trip.driver, mins = tripMins(), here = S.trip.status === 'arrived';
-      tb.innerHTML = `<div class="trip-banner"><span class="round tb-face">${d.photo ? `<img src="${K.esc(d.photo)}" alt="">` : K.initials(d.name)}</span>
+      tb.innerHTML = `<div class="trip-banner"><span class="round tb-face">${d.photo ? `<img src="${K.esc(K.url(d.photo))}" alt="">` : K.initials(d.name)}</span>
         <span class="grow"><b>${K.esc(K.first(d.name))} · <span class="plate-mini">${K.esc(d.plate || '')}</span></b><small id="bnTxt">${S.trip.service === 'errand' ? (S.trip.errand && S.trip.errand.goodsTotal != null ? 'Items bought' : here ? 'Shopping for you' : mins ? `At the shop in ${mins} min` : 'Going to the shop') : here ? 'Here now · meet at the pickup' : mins ? `Here in ${mins} min` : 'On the way'}</small></span>
         <button class="round" id="bnSos" aria-label="Safety">${K.ic('shield')}</button></div>`;
       K.$('#bnSos').onclick = openSafetySheet;
@@ -865,7 +865,7 @@
       <p class="small muted" id="splitInfo" style="margin:10px 0 0">${cur ? `${K.ugx(cur.share)} each · ${cur.paid} of ${cur.people - 1} paid` : ''}</p>
       <button class="btn btn-primary btn-block btn-lg" id="splitSend" style="margin-top:12px" ${cur ? '' : 'disabled'}>Send the link on WhatsApp</button>
       <button class="btn btn-block" style="margin-top:8px" id="splitCopy" ${cur ? '' : 'disabled'}>Copy link</button>`);
-    let link = cur ? `${location.origin}/split/${cur.token}` : null, share = cur ? cur.share : 0;
+    let link = cur ? `${K.SITE}/split/${cur.token}` : null, share = cur ? cur.share : 0;
     const text = () => `Let’s split our Flytte ride. Your share is ${K.ugx(share)}. Pay it by Mobile Money here: ${link}`;
     m.el.querySelectorAll('[data-people]').forEach((b) => b.onclick = async () => {
       try {
@@ -957,7 +957,7 @@
   async function showReceiptPhoto(t) {
     const m = K.modal(`<h2>Receipt</h2><div id="rph" style="min-height:120px">${K.skeleton('list', 1)}</div><button class="btn btn-block" data-close style="margin-top:12px">Close</button>`);
     try {
-      const r = await fetch(`/api/trips/${t.id}/receipt-photo`, { headers: { Authorization: 'Bearer ' + K.token() } });
+      const r = await fetch(K.url(`/api/trips/${t.id}/receipt-photo`), { headers: { Authorization: 'Bearer ' + K.token() } });
       if (!r.ok) throw new Error();
       const url = URL.createObjectURL(await r.blob());
       K.$('#rph', m.el).innerHTML = `<img src="${url}" alt="Photo of the shop receipt" style="width:100%;border-radius:12px;display:block">`;
@@ -1161,7 +1161,7 @@
     const t = S.trip; if (!t || !t.driver || !t.driver.location) return null;
     return K.etaMin(t.driver.location, t.status === 'in_progress' ? t.drop : t.pickup);
   }
-  const photo = (d, cls = 'photo') => `<span class="${cls}">${d.photo ? `<img src="${K.esc(d.photo)}" alt="">` : K.initials(d.name)}</span>`;
+  const photo = (d, cls = 'photo') => `<span class="${cls}">${d.photo ? `<img src="${K.esc(K.url(d.photo))}" alt="">` : K.initials(d.name)}</span>`;
   // What Flytte checked about the driver, shown before pickup (see driverChecks in src/realtime.js).
   const sinceText = (ym) => ym ? new Date(ym + '-01T12:00:00').toLocaleDateString('en-GB', { month: 'short', year: 'numeric' }) : '';
   const trustRow = (d) => {
@@ -1175,7 +1175,7 @@
     const c = d.checks || {};
     const item = (ok, label) => `<div class="trust-li${ok ? '' : ' off'}">${K.ic(ok ? 'check' : 'info', 'sm')}<span>${label}</span></div>`;
     const m = K.modal(`<div class="face-card">
-        ${d.photo ? `<img class="face-big" src="${K.esc(d.photo)}" alt="Photo of ${K.esc(d.name)}">` : `<span class="face-big face-none">${K.initials(d.name)}</span>`}
+        ${d.photo ? `<img class="face-big" src="${K.esc(K.url(d.photo))}" alt="Photo of ${K.esc(d.name)}">` : `<span class="face-big face-none">${K.initials(d.name)}</span>`}
         <h2>${K.esc(d.name)}</h2>${stars(d.rating, d.trips)}
         <div class="face-plate"><span class="plate-chip">${K.esc(d.plate || '')}</span><span class="small muted">${K.esc(d.vehicle || svcName(t.service))}</span></div>
         <div class="trust-list">
@@ -1215,7 +1215,7 @@
   }
   const sms = (phone, text) => { location.href = `sms:${phone}${/iphone|ipad/i.test(navigator.userAgent) ? '&' : '?'}body=${encodeURIComponent(text)}`; };
   function bindExtras(t) {
-    const link = location.origin + '/t/' + t.shareToken;
+    const link = K.SITE + '/t/' + t.shareToken;
     const d = t.driver || {};
     const sp = sheet.querySelector('[data-sendpass]');
     if (sp) sp.onclick = () => sms(t.passenger.phone, `Hi ${K.first(t.passenger.name)}, I booked you a Flytte ${svcName(t.service).toLowerCase()}.${d.name ? ` ${K.first(d.name)} is coming in ${d.vehicle || ''} ${d.plate || ''}.` : ''} Your PIN is ${t.pin}: tell it to the ${who(t)} to start. Follow live: ${link}`);
@@ -1760,10 +1760,10 @@
   }
 
   // ---------- safety ----------
-  const shareTrip = () => K.share(location.origin + '/t/' + S.trip.shareToken, `Follow my Flytte trip live: ${S.trip.driver.name}, ${S.trip.driver.plate}`);
+  const shareTrip = () => K.share(K.SITE + '/t/' + S.trip.shareToken, `Follow my Flytte trip live: ${S.trip.driver.name}, ${S.trip.driver.plate}`);
   // One tap: a WhatsApp message with the arrival time and the live link (the share sheet where WhatsApp isn't there).
   function etaMessage(t, mins, now = new Date()) {
-    const link = location.origin + '/t/' + t.shareToken;
+    const link = K.SITE + '/t/' + t.shareToken;
     const ride = t.service === 'errand' ? 'My Flytte errand is' : t.service === 'parcel' ? 'My Flytte parcel is' : `I’m on my way to ${t.drop.address} in a Flytte ${t.driver && t.driver.vehicleType === 'car' ? 'car' : 'boda'}.`;
     if (['parcel', 'errand'].includes(t.service)) {
       return mins ? `${ride} on its way to ${t.drop.address}. It should arrive at about ${K.clock(new Date(now.getTime() + mins * 60e3))} (${mins} min). Follow it live: ${link}` : `${ride} on its way to ${t.drop.address}. Follow it live: ${link}`;
@@ -1773,7 +1773,7 @@
   function shareEta() {
     const text = etaMessage(S.trip, S.trip.status === 'in_progress' ? tripMins() : null);
     const w = window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank', 'noopener');
-    if (!w) K.share(location.origin + '/t/' + S.trip.shareToken, text);
+    if (!w) K.share(K.SITE + '/t/' + S.trip.shareToken, text);
   }
   function openSafetySheet() {
     const t = S.trip;
@@ -1791,7 +1791,7 @@
     const send = async (lat, lng) => {
       try {
         const out = await K.api(`/trips/${S.trip.id}/sos`, { lat, lng });
-        const link = location.origin + '/t/' + out.shareToken;
+        const link = K.SITE + '/t/' + out.shareToken;
         const m = K.modal(`<h2>Alert sent to Flytte</h2>
           <p>The Flytte team has been alerted with ${lat ? 'your location and ' : ''}your trip details. If you are in danger, call the police now.</p>
           <a class="btn btn-danger btn-block btn-lg" href="tel:999">Call Police (999)</a>
@@ -1801,7 +1801,7 @@
         K.$('#sh', m.el).onclick = () => K.share(link, 'I need help. Follow my Flytte trip live');
       } catch (e) {
         // The alert didn't reach us: never pretend it did. Calling the police still works offline.
-        const link = location.origin + '/t/' + S.trip.shareToken;
+        const link = K.SITE + '/t/' + S.trip.shareToken;
         const m = K.modal(`<h2>We couldn’t send the alert</h2>
           <p role="alert">${K.esc(e.message)} Call the police directly if you are in danger.</p>
           <a class="btn btn-danger btn-block btn-lg" href="tel:999">Call Police (999)</a>
@@ -1983,7 +1983,7 @@
     const card = (t, i) => {
       const d = t.driver || {}, s = st(t);
       return `<button class="tc" data-t="${i}" style="--i:${Math.min(i, 8)}">
-        <span class="tc-map" data-snap="${i}">${K.routeThumb([t.pickup, ...(t.stops || []), t.drop])}${d.name ? `<span class="tc-face">${d.photo ? `<img src="${K.esc(d.photo)}" alt="" loading="lazy">` : K.initials(d.name)}</span>` : ''}</span>
+        <span class="tc-map" data-snap="${i}">${K.routeThumb([t.pickup, ...(t.stops || []), t.drop])}${d.name ? `<span class="tc-face">${d.photo ? `<img src="${K.esc(K.url(d.photo))}" alt="" loading="lazy">` : K.initials(d.name)}</span>` : ''}</span>
         <span class="grow"><b class="ellipsis">${K.esc(shorten(t.drop.address, 34))}</b>
           <small class="ellipsis">From ${K.esc(shorten(t.pickup.address, 28))}</small>
           <small class="ellipsis">${K.when(t.completedAt || t.createdAt)} · ${K.esc(svcName(t.service))}${d.name ? ` · ${K.esc(K.first(d.name))}` : ''}</small>
@@ -2170,7 +2170,7 @@
     return `<div class="set-row" style="cursor:default;align-items:flex-start"><span class="row-ic">${K.ic(t.status === 'completed' ? 'check' : 'send', 'sm')}</span>
       <span class="grow"><b>${K.esc(pc.recipientName || 'Customer')} · ${K.esc(pc.item || '')}</b><small class="blk">${K.esc(DSTATUS[t.status] || t.status)}${t.driver ? ` · ${K.esc(K.first(t.driver.name))} ${K.esc(t.driver.plate || '')}` : ''}</small>
         ${live && ['accepted', 'arrived'].includes(t.status) ? `<small class="blk">Pickup code for the rider: <b class="biz-pin">${K.esc(t.pin)}</b></small>` : ''}
-        ${live ? `<span class="row" style="gap:8px;margin-top:8px"><button class="btn btn-sm" data-wa="${t.id}">${K.ic('msg', 'sm')} Send customer the link</button><a class="btn btn-sm" href="/t/${K.esc(t.shareToken)}" target="_blank" rel="noopener">Track</a></span>` : ''}</span>
+        ${live ? `<span class="row" style="gap:8px;margin-top:8px"><button class="btn btn-sm" data-wa="${t.id}">${K.ic('msg', 'sm')} Send customer the link</button><a class="btn btn-sm" href="${K.SITE}/t/${K.esc(t.shareToken)}" target="_blank" rel="noopener">Track</a></span>` : ''}</span>
       <b class="small">${K.ugx(t.payable)}</b></div>`;
   }
   async function notifyCustomer(companyId, tripId) {
@@ -2350,7 +2350,7 @@
         ${plans.map((p) => `<div class="school-card${p.active ? '' : ' off'}" data-plan="${p.id}">
             <div class="row" style="justify-content:space-between;align-items:baseline"><b>${K.esc(p.child)}</b><span class="badge ${p.active ? 'ok' : ''}">${p.active ? daysText(p.days) : 'Paused'}</span></div>
             <p class="small muted" style="margin:4px 0 0">${K.esc(String(p.school.address).split(',')[0])} · ${[p.morning ? `to school ${p.morning}` : '', p.afternoon ? `home ${p.afternoon}` : ''].filter(Boolean).join(' · ')}</p>
-            <div class="school-driver">${p.driver ? `${p.driver.photo ? `<img src="${K.esc(p.driver.photo)}" alt="">` : `<span class="acct-photo">${K.initials(p.driver.name)}</span>`}<span><b>${K.esc(p.driver.name)}</b><small>${K.esc(p.driver.vehicle)} · ${K.esc(p.driver.plate || '')} · usual driver</small></span>` : `<span class="row-ic">${K.ic('user', 'sm')}</span><span><b>Driver chosen on the first ride</b><small>Then the same driver every day</small></span>`}</div>
+            <div class="school-driver">${p.driver ? `${p.driver.photo ? `<img src="${K.esc(K.url(p.driver.photo))}" alt="">` : `<span class="acct-photo">${K.initials(p.driver.name)}</span>`}<span><b>${K.esc(p.driver.name)}</b><small>${K.esc(p.driver.vehicle)} · ${K.esc(p.driver.plate || '')} · usual driver</small></span>` : `<span class="row-ic">${K.ic('user', 'sm')}</span><span><b>Driver chosen on the first ride</b><small>Then the same driver every day</small></span>`}</div>
             ${p.next.length && p.active ? `<p class="tiny muted" style="margin:8px 0 0">Next: ${p.next.slice(0, 2).map((t) => `${t.leg === 'morning' ? 'to school' : 'home'} ${K.when(t.at)}`).join(' · ')}</p>` : ''}
             <div class="school-code"><span class="tiny muted">Handover code for the school</span><b>${K.esc(p.handoverCode)}</b></div>
             <div class="row" style="gap:8px;margin-top:10px;flex-wrap:wrap">
@@ -2481,7 +2481,7 @@
   // ---------- Account ----------
   // Header (tap to edit) with stats, Wallet and Rewards up top, then short sections.
   const monthYear = (d) => (d ? new Date(d).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' }) : '');
-  const avatar = (u, cls = 'acct-photo') => `<span class="${cls}">${u.photo ? `<img src="${K.esc(u.photo)}" alt="">` : K.initials(u.name)}</span>`;
+  const avatar = (u, cls = 'acct-photo') => `<span class="${cls}">${u.photo ? `<img src="${K.esc(K.url(u.photo))}" alt="">` : K.initials(u.name)}</span>`;
   const row = (a, ic, title, sub, extra = '') => `<button class="set-row" data-a="${a}"><span class="row-ic">${K.ic(ic, 'sm')}</span><span class="grow"><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</span>${extra || K.ic('chev', 'sm')}</button>`;
   function drawAccount(el) {
     const u = S.user, P = PAY[pref()], g = S.growth, sm = S.summary;
@@ -2812,7 +2812,7 @@
   }
   async function shareFlytte() {
     try { if (!S.growth) S.growth = await K.api('/me/growth'); } catch {}
-    const link = (S.growth && S.growth.link) || location.origin;
+    const link = (S.growth && S.growth.link) || K.SITE;
     K.share(link, `I ride with Flytte in Kampala: bodas, cars and deliveries.${S.growth && S.growth.code ? ` Use my code ${S.growth.code} when you sign up.` : ''}`);
   }
 
