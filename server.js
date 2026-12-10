@@ -141,7 +141,8 @@ app.get('/shop/:slug', page('shop.html'));
 // Flytte for Business / Shops live in the rider app (Account); these addresses open them there.
 app.get('/business', (req, res) => res.redirect('/?open=business' + (req.query.payment ? '&payment=' + encodeURIComponent(String(req.query.payment)) : '')));
 app.get('/shops', (req, res) => res.redirect('/?open=shop'));
-app.get(['/admin', '/admin.html'], page('admin.html'));
+// The staff console: never cached by the browser or a proxy, never listed by search engines.
+app.get(['/admin', '/admin.html'], (req, res, next) => { res.setHeader('X-Robots-Tag', 'noindex, nofollow'); res.setHeader('Referrer-Policy', 'no-referrer'); next(); }, page('admin.html'));
 app.get(['/about', '/about.html'], page('about.html'));
 // Company information (legal name, registration, address, contacts) for business checks: src/company.js.
 app.get(['/company', '/about-us', '/legal'], async (req, res, next) => {
@@ -178,6 +179,7 @@ app.use((err, req, res, next) => {
   res.status(500).json({ error: 'Something went wrong. Please try again.' });
 });
 
+const staff = require('./src/staff');
 const DEFAULT_ADMIN_PHONE = '+256700000000';
 const DEFAULT_ADMIN_PASSWORD = 'admin123';
 
@@ -191,8 +193,16 @@ async function seedAdmin() {
     // update its password if you change ADMIN_PASSWORD later.
     const hash = await bcrypt.hash(envPass, 10);
     const existing = await db.one('SELECT id FROM users WHERE phone = $1', [envPhone]);
-    if (existing) await db.query("UPDATE users SET role = 'admin', password_hash = $1, blocked = FALSE, name = CASE WHEN name = 'Kwata Admin' THEN 'Flytte Admin' ELSE name END WHERE id = $2", [hash, existing.id]);
-    else await db.query("INSERT INTO users(name, phone, password_hash, role) VALUES ('Flytte Admin', $1, $2, 'admin')", [envPhone, hash]);
+    // This account is always a super admin (it can add the rest of the staff).
+    if (existing) await db.query("UPDATE users SET role = 'admin', staff_role = 'super', password_hash = $1, blocked = FALSE, name = CASE WHEN name = 'Kwata Admin' THEN 'Flytte Admin' ELSE name END WHERE id = $2", [hash, existing.id]);
+    else await db.query("INSERT INTO users(name, phone, password_hash, role, staff_role) VALUES ('Flytte Admin', $1, $2, 'admin', 'super')", [envPhone, hash]);
+    // Lost the phone with the authenticator and the backup codes? Set ADMIN_RESET_2FA=1 in Railway,
+    // let the server restart, sign in to set up a new authenticator, then remove the variable.
+    if (process.env.ADMIN_RESET_2FA === '1') {
+      await db.query("UPDATE users SET totp_on = FALSE, totp_secret = NULL, backup_codes = NULL WHERE phone = $1 AND role = 'admin'", [envPhone]);
+      await db.query("UPDATE sessions SET revoked = TRUE WHERE user_id = (SELECT id FROM users WHERE phone = $1)", [envPhone]);
+      console.warn('⚠️  ADMIN_RESET_2FA is set: the super admin sets up a new authenticator at next sign-in. Remove the variable afterwards.');
+    }
     console.log(`Admin account ready for ${envPhone}`);
   } else if (live) {
     console.warn('⚠️  ADMIN_PHONE and ADMIN_PASSWORD are not set, so no admin account was created.');
@@ -210,12 +220,15 @@ async function seedAdmin() {
   }
 
   // Local development only: a known test admin so you can try the console.
+  // Its authenticator uses a fixed, public test secret (src/staff.js DEV_TOTP_SECRET), so tests can sign in.
   const existing = await db.one('SELECT id FROM users WHERE phone = $1', [DEFAULT_ADMIN_PHONE]);
   if (!existing) {
-    await db.query("INSERT INTO users(name, phone, password_hash, role) VALUES ('Flytte Admin', $1, $2, 'admin')",
+    await db.query("INSERT INTO users(name, phone, password_hash, role, staff_role) VALUES ('Flytte Admin', $1, $2, 'admin', 'super')",
       [DEFAULT_ADMIN_PHONE, await bcrypt.hash(DEFAULT_ADMIN_PASSWORD, 10)]);
-    console.log('Local test admin: 0700000000 / admin123');
+    console.log('Local test admin: 0700000000 / admin123, authenticator key ' + staff.DEV_TOTP_SECRET);
   }
+  await db.query("UPDATE users SET staff_role = 'super', totp_on = TRUE, totp_secret = $1 WHERE phone = $2 AND role = 'admin' AND (totp_on = FALSE OR totp_secret IS NULL)",
+    [staff.seal(staff.DEV_TOTP_SECRET), DEFAULT_ADMIN_PHONE]);
 }
 
 async function resumeDispatch() {

@@ -115,7 +115,8 @@ function view(t, role) {
     v.needsDropCode = !!t.drop_code;
   }
   if (role === 'admin') {
-    v.commission = t.commission; v.pin = undefined;
+    v.commission = t.commission; v.pin = undefined; v.refunded = t.refunded || 0;
+    v.adminCancelReason = t.cancelled_by === 'admin' ? t.cancel_reason : undefined;
     v.rider.phone = t.rider_phone; if (v.driver) v.driver.phone = t.driver_phone;
   }
   return v;
@@ -389,6 +390,11 @@ function init(server) {
       if (!p) return next(new Error('unauthorized'));
       const u = await db.one('SELECT id, role, name, blocked FROM users WHERE id = $1', [p.id]);
       if (!u || u.blocked) return next(new Error('unauthorized'));
+      // Staff: only a current sign-in made with the authenticator code (see auth.requireAuth).
+      if (u.role === 'admin') {
+        const ss = p.st && p.sid ? await db.one('SELECT revoked FROM sessions WHERE id = $1 AND user_id = $2', [p.sid, u.id]) : null;
+        if (!ss || ss.revoked) return next(new Error('unauthorized'));
+      }
       socket.data.user = u;
       next();
     } catch (e) { console.error('socket auth:', e.message); next(new Error('unavailable')); }

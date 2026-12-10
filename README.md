@@ -75,7 +75,11 @@ npm start
 
 Open http://localhost:3000. No database setup needed locally — it uses a built-in Postgres stored in `./data`.
 
-Local test admin: phone **0700000000**, password **admin123**. This account only exists on your own computer. On Railway the admin is whatever you set in `ADMIN_PHONE` and `ADMIN_PASSWORD` (changing `ADMIN_PASSWORD` and redeploying changes the password), and the test admin is deleted automatically.
+Local test admin: phone **0700000000**, password **admin123**, authenticator key **JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP** (add it to an authenticator app to sign in by hand; tests compute the code). This account only exists on your own computer. On Railway the super admin is whatever you set in `ADMIN_PHONE` and `ADMIN_PASSWORD` (changing `ADMIN_PASSWORD` and redeploying changes the password), and the test admin is deleted automatically.
+
+**Staff and the admin console.** Every staff member has their own account and a role: Super admin, Operations, Support or Finance (see `src/staff.js` for what each can do). Signing in needs the password **and** a 6-digit code from an authenticator app (Google or Microsoft Authenticator), or a one-time backup code. Staff can't sign in with an SMS code. Sessions end after 12 hours, or 30 minutes with nothing done. The super admin adds staff in Admin → Staff (one by one, or by uploading a CSV with `name, phone, role`); each person gets a one-time invite link, valid 48 hours, to choose their own password and set up the authenticator. Every change made in the console is in Admin → Audit log.
+
+The first time the `ADMIN_PHONE` account signs in after this update, it sets up its authenticator; do that straight after deploying. If the super admin loses both the phone and the backup codes: set `ADMIN_RESET_2FA=1` in Railway, let it restart, sign in and set up a new authenticator, then remove the variable.
 
 To test a full ride on one computer: open `/admin` in one browser, `/driver` in a second browser (or incognito), `/rider` in a third. Register a driver, approve them in admin, go online, then book from the rider app. If location is blocked, the driver menu has **Set location on map (testing)**.
 

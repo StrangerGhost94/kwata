@@ -16,7 +16,7 @@ const pickup = { lat: 0.3136, lng: 32.5811, address: 'Kampala Road' }, drop = { 
 const trip = { pickup, drop, distanceKm: 3.2, durationMin: 12 };
 
 (async () => {
-  const admin = await api('/auth/login', { phone: '0700000000', password: 'admin123' });
+  const admin = await api('/auth/login', { phone: '0700000000', password: 'admin123', code: require('./_staff').code() });
   const settings = await api('/admin/settings', null, admin.token);
   const oldSurge = settings.services.boda.surge, oldDrivers = settings.drivers;
   try {

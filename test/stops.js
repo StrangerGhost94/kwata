@@ -37,7 +37,7 @@ const ntinda = { lat: 0.3536, lng: 32.6142, address: 'Ntinda' }, wandegeya = { l
   await api(`/trips/${t0.id}/cancel`, {}, rider.token);
 
   // Driver goes through the stops in order.
-  const admin = await api('/auth/login', { phone: '0700000000', password: 'admin123' });
+  const admin = await api('/auth/login', { phone: '0700000000', password: 'admin123', code: require('./_staff').code() });
   const dPhone = '075' + rnd().slice(1);
   await api('/admin/drivers', { name: 'Stops Driver', phone: dPhone, password: 'secret1', vehicleType: 'boda', plate: 'UFS 505S', licenseNo: 'DL6', vehicleMake: 'Bajaj', vehicleColor: 'White' }, admin.token);
   const driver = await api('/auth/login', { phone: dPhone, password: 'secret1' });

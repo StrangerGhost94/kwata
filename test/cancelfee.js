@@ -13,7 +13,7 @@ const ok = (c, m) => { console.log(c ? '✓' : '✗', m); if (!c) failed++; };
 const restore = (admin) => api('/admin/settings', { drivers: { cancelFee: 1000, cancelGraceMin: 2 } }, admin.token, 'PUT');
 
 (async () => {
-  const admin = await api('/auth/login', { phone: '0700000000', password: 'admin123' });
+  const admin = await api('/auth/login', { phone: '0700000000', password: 'admin123', code: require('./_staff').code() });
   try {
     const cfg = await api('/config');
     ok(cfg.drivers.cancelFee === 1000 && cfg.drivers.cancelGraceMin === 2, 'defaults: UGX 1,000 after 2 free minutes, shared with the apps');

@@ -13,7 +13,7 @@ let failed = 0;
 const assert = (c, m) => { console.log(c ? '✓' : '✗', m); if (!c) failed++; };
 
 (async () => {
-  const admin = await api('/auth/login', { phone: '0700000000', password: 'admin123' });
+  const admin = await api('/auth/login', { phone: '0700000000', password: 'admin123', code: require('./_staff').code() });
   const pickup = { lat: 0.3136, lng: 32.5811, address: 'Kampala Road' }, drop = { lat: 0.3326, lng: 32.5686, address: 'Wandegeya' };
   const dPhone = '075' + rnd().slice(1);
   await api('/admin/drivers', { name: 'Help Driver', phone: dPhone, password: 'secret1', vehicleType: 'boda', plate: 'UFG 303C', licenseNo: 'DL11' }, admin.token);

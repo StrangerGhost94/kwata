@@ -14,7 +14,7 @@ const ok = (c, m) => { console.log(c ? '✓' : '✗', m); if (!c) failed++; };
 const pickup = { lat: 0.3790, lng: 32.6400, address: 'Kira Town' }, drop = { lat: 0.3600, lng: 32.6200, address: 'Naalya' };
 
 (async () => {
-  const admin = await api('/auth/login', { phone: '0700000000', password: 'admin123' });
+  const admin = await api('/auth/login', { phone: '0700000000', password: 'admin123', code: require('./_staff').code() });
   const mk = async (name, woman) => {
     const phone = '075' + rnd().slice(1);
     const out = await api('/admin/drivers', { name, phone, password: 'secret1', vehicleType: 'boda', plate: 'UFW ' + rnd().slice(0, 3) + 'W', licenseNo: 'DL5', vehicleMake: 'Bajaj', vehicleColor: 'Green', woman }, admin.token);

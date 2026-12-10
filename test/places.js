@@ -15,7 +15,7 @@ const search = (q, token) => api('/places/search?' + new URLSearchParams({ q, la
 
 (async () => {
   ok((await call('/places/search?q=owino')).status === 401, 'search needs a signed-in user');
-  const admin = await api('/auth/login', { phone: '0700000000', password: 'admin123' });
+  const admin = await api('/auth/login', { phone: '0700000000', password: 'admin123', code: require('./_staff').code() });
 
   const r1 = await search('owino', admin.token);
   ok(r1.results[0] && r1.results[0].kind === 'landmark' && /Owino Market/.test(r1.results[0].name), 'a nickname finds the landmark first (owino → Owino Market)');
