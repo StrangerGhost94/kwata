@@ -121,7 +121,7 @@ async function updateSettings(patch) {
     if (key === 'services') {
       value = { ...current.services };
       for (const [id, svc] of Object.entries(patch.services)) {
-        if (!value[id]) continue;
+        if (!Object.prototype.hasOwnProperty.call(value, id) || !value[id]) continue;
         const clean = {};
         if (svc.maxKm !== undefined) clean.maxKm = Math.min(500, Math.max(1, Math.round(Number(svc.maxKm) || 1)));
         for (const f of ['base', 'perKm', 'perMin', 'minFare', 'surge']) {

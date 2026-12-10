@@ -20,7 +20,7 @@ app.set('trust proxy', 1);
 // already open on the old address keep working until they reload.
 const CANONICAL = (process.env.CANONICAL_HOST || '').trim().toLowerCase();
 if (CANONICAL) app.use((req, res, next) => {
-  const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim().toLowerCase().replace(/:\d+$/, '');
+  const host = String(req.headers.host || '').split(',')[0].trim().toLowerCase().replace(/:\d+$/, '');
   if (!host || host === CANONICAL || host === 'localhost' || host.endsWith('.railway.internal')) return next();
   if (req.method !== 'GET' || /^\/(api|socket\.io|\.well-known)\b/.test(req.path)) return next();
   res.redirect(301, `https://${CANONICAL}${req.originalUrl}`);
@@ -91,6 +91,8 @@ app.get(['/.well-known/apple-app-site-association', '/apple-app-site-association
   if (!f) return res.status(404).json({ error: 'Set APPLE_TEAM_ID to turn on iPhone app links.' });
   res.set('Cache-Control', 'public, max-age=3600'); res.type('application/json').send(JSON.stringify(f));
 });
+// API answers are personal: never stored by a browser or a proxy (Cloudflare) unless a route says so.
+app.use('/api', (req, res, next) => { res.setHeader('Cache-Control', 'no-store'); next(); });
 app.use('/api', require('./src/routes'));
 // The rider app *is* the home page, like a native app. Marketing page lives at /about.
 // Every deploy gets its own version stamp on our scripts and styles, so a phone can never

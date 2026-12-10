@@ -380,7 +380,15 @@ function guard(name, fn) {
 }
 
 function init(server) {
-  io = new Server(server, { cors: { origin: true } });
+  // Live updates only from our own pages (same address) and the store apps. Sign-in is a token sent by
+  // the page, never a cookie, but a page on another site still has no reason to connect.
+  const APP_ORIGINS = new Set(['capacitor://localhost', 'ionic://localhost', 'https://localhost', 'http://localhost']);
+  const originOk = (req) => {
+    const o = req.headers.origin;
+    if (!o || APP_ORIGINS.has(o)) return true;
+    try { return new URL(o).host === String(req.headers.host || ''); } catch { return false; }
+  };
+  io = new Server(server, { cors: { origin: true }, allowRequest: (req, cb) => cb(null, originOk(req)) });
 
   io.use(async (socket, next) => {
     try {

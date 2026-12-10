@@ -58,17 +58,35 @@ async function issueStaff(req, res, user) {
 }
 
 // Short-lived proof that someone entered the SMS code for this phone (used to finish signing up).
+// Only HS256 with our own secret is accepted, whatever a token's header claims (no "none", no other algorithm).
+const JWT_OPTS = { algorithms: ['HS256'] };
 function signPhone(phone) { return jwt.sign({ phone, purpose: 'phone' }, SECRET, { expiresIn: '30m' }); }
-function verifyPhone(token, phone) { try { const p = jwt.verify(String(token || ''), SECRET); return p.purpose === 'phone' && p.phone === phone; } catch { return false; } }
+function verifyPhone(token, phone) { try { const p = jwt.verify(String(token || ''), SECRET, JWT_OPTS); return p.purpose === 'phone' && p.phone === phone; } catch { return false; } }
 // Codes are stored only as a keyed hash.
 // Wallet pass: proof the rider unlocked the wallet (fingerprint, face, or a code) in the last 2 minutes.
 function signWalletPass(userId) { return jwt.sign({ id: userId, purpose: 'wallet' }, SECRET, { expiresIn: '2m' }); }
-function verifyWalletPass(token, userId) { try { const p = jwt.verify(String(token || ''), SECRET); return p.purpose === 'wallet' && p.id === userId; } catch { return false; } }
+function verifyWalletPass(token, userId) { try { const p = jwt.verify(String(token || ''), SECRET, JWT_OPTS); return p.purpose === 'wallet' && p.id === userId; } catch { return false; } }
 function hashCode(phone, code) { return require('crypto').createHmac('sha256', SECRET).update(phone + ':' + code).digest('hex'); }
 
+// A sign-in token. Single-purpose tokens (phone check, wallet pass, staff set-up ticket) never count as one.
 function verify(token) {
-  try { return jwt.verify(token, SECRET); } catch { return null; }
+  try { const p = jwt.verify(String(token || ''), SECRET, JWT_OPTS); return p && !p.purpose ? p : null; } catch { return null; }
 }
+// Purpose tokens (signed by sign() callers elsewhere with a purpose field).
+function verifyPurpose(token, purpose) {
+  try { const p = jwt.verify(String(token || ''), SECRET, JWT_OPTS); return p && p.purpose === purpose ? p : null; } catch { return null; }
+}
+// bcrypt only reads the first 72 bytes of a password, so longer ones are refused rather than cut short
+// (a cut-short password would let a different, longer one sign in). Bytes, not characters: é is 2.
+function passwordProblem(pw, min = 6) {
+  const s = String(pw || '');
+  if (s.length < min) return `Password must be at least ${min} characters.`;
+  if (Buffer.byteLength(s, 'utf8') > 72) return 'Password is too long. Use 72 characters or fewer (fewer if it has emoji or accents).';
+  return null;
+}
+// Email check with a length cap first: the pattern is slow on very long input.
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+function validEmail(e) { const s = String(e || '').trim(); return s.length <= 254 && EMAIL_PATTERN.test(s); }
 
 // Countries Flytte serves. Numbers are stored as +<country code><9-digit national number>.
 // Uganda also accepts fixed lines (020x Airtel, 031x/039x MTN, 041x UTL, other area codes).
@@ -161,4 +179,4 @@ function publicUser(u) {
   };
 }
 
-module.exports = { issueStaff, isStaff, STAFF_HOURS, STAFF_IDLE_MIN, deviceName, sign, issue, readCookie, cookieName, clearSessionCookie, verify, requireAuth, normalizePhone, ccOf, COUNTRIES, publicUser, signPhone, verifyPhone, hashCode, signWalletPass, verifyWalletPass };
+module.exports = { verifyPurpose, passwordProblem, validEmail, issueStaff, isStaff, STAFF_HOURS, STAFF_IDLE_MIN, deviceName, sign, issue, readCookie, cookieName, clearSessionCookie, verify, requireAuth, normalizePhone, ccOf, COUNTRIES, publicUser, signPhone, verifyPhone, hashCode, signWalletPass, verifyWalletPass };
