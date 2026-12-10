@@ -137,7 +137,10 @@ const api = async (path, body, token) => {
   await p2c.click('.ch-sheet [data-ch=sms]');
   await p2c.waitForSelector('#otp', { timeout: 10000 });
   ok(/\+254 712/.test(await p2c.textContent('.phone-chip')), 'the code screen shows the Kenyan number with +254');
-  await p2c.reload(); await p2c.waitForSelector('.phone-first #ph');
+  // Reopening goes back to "Enter your code" (they may have left to copy it); Back shows the number screen.
+  await p2c.reload(); await p2c.waitForSelector('#otp');
+  ok(/\+254 712/.test(await p2c.textContent('.phone-chip')), 'reopening goes back to the code screen for the same number');
+  await p2c.click('[data-back]'); await p2c.waitForSelector('.phone-first #ph');
   ok(/\+254/.test(await p2c.textContent('.cc-show')), 'the chosen country is remembered');
   await c2c.close();
   await c2.close();

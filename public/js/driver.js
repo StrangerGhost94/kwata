@@ -227,7 +227,19 @@
     });
     sock.on('driver:home', (h) => { if (S.ov) S.ov.home = null; if (h && h.arrived) K.toast('You’re nearly home. Heading home is off.', 5000); if (!S.trip && S.tab === 'home') vHome(); });
     // Tell the server when the app is on screen, so requests also ring as alerts when it isn't.
-    document.addEventListener('visibilitychange', () => { sock.emit('driver:visible', document.visibilityState === 'visible'); if (document.visibilityState === 'visible' && !S.trip) loadOverview(); });
+    let hiddenAt = 0;
+    document.addEventListener('visibilitychange', () => {
+      const vis = document.visibilityState === 'visible';
+      sock.emit('driver:visible', vis);
+      if (!vis) { hiddenAt = Date.now(); return; }
+      if (!S.trip) loadOverview();
+      // Back after the screen locked, a call or another app: catch up with the trip and position at once.
+      else if (hiddenAt && Date.now() - hiddenAt > 5000) K.api('/trips/active').then((a) => { if (a) onTrip(a); }).catch(() => {});
+      if (S.online && S.loc) sock.emit('driver:location', S.loc);
+      // The phone drops "keep the screen on" whenever it locks or another app opens: ask again.
+      if (S.online && (!wakeLock || wakeLock.released)) keepAwake();
+      hiddenAt = 0;
+    });
     const pay = new URLSearchParams(location.search).get('payment');
     if (pay) {
       history.replaceState(null, '', location.pathname);
@@ -670,8 +682,9 @@
           const total = Math.round(Number(K.$('#gtotal').value));
           if (!(total > 0)) { K.$('#err').textContent = 'Enter what you spent on the items.'; K.$('#gtotal').focus(); return; }
           btn.disabled = true;
-          try { await K.api(`/trips/${t.id}/goods`, { total, photo: photo || undefined }); }
-          catch (x) { K.$('#err').textContent = x.message; btn.disabled = false; return; }
+          // Sent again by itself if switching apps cut the upload; "already recorded" then means the first one landed.
+          try { await K.upload(`/trips/${t.id}/goods`, { total, photo: photo || undefined }); }
+          catch (x) { if (!/already recorded/.test(x.message)) { K.$('#err').textContent = x.message; btn.disabled = false; return; } }
         }
         btn.disabled = true; await step('start'); btn.disabled = false;
       };
@@ -1145,7 +1158,7 @@
     const img = await K.camera({ guide: 'face', title: 'New profile photo', hint: 'Riders use this to recognise you. Face the light, look at the camera, no sunglasses, helmet or cap.' });
     if (!img) return;
     try {
-      const r = await K.api('/driver/documents', { kind: 'photo', image: img, live: true }, 'POST', { timeout: 90000 });
+      const r = await K.upload('/driver/documents', { kind: 'photo', image: img, live: true });
       if (r.pending) K.toast('Photo sent for review. Riders see your current photo until it’s approved.', 5000);
       else { S.hasPhoto = true; S.photoData = img; topbar(); K.toast('Photo saved'); }
       await loadChanges(); after && after();
@@ -1231,7 +1244,7 @@
         const lbl = inp.parentElement; lbl.firstChild.textContent = 'Uploading…';
         const k = inp.dataset.k, e = K.$(`#e-${k}`, body);
         try {
-          await K.api('/driver/documents', { kind: k, image: await K.compressImage(f, 1400), expiresOn: e && e.value ? e.value : undefined }, 'POST', { timeout: 90000 });
+          await K.upload('/driver/documents', { kind: k, image: await K.compressImage(f, 1400), expiresOn: e && e.value ? e.value : undefined });
           K.toast('Uploaded'); await loadOverview(); draw();
         } catch (ex) { K.$('#derr', body).textContent = ex.message; lbl.firstChild.textContent = 'Try again'; }
       });
