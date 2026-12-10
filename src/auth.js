@@ -104,6 +104,8 @@ function requireAuth(...roles) {
     if (!user || user.deleted_at) return res.status(401).json({ error: 'Account not found.', code: 'SESSION' });
     // Staff: only a sign-in made with the authenticator code, still within its session, counts.
     if (isStaff(user)) {
+      // With an admin address set up, staff sign-ins work only there (src/adminhost.js).
+      if (!require('./adminhost').staffAllowed(req)) return res.status(401).json({ error: 'Staff sign in at the admin address.', code: 'SESSION' });
       const s = payload.st && payload.sid ? await db.one('SELECT revoked, last_seen FROM sessions WHERE id = $1 AND user_id = $2', [payload.sid, user.id]) : null;
       if (!s || s.revoked) return res.status(401).json({ error: 'Please sign in again.', code: 'SESSION' });
       if (user.blocked) return res.status(401).json({ error: 'This staff account was turned off.', code: 'SESSION' });

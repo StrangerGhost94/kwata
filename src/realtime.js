@@ -392,6 +392,7 @@ function init(server) {
       if (!u || u.blocked) return next(new Error('unauthorized'));
       // Staff: only a current sign-in made with the authenticator code (see auth.requireAuth).
       if (u.role === 'admin') {
+        if (!require('./adminhost').staffAllowed(socket.handshake)) return next(new Error('unauthorized'));
         const ss = p.st && p.sid ? await db.one('SELECT revoked FROM sessions WHERE id = $1 AND user_id = $2', [p.sid, u.id]) : null;
         if (!ss || ss.revoked) return next(new Error('unauthorized'));
       }

@@ -21,6 +21,9 @@ const biz = require('./business');
 const review = require('./review');
 const fcm = require('./fcm');
 const staff = require('./staff');
+const adminhost = require('./adminhost');
+// An invite link: on the admin address when there is one.
+const inviteLink = (req, token) => (adminhost.ORIGIN ? `${adminhost.ORIGIN}/#invite=${token}` : `${baseUrl(req)}/admin#invite=${token}`);
 const { haversineKm: haversine } = require('./pricing');
 
 const r = express.Router();
@@ -520,8 +523,11 @@ r.post('/auth/login', limit(15, 10 * 60e3), wrap(async (req, res) => {
     return bad(res, 'Wrong phone number or password.', 401);
   }
   if (u.blocked) { loginFails.delete(p); return bad(res, 'This account is suspended. Contact support.', 403); }
+  // The admin address is for staff only: riders and drivers sign in to their apps.
+  if (adminhost.onAdmin(req) && !auth.isStaff(u)) { loginFails.delete(p); return bad(res, 'This address is for Flytte staff. Riders and drivers use the Flytte apps.', 403); }
   // Staff also need the 6-digit code from their authenticator app (or a backup code).
   if (auth.isStaff(u)) {
+    if (!adminhost.staffAllowed(req)) { loginFails.delete(p); return bad(res, `Staff sign in at ${adminhost.ORIGIN}`, 403); }
     if (!u.totp_on) {
       loginFails.delete(p);
       staff.audit({ user: u, action: 'Signed in with password, setting up authenticator', ip: req.ip });
@@ -2310,7 +2316,7 @@ async function addStaff(req, b) {
   const u = await db.one("INSERT INTO users(name, phone, password_hash, role, staff_role, staff_added_by) VALUES ($1,$2,$3,'admin',$4,$5) RETURNING *",
     [name, phone, await bcrypt.hash(crypto.randomBytes(24).toString('hex'), 10), key, req.user.id]);
   const token = await staff.createInvite(u.id, req.user.id);
-  return { id: u.id, name, phone, role: key, link: `${baseUrl(req)}/admin#invite=${token}` };
+  return { id: u.id, name, phone, role: key, link: inviteLink(req, token) };
 }
 r.post('/admin/staff', admin, staff.need('staff'), wrap(async (req, res) => {
   const out = await addStaff(req, req.body || {});
@@ -2373,7 +2379,7 @@ r.post('/admin/staff/:id/invite', admin, staff.need('staff'), wrap(async (req, r
   if (!u) return bad(res, 'Staff member not found.', 404);
   if (u.blocked) return bad(res, 'Turn this staff member back on first.');
   const token = await staff.createInvite(id, req.user.id);
-  res.json({ link: `${baseUrl(req)}/admin#invite=${token}`, hours: staff.INVITE_HOURS });
+  res.json({ link: inviteLink(req, token), hours: staff.INVITE_HOURS });
 }));
 
 // The audit log: newest first, 100 at a time. ?staff=<id> &q=<words> &before=<id>
