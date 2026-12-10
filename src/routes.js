@@ -33,7 +33,9 @@ const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).cat
 const bad = (res, msg, code = 400) => res.status(code).json({ error: msg });
 // "1.0.0 (a1b2c3d)": the release plus the deploy it came from, shown at the bottom of Account.
 const APP_VERSION = require('../package.json').version + ((process.env.RAILWAY_GIT_COMMIT_SHA || '') ? ` (${process.env.RAILWAY_GIT_COMMIT_SHA.slice(0, 7)})` : '');
-const baseUrl = (req) => process.env.PUBLIC_URL || `${req.headers['x-forwarded-proto'] || req.protocol}://${req.get('host')}`;
+// Links we send out (texts, emails, invites). On a live server never built from the request's Host header,
+// which the sender controls; only local testing falls back to it.
+const baseUrl = (req) => process.env.PUBLIC_URL || (process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : process.env.DATABASE_URL ? 'https://flytte.co' : `${req.protocol}://${req.get('host')}`);
 
 const clean = (v, max) => String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
 function point(p) {
@@ -142,9 +144,9 @@ async function createAccount(body, role, { approved = false } = {}) {
   const p = auth.normalizePhone(phone);
   if (clean(name, 80).length < 2) return { error: 'Enter the full name.' };
   if (!p) return { error: 'Enter a valid phone number, e.g. 0772 123456.' };
-  if (!password || String(password).length < 6) return { error: 'Password must be at least 6 characters.' };
-  if (String(password).length > 72) return { error: 'Password must be 72 characters or fewer.' };
-  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email).trim())) return { error: 'Enter a valid email address, or leave it empty.' };
+  const pwBad = auth.passwordProblem(password);
+  if (pwBad) return { error: pwBad };
+  if (email && !auth.validEmail(email)) return { error: 'Enter a valid email address, or leave it empty.' };
   if (await db.one('SELECT id FROM users WHERE phone = $1', [p])) return { error: 'This phone number already has an account.' };
 
   let driverInfo = null;
@@ -320,8 +322,8 @@ r.post('/driver/vehicle-change', auth.requireAuth('driver'), wrap(async (req, re
 r.post('/me/password', auth.requireAuth(), wrap(async (req, res) => {
   const { current, next } = req.body || {};
   if (!(await bcrypt.compare(String(current || ''), req.user.password_hash))) return bad(res, 'Your current password is wrong.');
-  if (!next || String(next).length < 6) return bad(res, 'New password must be at least 6 characters.');
-  if (String(next).length > 72) return bad(res, 'New password must be 72 characters or fewer.');
+  const pwBad = auth.passwordProblem(next);
+  if (pwBad) return bad(res, 'New p' + pwBad.slice(1));
   await db.query('UPDATE users SET password_hash = $1 WHERE id = $2', [await bcrypt.hash(String(next), 10), req.user.id]);
   res.json({ ok: true });
 }));
@@ -337,11 +339,10 @@ r.post('/auth/check', limit(30, 10 * 60e3), wrap(async (req, res) => {
 
 // ---------- Email for receipts (verified with a 6-digit code) ----------
 const mailer = require('./email');
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 r.post('/me/email', auth.requireAuth('rider'), limit(10, 10 * 60e3), wrap(async (req, res) => {
   if (!mailer.enabled()) return bad(res, 'Email isn’t available yet.', 503);
   const addr = String((req.body || {}).email || '').trim().toLowerCase().slice(0, 120);
-  if (!EMAIL_RE.test(addr)) return bad(res, 'Enter a valid email address.');
+  if (!auth.validEmail(addr)) return bad(res, 'Enter a valid email address.');
   if (req.user.email_verified && req.user.email === addr) return res.json({ ok: true, already: true });
   const now = Date.now();
   const row = await db.one('SELECT * FROM email_codes WHERE user_id = $1', [req.user.id]);
@@ -374,7 +375,8 @@ r.post('/me/email/verify', auth.requireAuth('rider'), limit(20, 10 * 60e3), wrap
     await db.query('UPDATE email_codes SET attempts = attempts + 1 WHERE user_id = $1', [req.user.id]);
     return bad(res, row.attempts + 1 >= OTP_TRIES ? 'Too many wrong tries. Ask for a new code.' : 'That code isn’t right. Check the email and try again.');
   }
-  await db.query('DELETE FROM email_codes WHERE user_id = $1', [req.user.id]);
+  const used = await db.one('DELETE FROM email_codes WHERE user_id = $1 AND expires_at = $2 RETURNING user_id', [req.user.id, row.expires_at]);
+  if (!used) return bad(res, 'That code has expired. Ask for a new one.');
   const u = await db.one('UPDATE users SET email = $1, email_verified = TRUE, email_receipts = TRUE WHERE id = $2 RETURNING *', [row.email, req.user.id]);
   res.json({ ok: true, user: auth.publicUser(u) });
 }));
@@ -486,9 +488,10 @@ async function checkCode(p, code) {
     await db.query('UPDATE otp_codes SET attempts = attempts + 1 WHERE phone = $1', [p]);
     return row.attempts + 1 >= OTP_TRIES ? 'Too many wrong tries. Ask for a new code.' : 'That code isn’t right. Check the message and try again.';
   }
-  // Keep the row (with an expired code) so the resend limits still count.
-  await db.query('UPDATE otp_codes SET expires_at = 0 WHERE phone = $1', [p]);
-  return null;
+  // Keep the row (with an expired code) so the resend limits still count. One step, so two requests
+  // sent at the same moment can't both use the same code.
+  const used = await db.one('UPDATE otp_codes SET expires_at = 0 WHERE phone = $1 AND expires_at = $2 RETURNING phone', [p, row.expires_at]);
+  return used ? null : 'That code has expired. Ask for a new one.';
 }
 r.post('/auth/otp/verify', limit(20, 10 * 60e3), wrap(async (req, res) => {
   const p = auth.normalizePhone((req.body || {}).phone);
@@ -556,7 +559,7 @@ const jwtLib = require('jsonwebtoken');
 const JWT_SECRET = process.env.JWT_SECRET || 'dev-only-secret-change-me';
 function staffTicket(u, purpose) { return jwtLib.sign({ id: u.id, purpose }, JWT_SECRET, { expiresIn: '10m' }); }
 async function fromTicket(ticket, purpose) {
-  try { const p = jwtLib.verify(String(ticket || ''), JWT_SECRET); if (p.purpose !== purpose) return null; const u = await db.one('SELECT * FROM users WHERE id = $1', [p.id]); return u && auth.isStaff(u) && !u.blocked ? u : null; } catch { return null; }
+  try { const p = auth.verifyPurpose(ticket, purpose); if (!p) return null; const u = await db.one('SELECT * FROM users WHERE id = $1', [p.id]); return u && auth.isStaff(u) && !u.blocked ? u : null; } catch { return null; }
 }
 function staffUser(u) { return { ...auth.publicUser(u), staffRole: staff.roleOf(u), roleName: staff.ROLES[staff.roleOf(u)], perms: staff.permsOf(u) }; }
 
@@ -596,6 +599,7 @@ r.post('/auth/staff/invite/accept', limit(15, 10 * 60e3), wrap(async (req, res) 
   const { token, password } = req.body || {};
   const pw = String(password || '');
   if (pw.length < 10) return bad(res, 'Use at least 10 characters for a staff password.');
+  if (auth.passwordProblem(pw, 10)) return bad(res, auth.passwordProblem(pw, 10));
   if (/^(.)\1+$/.test(pw) || /^(0123456789|1234567890|password)/i.test(pw)) return bad(res, 'Choose a harder password.');
   const inv = await staff.findInvite(token);
   if (!inv || inv.blocked) return bad(res, 'This invite link has expired or was already used. Ask your super admin for a new one.', 404);
@@ -714,7 +718,7 @@ r.patch('/me', auth.requireAuth(), wrap(async (req, res) => {
     await db.query('UPDATE users SET pay_phone = $1 WHERE id = $2', [pp, req.user.id]);
   }
   if (name !== undefined && clean(name, 80).length < 2) return bad(res, 'Enter your full name.');
-  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email).trim())) return bad(res, 'Enter a valid email address.');
+  if (email && !auth.validEmail(email)) return bad(res, 'Enter a valid email address.');
   const ec = emergencyContact ? auth.normalizePhone(emergencyContact, auth.ccOf(req.user.phone)) : null;
   if (emergencyContact && !ec) return bad(res, 'Enter a valid phone number for your emergency contact.');
   if (savedPlaces && typeof savedPlaces === 'object') {
@@ -2112,7 +2116,7 @@ r.get('/admin/drivers/:id/documents', admin, staff.need('drivers.docs'), wrap(as
 // Reset anyone's password (there's no SMS reset yet, so support does it).
 r.post('/admin/users/:id/password', admin, staff.need('users.password'), wrap(async (req, res) => {
   const pw = String((req.body || {}).password || '');
-  if (pw.length < 6) return bad(res, 'Password must be at least 6 characters.');
+  if (auth.passwordProblem(pw)) return bad(res, auth.passwordProblem(pw));
   const u = await db.one("UPDATE users SET password_hash = $1 WHERE id = $2 AND role <> 'admin' RETURNING id", [await bcrypt.hash(pw, 10), Number(req.params.id)]);
   if (!u) return bad(res, 'User not found.', 404);
   res.json({ ok: true });

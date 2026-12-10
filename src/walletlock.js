@@ -17,7 +17,8 @@ const b64u = (buf) => Buffer.from(buf).toString('base64url');
 // The site the passkey belongs to: this app's own address (passkeys are tied to the domain).
 function site(req) {
   const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
-  const host = String(req.headers['x-forwarded-host'] || req.get('host') || '').split(',')[0].trim();
+  // Only the Host header (Railway sets it from the address the phone opened); X-Forwarded-Host is ignored.
+  const host = String(req.get('host') || '').split(',')[0].trim();
   const origin = `${proto}://${host}`;
   return { origin, rpID: host.replace(/:\d+$/, '') };
 }

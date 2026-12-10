@@ -47,7 +47,7 @@ module.exports = function mount(r, { wrap, bad, limit, clean, baseUrl, point }) 
     const name = clean(b.name, 60);
     if (name.length < 2) return bad(res, kind === 'merchant' ? 'Enter your shop’s name.' : 'Enter your company’s name.');
     const email = b.email ? String(b.email).trim().slice(0, 120) : null;
-    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return bad(res, 'Enter a valid email address for statements.');
+    if (email && !auth.validEmail(email)) return bad(res, 'Enter a valid email address for statements.');
     const shop = shopOf(b);
     if (kind === 'merchant' && !shop) return bad(res, 'Set where riders collect deliveries from your shop.');
     const mine = await db.one("SELECT COUNT(*)::int AS n FROM company_members WHERE user_id = $1 AND role = 'admin'", [req.user.id]);
@@ -92,7 +92,7 @@ module.exports = function mount(r, { wrap, bad, limit, clean, baseUrl, point }) 
     const name = b.name !== undefined ? clean(b.name, 60) : c.name;
     if (name.length < 2) return bad(res, 'Enter a name.');
     const email = b.email !== undefined ? (String(b.email).trim().slice(0, 120) || null) : c.email;
-    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return bad(res, 'Enter a valid email address.');
+    if (email && !auth.validEmail(email)) return bad(res, 'Enter a valid email address.');
     const shop = b.shop !== undefined ? shopOf(b) : null;
     await db.query('UPDATE companies SET name = $1, email = $2, shop_address = COALESCE($3, shop_address), shop_lat = COALESCE($4, shop_lat), shop_lng = COALESCE($5, shop_lng) WHERE id = $6',
       [name, email, shop ? shop.address : null, shop ? shop.lat : null, shop ? shop.lng : null, c.id]);
