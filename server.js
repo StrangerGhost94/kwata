@@ -22,6 +22,7 @@ const CANONICAL = (process.env.CANONICAL_HOST || '').trim().toLowerCase();
 if (CANONICAL) app.use((req, res, next) => {
   const host = String(req.headers.host || '').split(',')[0].trim().toLowerCase().replace(/:\d+$/, '');
   if (!host || host === CANONICAL || host === 'localhost' || host.endsWith('.railway.internal')) return next();
+  if (host === require('./src/adminhost').HOST) return next();   // the staff console has its own address
   if (req.method !== 'GET' || /^\/(api|socket\.io|\.well-known)\b/.test(req.path)) return next();
   res.redirect(301, `https://${CANONICAL}${req.originalUrl}`);
 });

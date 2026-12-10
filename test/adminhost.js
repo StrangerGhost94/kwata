@@ -30,14 +30,18 @@ const sock = (host, token) => new Promise((resolve) => {
 
 (async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'flytte-adminhost-'));
-  const srv = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], { cwd: dir, env: { ...process.env, PORT: String(PORT), ADMIN_HOST: ADMIN, DATABASE_URL: '', PUBLIC_URL: '' }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const srv = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], { cwd: dir, env: { ...process.env, PORT: String(PORT), ADMIN_HOST: ADMIN, CANONICAL_HOST: MAIN, DATABASE_URL: '', PUBLIC_URL: '' }, stdio: ['ignore', 'pipe', 'pipe'] });
   let log = ''; srv.stdout.on('data', (c) => { log += c; }); srv.stderr.on('data', (c) => { log += c; });
   try {
     for (let i = 0; i < 120 && !/running on/.test(log); i++) await new Promise((r) => setTimeout(r, 250));
     if (!/running on/.test(log)) throw new Error('test server did not start:\n' + log);
 
     // The main address
-    let r = await req(MAIN, 'GET', '/admin');
+    let r = await req('www.' + MAIN, 'GET', '/');
+    ok(r.status === 301 && r.headers.location === `https://${MAIN}/`, 'other addresses still go to the main one (CANONICAL_HOST)');
+    r = await req(ADMIN, 'GET', '/');
+    ok(r.status === 200 && /data-app="admin"|admin/i.test(r.text), 'the admin address is not sent to the main address by CANONICAL_HOST');
+    r = await req(MAIN, 'GET', '/admin');
     ok(r.status === 302 && r.headers.location === `https://${ADMIN}/`, 'flytte.co/admin forwards to the admin address');
     r = await req(MAIN, 'GET', '/');
     ok(r.status === 200 && /data-app="rider"|rider/.test(r.text) && !/data-app="admin"/.test(r.text), 'the rider app still opens on the main address');
