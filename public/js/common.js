@@ -853,8 +853,9 @@
   }
 
   // ---------- installable app ----------
-  // Not in the store apps: their pages are already on the phone (and live updates replace them).
-  if (!K.BASE && 'serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  // Not in the store apps (their pages are already on the phone, and live updates replace them), nor
+  // in the staff console, which never works offline and lives on its own address (src/adminhost.js).
+  if (!K.BASE && APP !== 'admin' && 'serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
     window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
   }
   let installEvt = null;

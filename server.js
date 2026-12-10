@@ -80,6 +80,9 @@ app.use(['/api', '/app-bundles'], (req, res, next) => {
 // Live updates for the store apps: the current copy of each app's pages, as a zip (src/appupdate.js).
 app.get('/app-bundles/:file', (req, res) => require('./src/appupdate').serve(req, res));
 
+// The staff console on its own address when ADMIN_HOST is set (src/adminhost.js).
+const adminhost = require('./src/adminhost');
+app.use(adminhost.middleware((req, res, next) => adminPage(req, res, next)));
 app.get('/health', (req, res) => res.json({ ok: true, db: db.kind }));
 // Links to flytte.co open the installed store app (src/apps.js). Served as JSON, never redirected.
 app.get('/.well-known/assetlinks.json', (req, res) => { res.set('Cache-Control', 'public, max-age=3600'); res.json(require('./src/apps').assetLinks()); });
@@ -142,7 +145,9 @@ app.get('/shop/:slug', page('shop.html'));
 app.get('/business', (req, res) => res.redirect('/?open=business' + (req.query.payment ? '&payment=' + encodeURIComponent(String(req.query.payment)) : '')));
 app.get('/shops', (req, res) => res.redirect('/?open=shop'));
 // The staff console: never cached by the browser or a proxy, never listed by search engines.
-app.get(['/admin', '/admin.html'], (req, res, next) => { res.setHeader('X-Robots-Tag', 'noindex, nofollow'); res.setHeader('Referrer-Policy', 'no-referrer'); next(); }, page('admin.html'));
+const adminHtml = page('admin.html');
+function adminPage(req, res, next) { res.setHeader('X-Robots-Tag', 'noindex, nofollow'); res.setHeader('Referrer-Policy', 'no-referrer'); adminHtml(req, res, next); }
+app.get(['/admin', '/admin.html'], adminPage);
 app.get(['/about', '/about.html'], page('about.html'));
 // Company information (legal name, registration, address, contacts) for business checks: src/company.js.
 app.get(['/company', '/about-us', '/legal'], async (req, res, next) => {

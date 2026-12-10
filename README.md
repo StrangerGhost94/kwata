@@ -81,6 +81,26 @@ Local test admin: phone **0700000000**, password **admin123**, authenticator key
 
 The first time the `ADMIN_PHONE` account signs in after this update, it sets up its authenticator; do that straight after deploying. If the super admin loses both the phone and the backup codes: set `ADMIN_RESET_2FA=1` in Railway, let it restart, sign in and set up a new authenticator, then remove the variable.
 
+### The admin address (admin.flytte.co)
+
+Set `ADMIN_HOST=admin.flytte.co` and the staff console moves to its own address. The browser keeps that address's sign-ins and storage apart from the rider and driver pages. With it set:
+
+- `admin.flytte.co` shows only the console. Rider, driver and tracking pages, and the rider API, aren't there.
+- `flytte.co/admin` forwards to `admin.flytte.co`, and the main address refuses the admin API.
+- Staff can sign in, and use a staff sign-in, only on `admin.flytte.co`. Riders and drivers can't sign in there.
+- Invite links point to `admin.flytte.co`.
+
+To turn it on:
+
+1. In Railway, open the web service → Settings → Networking → Custom Domain, and add `admin.flytte.co`. Railway shows a CNAME value.
+2. Where flytte.co's DNS is managed, add a CNAME record: name `admin`, value from Railway. (On Cloudflare, use "DNS only" until Railway shows the certificate as ready.)
+3. When Railway shows the domain as working, add the variable `ADMIN_HOST=admin.flytte.co`. Railway restarts the app.
+4. Open `https://admin.flytte.co` and sign in. Everyone signs in again once, because staff sign-ins from flytte.co don't carry over.
+
+Without `ADMIN_HOST` nothing changes, so setting up the domain first is safe. To undo, remove the variable.
+
+Optional later: Cloudflare Access (Zero Trust, free for up to 50 people) in front of `admin.flytte.co`, so only listed email addresses reach the sign-in page at all.
+
 To test a full ride on one computer: open `/admin` in one browser, `/driver` in a second browser (or incognito), `/rider` in a third. Register a driver, approve them in admin, go online, then book from the rider app. If location is blocked, the driver menu has **Set location on map (testing)**.
 
 ### Tests
