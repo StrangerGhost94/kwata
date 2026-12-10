@@ -19,7 +19,7 @@ const jpeg = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQg
 (async () => {
   const cfg = await api('/config');
   ok(cfg.errand && cfg.errand.shopFee === 2000 && cfg.errand.maxBudget === 200000, 'errand settings are shared with the apps');
-  const admin = await api('/auth/login', { phone: '0700000000', password: 'admin123' });
+  const admin = await api('/auth/login', { phone: '0700000000', password: 'admin123', code: require('./_staff').code() });
   const dPhone = '075' + rnd().slice(1);
   await api('/admin/drivers', { name: 'Errand Courier', phone: dPhone, password: 'secret1', vehicleType: 'boda', plate: 'UFE 808E', licenseNo: 'DL8', vehicleMake: 'Bajaj', vehicleColor: 'Black' }, admin.token);
   const driver = await api('/auth/login', { phone: dPhone, password: 'secret1' });

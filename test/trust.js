@@ -14,7 +14,7 @@ const jpeg = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQg
 const day = (n) => new Date(Date.now() + 3 * 3600e3 + n * 86400e3).toISOString().slice(0, 10);
 
 (async () => {
-  const admin = await api('/auth/login', { phone: '0700000000', password: 'admin123' });
+  const admin = await api('/auth/login', { phone: '0700000000', password: 'admin123', code: require('./_staff').code() });
   const dPhone = '075' + rnd().slice(1);
   await api('/admin/drivers', { name: 'Trust Driver', phone: dPhone, password: 'secret1', vehicleType: 'boda', plate: 'UFT 303T', licenseNo: 'DL3', vehicleMake: 'Bajaj', vehicleColor: 'Blue' }, admin.token);
   const driver = await api('/auth/login', { phone: dPhone, password: 'secret1' });

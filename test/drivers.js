@@ -15,7 +15,7 @@ const tinyJpeg = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgc
 const day = (n) => new Date(Date.now() + 3 * 3600e3 + n * 86400e3).toISOString().slice(0, 10);
 
 (async () => {
-  const admin = await api('/auth/login', { phone: '0700000000', password: 'admin123' });
+  const admin = await api('/auth/login', { phone: '0700000000', password: 'admin123', code: require('./_staff').code() });
   await api('/admin/settings', { minWithdrawal: 1000, drivers: { freeWaitMin: 0, noShowFee: 1500, debtBoda: 100000, debtCar: 100000, debtNew: 100000, newDays: 14, headingHomePerDay: 1, queueNext: true }, bonuses: [{ title: 'First trip of the day', trips: 1, reward: 3000, period: 'day', active: true }] }, admin.token, 'PUT');
   const cfg = await api('/config');
   assert(cfg.drivers && cfg.drivers.noShowFee === 1500 && cfg.drivers.freeWaitMin === 0, 'driver settings are saved and shared with the apps');
@@ -219,6 +219,6 @@ const day = (n) => new Date(Date.now() + 3 * 3600e3 + n * 86400e3).toISOString()
 
 // Put the driver rules back to their defaults, also after a failed run, so the test bonus and fees don't leak into other tests.
 async function restoreSettings() {
-  const admin = await api('/auth/login', { phone: '0700000000', password: 'admin123' });
+  const admin = await api('/auth/login', { phone: '0700000000', password: 'admin123', code: require('./_staff').code() });
   await api('/admin/settings', { drivers: { freeWaitMin: 5, noShowFee: 2000, debtBoda: 5000, debtCar: 15000, debtNew: 3000, newDays: 14, headingHomePerDay: 2 }, bonuses: [], minWithdrawal: 5000 }, admin.token, 'PUT');
 }

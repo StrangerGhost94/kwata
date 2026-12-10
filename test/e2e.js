@@ -10,7 +10,7 @@ async function api(path, body, token, method) {
 }
 const assert = (c, m) => { if (!c) throw new Error('FAIL: ' + m); console.log('✓', m); };
 (async () => {
-  const admin = await api('/auth/login', { phone: '0700000000', password: 'admin123' });
+  const admin = await api('/auth/login', { phone: '0700000000', password: 'admin123', code: require('./_staff').code() });
   const chk = await api('/auth/check', { phone: '0700000000' });
   assert(chk.exists && chk.role === 'admin', 'phone check finds existing account');
   const chk2 = await api('/auth/check', { phone: '0779' + rnd().slice(2) });

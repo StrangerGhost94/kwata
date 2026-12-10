@@ -17,7 +17,7 @@ const office = { lat: 0.3136, lng: 32.5811, address: 'Kampala Road' }, client = 
 const reg = (name) => { const phone = '077' + rnd().slice(1); return api('/auth/register', { name, phone, password: 'secret1' }).then((u) => ({ ...u, phone })); };
 
 (async () => {
-  const admin = await api('/auth/login', { phone: '0700000000', password: 'admin123' });
+  const admin = await api('/auth/login', { phone: '0700000000', password: 'admin123', code: require('./_staff').code() });
   // This file checks accounts on credit; test/bizwallet.js checks prepaid (wallet) accounts.
   await api('/admin/settings', { business: { creditLimit: 300000 } }, admin.token, 'PUT');
   const boss = await reg('Biz Boss'), staff = await reg('Biz Staff');

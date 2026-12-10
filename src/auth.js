@@ -14,8 +14,13 @@ if (LIVE && SECRET.length < 24) console.warn('⚠️  JWT_SECRET is short. Use 3
 // Sessions stay signed in until the person logs out: a token lasts 180 days and is renewed
 // (sliding) whenever the app is used, so an active rider or driver is never signed out.
 const SESSION_DAYS = 180;
+// Staff (role 'admin') get a short session instead: 12 hours from sign-in, never renewed, marked
+// `st` so admin sign-ins from before staff accounts (which skipped the authenticator code) don't work.
+const STAFF_HOURS = 12, STAFF_IDLE_MIN = 30;
+const isStaff = (u) => u && u.role === 'admin';
 // `sid` names the session (one per signed-in phone), so the rider can see and sign out their devices.
 function sign(user, sid) {
+  if (isStaff(user)) return jwt.sign({ id: user.id, role: user.role, st: 1, ...(sid ? { sid } : {}) }, SECRET, { expiresIn: STAFF_HOURS + 'h' });
   return jwt.sign({ id: user.id, role: user.role, ...(sid ? { sid } : {}) }, SECRET, { expiresIn: SESSION_DAYS + 'd' });
 }
 // "Android phone · Chrome", "iPhone · Safari": enough to recognise a device, nothing more.
@@ -33,7 +38,7 @@ function readCookie(req, name) {
 }
 function setSessionCookie(req, res, user, token) {
   const secure = (req.headers['x-forwarded-proto'] || req.protocol) === 'https';
-  res.append('Set-Cookie', `${cookieName(user.role)}=${encodeURIComponent(token)}; Path=/api/auth; Max-Age=${SESSION_DAYS * 86400}; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}`);
+  res.append('Set-Cookie', `${cookieName(user.role)}=${encodeURIComponent(token)}; Path=/api/auth; Max-Age=${isStaff(user) ? STAFF_HOURS * 3600 : SESSION_DAYS * 86400}; HttpOnly; ${isStaff(user) ? 'SameSite=Strict' : 'SameSite=Lax'}${secure ? '; Secure' : ''}`);
 }
 function clearSessionCookie(req, res, role) {
   res.append('Set-Cookie', `${cookieName(role)}=; Path=/api/auth; Max-Age=0; HttpOnly; SameSite=Lax`);
@@ -42,6 +47,13 @@ function clearSessionCookie(req, res, role) {
 function issue(req, res, user) {
   const sid = require('crypto').randomBytes(12).toString('base64url');
   db.query('INSERT INTO sessions(id, user_id, device) VALUES ($1,$2,$3)', [sid, user.id, deviceName(String(req.headers['user-agent'] || ''))]).catch(() => {});
+  const token = sign(user, sid); setSessionCookie(req, res, user, token); return token;
+}
+
+// Staff sessions: the session row must exist before the first request, so it's awaited.
+async function issueStaff(req, res, user) {
+  const sid = require('crypto').randomBytes(12).toString('base64url');
+  await db.query('INSERT INTO sessions(id, user_id, device) VALUES ($1,$2,$3)', [sid, user.id, deviceName(String(req.headers['user-agent'] || ''))]);
   const token = sign(user, sid); setSessionCookie(req, res, user, token); return token;
 }
 
@@ -90,6 +102,20 @@ function requireAuth(...roles) {
     if (!payload || payload.purpose) return res.status(401).json({ error: 'Please sign in again.', code: 'SESSION' });
     const user = await db.one('SELECT * FROM users WHERE id = $1', [payload.id]);
     if (!user || user.deleted_at) return res.status(401).json({ error: 'Account not found.', code: 'SESSION' });
+    // Staff: only a sign-in made with the authenticator code, still within its session, counts.
+    if (isStaff(user)) {
+      const s = payload.st && payload.sid ? await db.one('SELECT revoked, last_seen FROM sessions WHERE id = $1 AND user_id = $2', [payload.sid, user.id]) : null;
+      if (!s || s.revoked) return res.status(401).json({ error: 'Please sign in again.', code: 'SESSION' });
+      if (user.blocked) return res.status(401).json({ error: 'This staff account was turned off.', code: 'SESSION' });
+      if (Date.now() - new Date(s.last_seen).getTime() > STAFF_IDLE_MIN * 60e3) {
+        await db.query('UPDATE sessions SET revoked = TRUE WHERE id = $1', [payload.sid]);
+        return res.status(401).json({ error: 'You were signed out after 30 minutes without activity. Sign in again.', code: 'SESSION' });
+      }
+      if (Date.now() - new Date(s.last_seen).getTime() > 30e3) db.query('UPDATE sessions SET last_seen = NOW() WHERE id = $1', [payload.sid]).catch(() => {});
+      if (roles.length && !roles.includes('admin')) return res.status(403).json({ error: 'Not allowed.' });
+      req.sid = payload.sid; req.user = user;
+      return next();
+    }
     // Signed out from another device: a revoked session, or an older sign-in without a session id.
     if (payload.sid) {
       const s = await db.one('SELECT revoked, last_seen, device FROM sessions WHERE id = $1', [payload.sid]);
@@ -133,4 +159,4 @@ function publicUser(u) {
   };
 }
 
-module.exports = { deviceName, sign, issue, readCookie, cookieName, clearSessionCookie, verify, requireAuth, normalizePhone, ccOf, COUNTRIES, publicUser, signPhone, verifyPhone, hashCode, signWalletPass, verifyWalletPass };
+module.exports = { issueStaff, isStaff, STAFF_HOURS, STAFF_IDLE_MIN, deviceName, sign, issue, readCookie, cookieName, clearSessionCookie, verify, requireAuth, normalizePhone, ccOf, COUNTRIES, publicUser, signPhone, verifyPhone, hashCode, signWalletPass, verifyWalletPass };

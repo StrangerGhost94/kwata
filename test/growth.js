@@ -16,7 +16,7 @@ async function api(path, body, token, method) { const j = await call(path, body,
 const assert = (c, m) => { if (!c) throw new Error('FAIL: ' + m); console.log('✓', m); };
 
 (async () => {
-  const admin = await api('/auth/login', { phone: '0700000000', password: 'admin123' });
+  const admin = await api('/auth/login', { phone: '0700000000', password: 'admin123', code: require('./_staff').code() });
   await api('/admin/settings', { growth: { firstRide: { enabled: true, percent: 50, max: 3000 }, referral: { enabled: true, referrer: 3000, friend: 2000 }, rewards: { enabled: true, pointsPer1000: 1, redeemPoints: 100, redeemValue: 2000 } } }, admin.token, 'PUT');
   const pickup = { lat: 0.3136, lng: 32.5811, address: 'Kampala Road' }, drop = { lat: 0.3326, lng: 32.5686, address: 'Wandegeya' };
 

@@ -47,7 +47,7 @@ const jpeg = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQg
   ok(u.nightShare.on === true && u.nightShare.from === '00:00', 'night sharing is on (from midnight for this test)');
 
   // A trip that starts "at night" sends the link once.
-  const admin = await api('/auth/login', { phone: '0700000000', password: 'admin123' });
+  const admin = await api('/auth/login', { phone: '0700000000', password: 'admin123', code: require('./_staff').code() });
   const dPhone = '075' + rnd().slice(1);
   await api('/admin/drivers', { name: 'Night Driver', phone: dPhone, password: 'secret1', vehicleType: 'boda', plate: 'UFN 909N', licenseNo: 'DL9', vehicleMake: 'Bajaj', vehicleColor: 'Black' }, admin.token);
   const driver = await api('/auth/login', { phone: dPhone, password: 'secret1' });
@@ -90,7 +90,7 @@ const jpeg = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQg
   // "Write to us" in Help reaches the team in Admin → Customer help.
   ok((await call('/support/message', { message: 'hi' }, tok)).status === 400, 'a message that is too short is refused');
   await api('/support/message', { message: 'Can I pay for my mum’s rides from my wallet?' }, tok);
-  const adm = await api('/auth/login', { phone: '0700000000', password: 'admin123' });
+  const adm = await api('/auth/login', { phone: '0700000000', password: 'admin123', code: require('./_staff').code() });
   const fbk = await api("/admin/feedback", null, adm.token);
   ok(fbk.messages.some((m) => /mum’s rides/.test(m.note)) && !fbk.items.some((m) => /mum’s rides/.test(m.note || '')), 'the message shows under Messages from Help, not as an app rating');
 

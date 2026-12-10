@@ -16,7 +16,7 @@ const ok = (c, m) => { console.log(c ? '✓' : '✗', m); if (!c) failed++; };
 (async () => {
   const cfg = await api('/config');
   if (!cfg.paymentsAvailable) { console.log('· Mobile Money is off on this server; split checks skipped'); process.exit(0); }
-  const admin = await api('/auth/login', { phone: '0700000000', password: 'admin123' });
+  const admin = await api('/auth/login', { phone: '0700000000', password: 'admin123', code: require('./_staff').code() });
   const dPhone = '075' + rnd().slice(1);
   await api('/admin/drivers', { name: 'Split Driver', phone: dPhone, password: 'secret1', vehicleType: 'car', plate: 'UFS 606S', licenseNo: 'DL8', vehicleMake: 'Toyota Premio', vehicleColor: 'Silver' }, admin.token);
   const driver = await api('/auth/login', { phone: dPhone, password: 'secret1' });

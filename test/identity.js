@@ -16,7 +16,7 @@ const jpegB = jpegA.replace(/A=*$/, '') + 'AQ==';
 const photoBytes = async (id) => { const r = await fetch(BASE + `/api/drivers/${id}/photo`); return r.status === 200 ? Buffer.from(await r.arrayBuffer()).toString('base64') : r.status; };
 
 (async () => {
-  const admin = await api('/auth/login', { phone: '0700000000', password: 'admin123' });
+  const admin = await api('/auth/login', { phone: '0700000000', password: 'admin123', code: require('./_staff').code() });
   await api('/admin/settings', { drivers: { mismatchPauseReports: 2 } }, admin.token, 'PUT');
   const dPhone = '075' + rnd().slice(1);
   await api('/admin/drivers', { name: 'Id Driver', phone: dPhone, password: 'secret1', vehicleType: 'boda', plate: 'UFA 100A', licenseNo: 'DL1', vehicleMake: 'Bajaj', vehicleColor: 'Red' }, admin.token);

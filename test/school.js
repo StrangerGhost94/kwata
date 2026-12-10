@@ -15,7 +15,7 @@ const home = { lat: 0.3536, lng: 32.6142, address: 'Ntinda, home' }, school = { 
 const hhmm = (ms) => new Date(Date.now() + ms + 3 * 3600e3).toISOString().slice(11, 16);   // Kampala clock
 
 (async () => {
-  const admin = await api('/auth/login', { phone: '0700000000', password: 'admin123' });
+  const admin = await api('/auth/login', { phone: '0700000000', password: 'admin123', code: require('./_staff').code() });
   const parent = await api('/auth/register', { name: 'School Parent', phone: '077' + rnd().slice(1), password: 'secret1' });
   ok((await call('/school/plans', { child: 'Amani', home, school, days: [], morning: '07:00' }, parent.token)).status === 400, 'a plan needs school days');
 

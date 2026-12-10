@@ -15,7 +15,7 @@ const ok = (c, m) => { console.log(c ? '✓' : '✗', m); if (!c) failed++; };
 (async () => {
   const cfg = (await call('/config')).body;
   if (!cfg.emailReceipts) { console.log('· email is off on this server; skipped'); process.exit(0); }
-  const admin = (await call('/auth/login', { phone: '0700000000', password: 'admin123' })).body;
+  const admin = (await call('/auth/login', { phone: '0700000000', password: 'admin123', code: require('./_staff').code() })).body;
   const rider = (await call('/auth/register', { name: 'Mail Rider', phone: '077' + rnd().slice(1), password: 'secret12' })).body;
   const mail = `rider${rnd()}@example.com`;
 

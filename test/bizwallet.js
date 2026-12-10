@@ -17,7 +17,7 @@ const reg = (name, phone) => { phone = phone || '077' + rnd().slice(1); return a
 const ride = (co, token, extra = {}) => call('/trips', { service: 'boda', paymentMethod: 'business', companyId: co, pickup: office, drop: client, distanceKm: 3.2, durationMin: 12, ...extra }, token);
 
 (async () => {
-  const admin = await api('/auth/login', { phone: '0700000000', password: 'admin123' });
+  const admin = await api('/auth/login', { phone: '0700000000', password: 'admin123', code: require('./_staff').code() });
   const before = (await api('/admin/settings', null, admin.token)).business;
   await api('/admin/settings', { business: { creditLimit: 0, lowBalance: 20000 } }, admin.token, 'PUT');
   try {

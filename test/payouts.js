@@ -184,7 +184,7 @@ const mock = http.createServer((req, res) => {
   const BASE = process.env.BASE || 'http://localhost:3000';
   try {
     const call = async (p, body, token) => { const r = await fetch(BASE + '/api' + p, { method: body ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) }, body: body ? JSON.stringify(body) : undefined }); return { status: r.status, body: await r.json().catch(() => ({})) }; };
-    const admin = (await call('/auth/login', { phone: '0700000000', password: 'admin123' })).body;
+    const admin = (await call('/auth/login', { phone: '0700000000', password: 'admin123', code: require('./_staff').code() })).body;
     const po = await call('/admin/payouts', null, admin.token);
     ok(po.status === 200 && po.body.available === false && po.body.balance === null, 'admin: without Relworx, payouts show as not set up');
     ok((await call('/admin/payouts')).status === 401, 'admin payout info needs an admin');

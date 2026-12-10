@@ -12,7 +12,7 @@ const ok = (c, m) => { console.log(c ? '✓' : '✗', m); if (!c) failed++; };
 (async () => {
   const rider = await api('/auth/register', { name: 'Premium Rider', phone: '077' + rnd().slice(1), password: 'secret1' });
   const pickup = { lat: 0.4100, lng: 32.6500, address: 'Far pickup' }, drop = { lat: 0.4300, lng: 32.6600, address: 'Far drop' };
-  const admin = await api('/auth/login', { phone: '0700000000', password: 'admin123' });
+  const admin = await api('/auth/login', { phone: '0700000000', password: 'admin123', code: require('./_staff').code() });
   const before = (await api('/admin/surge', null, admin.token).catch(() => null));
   const q = await api('/fare/estimate', { pickup, drop, distanceKm: 3, durationMin: 8, peek: true }, rider.token);
   ok(q.options.length > 0 && q.options.every((o) => o.fare > 0), 'a suggestion can be priced without booking');

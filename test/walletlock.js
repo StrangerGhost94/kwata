@@ -15,7 +15,7 @@ let failed = 0;
 const ok = (c, m) => { console.log(c ? '✓' : '✗', m); if (!c) failed++; };
 
 (async () => {
-  const admin = (await call('/auth/login', { phone: '0700000000', password: 'admin123' })).body;
+  const admin = (await call('/auth/login', { phone: '0700000000', password: 'admin123', code: require('./_staff').code() })).body;
   const pickup = { lat: 0.3136, lng: 32.5811, address: 'Kampala Road' }, drop = { lat: 0.3326, lng: 32.5686, address: 'Wandegeya' };
   const dPhone = '075' + rnd().slice(1);
   await call('/admin/drivers', { name: 'Lock Driver', phone: dPhone, password: 'secret1', vehicleType: 'boda', plate: 'UFL 404L', licenseNo: 'DL404' }, admin.token);

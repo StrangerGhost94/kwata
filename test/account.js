@@ -36,7 +36,7 @@ const assert = (c, m) => { console.log(c ? '✓' : '✗', m); if (!c) failed++; 
   } else console.log('· wallet top-up not available here; skipped the wallet check');
 
   // admin no longer lists deleted riders
-  const admin = (await call('/auth/login', { phone: '0700000000', password: 'admin123' })).body.token;
+  const admin = (await call('/auth/login', { phone: '0700000000', password: 'admin123', code: require('./_staff').code() })).body.token;
   const riders = (await call('/admin/riders', null, admin)).body;
   assert(!riders.some((u) => u.id === reg.body.user.id), 'deleted riders disappear from the admin list');
 

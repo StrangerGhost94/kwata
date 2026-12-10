@@ -37,7 +37,7 @@ async function nightTrip(BASE, { on = true, plate, doubleStart = false } = {}) {
     rider = await api('/auth/register', { name: 'Amina Night', phone: rPhone, phoneToken: v.phoneToken, role: 'rider' });
   }
   await api('/me', { emergencyContact: contact, nightShare: { on, from: '00:00' } }, rider.token, 'PATCH'); // from midnight: always "night"
-  const admin = await api('/auth/login', { phone: '0700000000', password: 'admin123' });
+  const admin = await api('/auth/login', { phone: '0700000000', password: 'admin123', code: require('./_staff').code() });
   const dPhone = '075' + rnd().slice(1);
   await api('/admin/drivers', { name: 'Okello Driver', phone: dPhone, password: 'secret1', vehicleType: 'boda', plate, licenseNo: 'DL' + rnd().slice(0, 4), vehicleMake: 'Bajaj', vehicleColor: 'Red' }, admin.token);
   const driver = await api('/auth/login', { phone: dPhone, password: 'secret1' });

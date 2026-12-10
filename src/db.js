@@ -539,7 +539,38 @@ async function migrate() {
     place_id INTEGER NOT NULL,
     rider_id INTEGER NOT NULL,
     PRIMARY KEY (place_id, rider_id)
-  )`;
+  );
+  ALTER TABLE users ADD COLUMN IF NOT EXISTS staff_role TEXT;
+  ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_secret TEXT;
+  ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_on BOOLEAN NOT NULL DEFAULT FALSE;
+  ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_last_step BIGINT;
+  ALTER TABLE users ADD COLUMN IF NOT EXISTS backup_codes TEXT;
+  ALTER TABLE users ADD COLUMN IF NOT EXISTS staff_added_by INTEGER;
+  UPDATE users SET staff_role = 'super' WHERE role = 'admin' AND staff_role IS NULL;
+  CREATE TABLE IF NOT EXISTS staff_invites (
+    token_hash TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    created_by INTEGER,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    expires_at TIMESTAMPTZ NOT NULL,
+    used_at TIMESTAMPTZ
+  );
+  CREATE INDEX IF NOT EXISTS staff_invites_user_idx ON staff_invites(user_id);
+  CREATE TABLE IF NOT EXISTS admin_audit (
+    id SERIAL PRIMARY KEY,
+    staff_id INTEGER,
+    staff_name TEXT,
+    staff_role TEXT,
+    action TEXT NOT NULL,
+    target TEXT,
+    detail TEXT,
+    ip TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
+  CREATE INDEX IF NOT EXISTS admin_audit_created_idx ON admin_audit(created_at);
+  CREATE INDEX IF NOT EXISTS admin_audit_staff_idx ON admin_audit(staff_id, id);
+  ALTER TABLE trips ADD COLUMN IF NOT EXISTS refunded INTEGER NOT NULL DEFAULT 0;
+  CREATE INDEX IF NOT EXISTS payments_user_idx ON payments(user_id, created_at)`;
   for (const s of statements.split(';').map((x) => x.trim()).filter(Boolean)) {
     await query(s);
   }
