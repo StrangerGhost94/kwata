@@ -8,7 +8,7 @@
 //   so they're served straight from the phone ("cache first") with no network wait.
 //   A new deploy has new ?v= links, so the new files are fetched once and kept.
 // - Maps, payments and live data are never cached.
-const VERSION = 'flytte-v103';
+const VERSION = 'flytte-v104';
 const ASSETS = 'flytte-assets';        // versioned js/css; kept across releases, trimmed below
 const SHELL = [
   '/offline.html', '/socket.io/socket.io.js', '/fonts/inter-latin-wght-normal.woff2', '/fonts/plus-jakarta-sans-latin-wght-normal.woff2',
@@ -40,6 +40,9 @@ self.addEventListener('fetch', (e) => {
   if (req.method !== 'GET' || url.origin !== location.origin) return;            // maps, payments: straight to network
   const isSocketLib = url.pathname === '/socket.io/socket.io.js';                 // the client library itself can be saved
   if (url.pathname.startsWith('/api/') || (url.pathname.startsWith('/socket.io/') && !isSocketLib)) return; // live data is never cached
+  // The staff console lives on its own address (admin.flytte.co); /admin here only forwards there.
+  // Never saved or answered from the phone, so the old address always forwards, even offline.
+  if (url.pathname === '/admin' || url.pathname === '/admin.html') return;
 
   // Versioned app code (?v=deploy): the file for that version never changes → phone first.
   if ((url.pathname.startsWith('/js/') || url.pathname.startsWith('/css/')) && url.searchParams.has('v')) {
