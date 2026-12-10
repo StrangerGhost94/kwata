@@ -211,35 +211,60 @@
   }
 
   // ---------- wallet lock with the phone's own fingerprint / Face ID ----------
-  // A random secret kept in the Keychain (iPhone) or Keystore (Android) that only opens after a live
-  // biometric check; the server keeps a hash (src/walletlock.js). Replaces passkeys in the app.
-  if (Bio && K.walletLock && K.walletLock.engine) {
-    const SERVER = new URL(K.SITE).hostname + '/flytte-wallet', DEV = 'flytte_wallet_device';
+  // Like a banking app: a random secret kept in the Keychain (iPhone) or Keystore (Android) that only
+  // opens after a live Face ID / fingerprint check; the server keeps a hash (src/walletlock.js).
+  // The wallet sheet starts the check by itself as it opens; the PIN pad is the way back.
+  // Inside the app there is never a passkey prompt: if this phone can't do it, only the PIN shows.
+  if (K.walletLock && K.walletLock.engine) {
     const eng = K.walletLock.engine;
-    const hex = (n) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => b.toString(16).padStart(2, '0')).join('');
-    // Cancelled or not recognised: try again. Anything else (code 21: the secret is gone, e.g. new fingerprints): set up again.
-    const cancelled = (e) => ['10', '11', '15', '16', '17'].includes(String(e && e.code)) || /cancel/i.test(String(e && e.message));
-    let kind = 0;
-    eng.supported = async () => { try { const r = await Bio.isAvailable({ useFallback: false }); kind = r.biometryType || 0; return !!r.isAvailable; } catch { return false; } };
-    eng.bioName = () => (kind === 2 ? 'Face ID' : kind === 1 ? 'Touch ID' : PLATFORM === 'ios' ? 'Face ID or Touch ID' : 'fingerprint or face unlock');
-    eng.prepare = async () => null;
-    eng.create = async (_opts, pass) => {
-      const deviceId = hex(24), secret = hex(32);
-      try {
-        await Bio.setCredentials({ server: SERVER, username: deviceId, password: secret, accessControl: 2 });   // BIOMETRY_ANY
-      } catch (e) { throw new Error(cancelled(e) ? 'Not set up. Try again when you’re ready.' : 'This phone couldn’t save your wallet lock. Check that fingerprint or face unlock is set up.'); }
-      const out = await K.api('/wallet/lock/device', { deviceId, secret, pass, device: PLATFORM === 'ios' ? 'iPhone (Flytte app)' : 'Android phone (Flytte app)' });
-      store.set(DEV, deviceId);
-      return out;
-    };
-    eng.options = async () => (store.get(DEV) ? { native: true } : { none: true });
-    eng.assert = async () => {
-      let c;
-      try { c = await Bio.getSecureCredentials({ server: SERVER, reason: 'Confirm it’s you to pay from your Flytte Wallet', title: 'Flytte Wallet', subtitle: 'Confirm it’s you' }); }
-      catch (e) { if (!cancelled(e)) store.set(DEV, null); throw new Error(cancelled(e) ? 'Not confirmed. Try again, or use a code.' : 'Your fingerprint or face changed on this phone. Use a code instead.'); }
-      try { return (await K.api('/wallet/unlock/device', { deviceId: c.username, secret: c.password })).pass; }
-      catch (e) { store.set(DEV, null); throw e; }
-    };
+    if (!Bio) {
+      eng.supported = async () => false;
+    } else {
+      const SERVER = new URL(K.SITE).hostname + '/flytte-wallet', DEV = 'flytte_wallet_device';
+      const hex = (n) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => b.toString(16).padStart(2, '0')).join('');
+      const code = (e) => Number(e && (e.code != null ? e.code : e.errorCode));
+      // The person said no, or chose "Use PIN": not a problem, the PIN pad is right there.
+      const soft = (e) => [10, 11, 13, 15, 16, 17].includes(code(e)) || /cancel/i.test(String(e && e.message));
+      const fail = (message, extra) => Object.assign(new Error(message), extra || {});
+      let kind = 0;
+      eng.auto = true;
+      eng.supported = async () => {
+        try { const r = await Bio.isAvailable({ useFallback: false }); kind = r.biometryType || 0; return !!r.isAvailable; } catch { return false; }
+      };
+      eng.bioKind = () => ([2, 4].includes(kind) ? 'face' : kind === 1 || kind === 3 ? 'finger' : PLATFORM === 'ios' ? 'face' : 'finger');
+      eng.bioName = () => (kind === 2 ? 'Face ID' : kind === 1 ? 'Touch ID' : kind === 4 ? 'face unlock' : kind === 3 ? 'fingerprint' : PLATFORM === 'ios' ? 'Face ID' : 'fingerprint');
+      eng.prepare = async () => null;
+      eng.create = async (_opts, pass) => {
+        const deviceId = hex(24), secret = hex(32);
+        try {
+          // Only the faces / fingerprints on the phone today: one added later can't open the wallet.
+          await Bio.setCredentials({ server: SERVER, username: deviceId, password: secret, accessControl: 1 });   // BIOMETRY_CURRENT_SET
+        } catch (e) { throw fail(soft(e) ? 'Not set up. Try again when you’re ready.' : `This phone couldn’t save it. Check that ${eng.bioName()} is set up in the phone’s settings.`, { soft: soft(e) }); }
+        const out = await K.api('/wallet/lock/device', { deviceId, secret, pass, device: PLATFORM === 'ios' ? 'iPhone (Flytte app)' : 'Android phone (Flytte app)' });
+        store.set(DEV, deviceId);
+        return out;
+      };
+      // Set up on this phone? (The app's note, and the secret still in the Keychain / Keystore.)
+      eng.options = async () => {
+        if (!store.get(DEV)) return { none: true };
+        try { const r = await Bio.isCredentialsSaved({ server: SERVER }); if (r && r.isSaved === false) { store.set(DEV, null); return { none: true }; } } catch {}
+        return { native: true };
+      };
+      eng.assert = async () => {
+        let c;
+        try {
+          c = await Bio.getSecureCredentials({ server: SERVER, reason: 'Confirm it’s you to pay from your Flytte Wallet', title: 'Flytte Wallet', subtitle: 'Confirm it’s you', negativeButtonText: 'Use PIN' });
+        } catch (e) {
+          if (soft(e)) throw fail('Not confirmed.', { soft: true });
+          if ([2, 4].includes(code(e))) throw fail(`${eng.bioName()} is locked after too many tries. Use your PIN.`);
+          // The secret is gone (faces or fingerprints changed, or the phone was reset): set it up again.
+          store.set(DEV, null);
+          throw fail(`Your ${eng.bioName()} changed on this phone. Use your PIN, then turn ${eng.bioName()} on again in your wallet.`, { gone: true });
+        }
+        try { return (await K.api('/wallet/unlock/device', { deviceId: c.username, secret: c.password })).pass; }
+        catch (e) { if (e.code === 'NO_DEVICE') { store.set(DEV, null); e.gone = true; } throw e; }
+      };
+    }
   }
 
   // ---------- live updates of the app's own pages (src/appupdate.js) ----------

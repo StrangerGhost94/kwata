@@ -120,7 +120,15 @@
     sock.on('chat:message', onChat);
     sock.on('connect', async () => { sock.emit('rider:visible', document.visibilityState === 'visible'); const a = await K.api('/trips/active').catch(() => null); if (a) onTrip(a); });
     // Trip alerts go to the lock screen only while Flytte isn't on screen.
-    document.addEventListener('visibilitychange', () => sock.emit('rider:visible', document.visibilityState === 'visible'));
+    let hiddenAt = 0;
+    document.addEventListener('visibilitychange', () => {
+      const vis = document.visibilityState === 'visible';
+      sock.emit('rider:visible', vis);
+      if (!vis) { hiddenAt = Date.now(); return; }
+      // Back after the screen locked, a call or another app: catch up with the trip at once.
+      if (hiddenAt && Date.now() - hiddenAt > 5000) K.api('/trips/active').then((a) => { if (a) onTrip(a); }).catch(() => {});
+      hiddenAt = 0;
+    });
     if (active) onTrip(active); else {
       locate(false); render();
       const svc = params.get('service');

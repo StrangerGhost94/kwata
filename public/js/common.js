@@ -123,6 +123,9 @@
     eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
     eyeOff: '<path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4.2M6.6 6.6C3.9 8.4 2 12 2 12s3.6 7 10 7a9.6 9.6 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
     power: '<path d="M12 3v9M6.3 7.3a8 8 0 1 0 11.4 0"/>',
+    faceid: '<path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M9 9v1.5M15 9v1.5M12.5 9v3.5h-1M9.5 15.5a4 4 0 0 0 5 0"/>',
+    fingerprint: '<path d="M6.5 18.5A10 10 0 0 1 5 13v-1a7 7 0 0 1 12.3-4.6M19 11.5V13c0 1.6-.3 3.2-.8 4.6M9 20a13 13 0 0 1-1.5-6.5V12a4.5 4.5 0 0 1 9 0v1.5a17 17 0 0 1-.6 4.5M12 12v1.5a14 14 0 0 0 1.6 6.5"/>',
+    del: '<path d="M9 5h11a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H9l-6-7z"/><path d="m12 9.5 5 5M17 9.5l-5 5"/>',
   };
   K.ic = (name, cls = '') => `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true">${name === 'star' && cls.includes('fill') ? P.star : P[name] || ''}</svg>`;
   K.starSvg = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2.5 2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4l-5.9 3.1 1.2-6.5L2.5 9.4l6.6-.9z"/></svg>';
@@ -223,7 +226,7 @@
   K.session = {
     get() { try { return JSON.parse(localStorage.getItem(KEY)) || null; } catch { return null; } },
     set(v) { try { localStorage.setItem(KEY, JSON.stringify(v)); localStorage.removeItem(KEY + '_out'); } catch {} },
-    clear() { try { localStorage.removeItem(KEY); localStorage.removeItem(KEY + '_cache'); } catch {} },
+    clear() { try { localStorage.removeItem(KEY); localStorage.removeItem(KEY + '_cache'); ['flytte_driver_form', 'flytte_code_rider', 'flytte_code_driver'].forEach((k) => localStorage.removeItem(k)); } catch {} },
   };
   K.token = () => (K.session.get() || {}).token;
   // Signed-in stays signed-in: if the phone cleared the app's saved sign-in, get it back from the
@@ -257,6 +260,19 @@
     set(name, value) { try { const c = this.all(); c.d[name] = value; localStorage.setItem(KEY + '_cache', JSON.stringify(c)); } catch {} },
   };
 
+  // Photos and documents: switching to another app (or a call) mid-upload can cut the connection.
+  // Send it again by itself once Flytte is back on screen (up to twice), so the photo isn't lost.
+  // Only for uploads the server stores as "the latest one" (saving twice changes nothing).
+  K.upload = async function (path, body, opts = { timeout: 90000 }) {
+    for (let i = 0; ; i++) {
+      try { return await K.api(path, body, 'POST', opts); }
+      catch (e) {
+        if (!e.net || i >= 2) throw e;
+        if (document.visibilityState !== 'visible') await new Promise((r) => { const f = () => { if (document.visibilityState === 'visible') { document.removeEventListener('visibilitychange', f); r(); } }; document.addEventListener('visibilitychange', f); });
+        await new Promise((r) => setTimeout(r, 800));
+      }
+    }
+  };
   K.api = async function (path, body, method, { timeout = 20000 } = {}) {
     const headers = { 'Content-Type': 'application/json' };
     const t = K.token();
@@ -267,8 +283,8 @@
     try {
       res = await fetch(K.url('/api' + path), { method: method || (body ? 'POST' : 'GET'), headers, body: body ? JSON.stringify(body) : undefined, signal: ctl ? ctl.signal : undefined });
     } catch (e) {
-      throw new Error(e && e.name === 'AbortError' ? 'Flytte is taking too long to respond. Check your connection and try again.'
-        : navigator.onLine === false ? 'You’re offline. Check your data or Wi-Fi and try again.' : 'Couldn’t reach Flytte. Check your connection and try again.');
+      throw Object.assign(new Error(e && e.name === 'AbortError' ? 'Flytte is taking too long to respond. Check your connection and try again.'
+        : navigator.onLine === false ? 'You’re offline. Check your data or Wi-Fi and try again.' : 'Couldn’t reach Flytte. Check your connection and try again.'), { net: true });
     } finally { if (timer) clearTimeout(timer); }
     if (res.status >= 500 && res.status !== 503) {
       const d = await res.json().catch(() => ({}));
@@ -615,6 +631,12 @@
         timer = setTimeout(tick, 3000);
       };
       timer = setTimeout(tick, 3000);
+      // A call, or the Mobile Money PIN screen, can cover the app while paying (timers pause in the
+      // background). Check again the moment Flytte is back on screen, so the answer shows at once.
+      const back = () => { if (document.visibilityState === 'visible' && !done) { clearTimeout(timer); tick(); } };
+      document.addEventListener('visibilitychange', back);
+      const unwatch = () => document.removeEventListener('visibilitychange', back);
+      const doneWatch = setInterval(() => { if (done) { unwatch(); clearInterval(doneWatch); } }, 1000);
     });
   };
 
@@ -917,7 +939,15 @@
     const shot = ov.querySelector('[data-shot]'), after = ov.querySelector('.cam-after');
     let stream = null, photo = null;
     const stop = () => { if (stream) stream.getTracks().forEach((t) => t.stop()); stream = null; };
-    const close = (val) => { stop(); ov.remove(); document.removeEventListener('keydown', esc); resolve(val); };
+    // A call, an alarm or leaving the app stops the camera (the picture freezes or goes black).
+    // Start it again by itself when Flytte is back, unless the photo is already taken.
+    const revive = () => {
+      if (document.visibilityState !== 'visible' || photo || !ov.isConnected) return;
+      const live = stream && stream.getVideoTracks().some((t) => t.readyState === 'live' && !t.muted);
+      if (!live) { stop(); start(); } else video.play().catch(() => {});
+    };
+    document.addEventListener('visibilitychange', revive);
+    const close = (val) => { stop(); ov.remove(); document.removeEventListener('keydown', esc); document.removeEventListener('visibilitychange', revive); resolve(val); };
     const esc = (e) => { if (e.key === 'Escape') close(null); };
     document.addEventListener('keydown', esc);
     const start = async () => {
@@ -925,6 +955,7 @@
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { msg.textContent = 'This browser can’t open the camera. Open Flytte Driver from your Home Screen, or in Safari or Chrome.'; return; }
       try {
         stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: face ? 'user' : { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 1280 } }, audio: false });
+        stream.getVideoTracks().forEach((t) => { t.onended = () => setTimeout(revive, 300); t.onunmute = () => video.play().catch(() => {}); });
         video.srcObject = stream; await video.play().catch(() => {});
         msg.hidden = true; shot.disabled = false; shot.focus();
       } catch (e) {
@@ -1084,6 +1115,15 @@
       </form>`, phoneStep);
       const f = root.querySelector('#f');
       bindChip();
+      // Kept on the phone as they type (never the password), so a dead battery or the phone closing
+      // Flytte doesn't wipe the form. Cleared once the account is made.
+      const DRAFT = 'flytte_driver_form', KEEP = ['name', 'vehicleType', 'plate', 'vehicleColor', 'vehicleMake', 'licenseNo', 'momoNumber', 'woman'];
+      try {
+        const d = JSON.parse(localStorage.getItem(DRAFT) || 'null');
+        if (d && d.e164 === draft.e164 && Date.now() - d.at < 7 * 864e5) KEEP.forEach((k) => { const el = f.elements[k]; if (!el || d[k] == null) return; if (el.type === 'checkbox') el.checked = !!d[k]; else if (!el.value || k !== 'name') el.value = d[k]; });
+      } catch {}
+      const keep = () => { try { const d = { e164: draft.e164, at: Date.now() }; KEEP.forEach((k) => { const el = f.elements[k]; if (el) d[k] = el.type === 'checkbox' ? el.checked : el.value; }); localStorage.setItem(DRAFT, JSON.stringify(d)); } catch {} };
+      f.addEventListener('input', keep); f.addEventListener('change', keep);
       f.onsubmit = async (e) => {
         e.preventDefault();
         const err = f.querySelector('.error'); err.textContent = '';
@@ -1097,7 +1137,7 @@
         data.phone = draft.e164; data.woman = data.woman === '1';
         if (data.momoNumber) data.momoNumber = K.e164(data.momoNumber, K.countryOf(draft.e164).id);
         busy(f, true);
-        try { const out = await K.api('/auth/register', { ...data, role: 'driver' }); K.session.set(out); K.verifyDocs(root, { onDone: () => onDone(out) }); }
+        try { const out = await K.api('/auth/register', { ...data, role: 'driver' }); try { localStorage.removeItem(DRAFT); } catch {} K.session.set(out); K.verifyDocs(root, { onDone: () => onDone(out) }); }
         catch (ex) { err.textContent = ex.message; busy(f, false); }
       };
     }
@@ -1166,10 +1206,16 @@
 
     // SMS code: sent to the number, valid for 5 minutes.
     let resendAt = 0, channel = 'sms';
+    // People leave the app to read or copy the code. If the phone closes the page meanwhile (low memory),
+    // reopening goes straight back to "Enter your code" for the same number, for as long as the code works.
+    const PENDING = 'flytte_code_' + role, CODE_LIFE = 5 * 60e3;
+    const savePending = (on) => { try { on ? localStorage.setItem(PENDING, JSON.stringify({ phone: draft.phone, e164: draft.e164, name: draft.name, channel, resendAt, at: Date.now() })) : localStorage.removeItem(PENDING); } catch {} };
+    const readPending = () => { try { const x = JSON.parse(localStorage.getItem(PENDING) || 'null'); return x && x.e164 && Date.now() - x.at < CODE_LIFE ? x : null; } catch { return null; } };
     async function sendCode(ch = channel) {
       const out = await K.api('/auth/otp/send', { phone: draft.e164, channel: ch });
       channel = out.channel || ch;
       resendAt = Date.now() + (out.resendIn || 30) * 1000;
+      savePending(true);
       if (out.demoCode) K.toast(`Test mode (no ${(CH[channel] || CH.sms).name} set up): your code is ${out.demoCode}`, 8000);
       return out;
     }
@@ -1185,7 +1231,7 @@
         <button class="btn btn-primary btn-block btn-lg" type="submit" data-label="Continue">Continue</button>
         <p class="fine"><button type="button" class="link-btn" data-resend disabled></button></p>
         <p class="fine hidden ch-switch" data-switch-wrap></p>
-      </form>`, phoneStep);
+      </form>`, () => { savePending(false); phoneStep(); });
       bindChip();
       const f = root.querySelector('#f'), inp = f.otp, boxes = f.querySelectorAll('.otp-boxes i'), rs = f.querySelector('[data-resend]'), err = f.querySelector('.error');
       const paint = () => { const v = inp.value; boxes.forEach((b, i) => { b.textContent = v[i] || ''; b.classList.toggle('on', i === Math.min(v.length, 5) && document.activeElement === inp); }); };
@@ -1217,7 +1263,7 @@
         busy(f, true);
         try {
           const out = await K.api('/auth/otp/verify', { phone: draft.e164, code: inp.value });
-          clearInterval(tick);
+          clearInterval(tick); savePending(false);
           if (out.token) {
             if (out.user.role !== role) throw new Error(wrongApp[out.user.role] || 'This account can’t be used here.');
             await finish(out); return;
@@ -1292,8 +1338,11 @@
       };
     }
 
-    // Riders and drivers open straight on the sign-in screen (no welcome slides first).
-    if (role === 'driver' || role === 'rider') phoneStep();
+    // Riders and drivers open straight on the sign-in screen (no welcome slides first),
+    // or back on "Enter your code" if they left to fetch it and the page was closed meanwhile.
+    const pending = (role === 'driver' || role === 'rider') && readPending();
+    if (pending) { draft = { phone: pending.phone, e164: pending.e164, name: pending.name }; channel = pending.channel || 'sms'; resendAt = pending.resendAt || 0; codeStep(); }
+    else if (role === 'driver' || role === 'rider') phoneStep();
     else logIn();
   };
 
@@ -1345,7 +1394,7 @@
         const file = inp.files[0]; if (!file) return;
         const st = inp.closest('.doc').querySelector('.st'); st.textContent = 'Uploading…';
         if (file.size > 25e6) { root.querySelector('#err').textContent = 'That file is too large. Choose a photo.'; return; }
-        try { await K.api('/driver/documents', { kind: inp.dataset.k, image: await K.compressImage(file) }, 'POST', { timeout: 90000 }); draw(); }
+        try { await K.upload('/driver/documents', { kind: inp.dataset.k, image: await K.compressImage(file) }); draw(); }
         catch (ex) { root.querySelector('#err').textContent = ex.message; st.textContent = 'Try again'; }
       });
       root.querySelectorAll('[data-cam]').forEach((btn) => {
@@ -1509,6 +1558,7 @@
     }
     const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent);
     const bioName = () => (isIOS ? 'Face ID or Touch ID' : 'fingerprint or face unlock');
+    const bioKind = () => (isIOS ? 'face' : 'finger');
     const device = () => (isIOS ? 'iPhone' : /Android/.test(navigator.userAgent) ? 'Android phone' : 'This device');
     // Registration options are fetched ahead of the tap, so the browser sees the tap as the trigger.
     let regOpts = null;
@@ -1533,124 +1583,207 @@
     }
     // How the fingerprint / face step works: passkeys on the web. The store apps swap in the phone's
     // own biometric secure storage (native.js), because passkeys don't work in every app web view.
-    const engine = { supported, prepare, create, bioName, options: () => K.api('/wallet/unlock/options', {}), assert };
+    // auto: false here, because a browser only shows a passkey after a tap; the store apps set it true.
+    const engine = { supported, prepare, create, bioName, bioKind, auto: false, options: () => K.api('/wallet/unlock/options', {}), assert };
     // ---- the wallet sheet ----
     // One sheet for every wallet moment. Resolves to a wallet pass (to send with the payment) or null.
     //   mode 'pay'    : enter the PIN (or fingerprint); creates the PIN first if there isn't one
     //   mode 'change' : confirm it's you, then choose a new PIN
     function unlock({ amount, title, mode = 'pay' } = {}) {
       return new Promise((resolve) => {
-        let done = false;
-        const finish = (v) => { if (done) return; done = true; m.close(); resolve(v); };
+        let done = false, keys = null;
         const m = K.modal(`<div class="unlock">
-          <div class="unlock-ic">${K.ic('lock')}</div>
-          <h2 data-title></h2>
-          <p class="muted" data-sub></p>
+          <div class="unlock-ic" data-ic>${K.ic('lock')}</div>
+          <h2 data-title>Flytte Wallet</h2>
+          <p class="muted unlock-sub" data-sub></p>
           <p class="error" role="alert"></p>
-          <div data-step><p class="small muted" style="text-align:center">${K.ic ? '' : ''}One moment…</p></div></div>`, { onClose: () => { if (!done) { done = true; resolve(null); } } });
-        const $ = (q) => K.$(q, m.el), err = $('.error'), step = $('[data-step]');
-        const head = (t, sub) => { $('[data-title]').textContent = t; $('[data-sub]').innerHTML = sub || ''; err.textContent = ''; };
-        const pinField = (id, label) => `<label for="${id}" class="sr-only">${label}</label>
-          <input id="${id}" class="pin-input wallet-pin" type="password" inputmode="numeric" pattern="[0-9]*" autocomplete="off" maxlength="4" placeholder="••••" aria-label="${label}">`;
-        const focus = (el) => setTimeout(() => { try { el.focus({ preventScroll: true }); } catch {} }, 320);
-        const digits = (inp, n, go) => { inp.oninput = () => { inp.value = inp.value.replace(/\D/g, '').slice(0, n); if (inp.value.length === n) go(inp.value); }; };
+          <div data-step class="unlock-step"><div class="unlock-wait" aria-label="One moment"><span></span><span></span><span></span></div></div></div>`, { onClose: () => { stopKeys(); if (!done) { done = true; resolve(null); } } });
+        m.el.classList.add('unlock-sheet');
+        const $ = (q) => K.$(q, m.el), err = $('.error'), step = $('[data-step]'), ic = $('[data-ic]');
+        const stopKeys = () => { if (keys) document.removeEventListener('keydown', keys); keys = null; };
+        const reduced = K.reduced();
+        // A pass: tick, a short success buzz, then the sheet slides away (the payment carries on at once).
+        const finish = (v) => {
+          if (done) return; done = true; stopKeys();
+          ic.classList.remove('scan'); ic.classList.add('ok'); ic.innerHTML = K.ic('check');
+          $('[data-title]').textContent = 'Confirmed'; say('');
+          K.hapticNotify('SUCCESS');
+          resolve(v);
+          setTimeout(() => m.close(), reduced ? 0 : 450);
+        };
+        // Each step slides in; the title and line under it change with it.
+        const head = (t, sub, icon) => {
+          $('[data-title]').textContent = t; $('[data-sub]').innerHTML = sub || ''; err.textContent = ''; err.classList.remove('soft');
+          if (icon) ic.innerHTML = K.ic(icon);
+          step.classList.remove('step-in'); void step.offsetWidth; step.classList.add('step-in');
+        };
+        const say = (text, soft) => { err.textContent = text || ''; err.classList.toggle('soft', !!soft); };
         const payLine = amount ? `Pay <b>${K.ugx(amount)}</b> from your Flytte Wallet.` : '';
+        const bioIcon = () => (engine.bioKind() === 'face' ? 'faceid' : 'fingerprint');
 
-        // ---- enter the PIN (with fingerprint / face when this phone has it set up)
-        async function enter(reason) {
-          head(title || (mode === 'change' ? 'Confirm it’s you' : 'Enter your Wallet PIN'), reason || payLine || 'Your Flytte Wallet is protected.');
-          step.innerHTML = `${pinField('wp', 'Wallet PIN')}
-            <button class="btn btn-block btn-lg hidden" data-bio>Use ${engine.bioName()}</button>
-            <button class="btn btn-ghost btn-block" data-forgot>Forgot your PIN?</button>`;
-          const inp = $('#wp'), bio = $('[data-bio]');
-          let opts = null, busy = false;
-          digits(inp, 4, async (pin) => {
-            if (busy) return; busy = true; err.textContent = '';
-            try { const r = await K.api('/wallet/unlock/pin', { pin }); K.hapticNotify('SUCCESS'); mode === 'change' ? create({ pass: r.pass }) : finish(r.pass); }
-            catch (e) { K.hapticNotify('ERROR', [60, 60, 60]); inp.value = ''; err.textContent = e.message; if (e.code === 'PIN_LOCKED') { inp.disabled = true; } else focus(inp); }
-            busy = false;
-          });
-          $('[data-forgot]').onclick = () => code('Reset your Wallet PIN', (c) => create({ code: c, reset: true }));
-          const useBio = async () => {
-            if (!opts) return;
-            err.textContent = ''; bio.disabled = true;
-            const o = opts; opts = null;
-            try { const pass = await engine.assert(o); K.hapticNotify('SUCCESS'); mode === 'change' ? create({ pass }) : finish(pass); }
-            catch (e) { err.textContent = e.name === 'NotAllowedError' ? 'Not confirmed. Enter your PIN instead.' : e.message; focus(inp); }
-            try { opts = await engine.options(); bio.disabled = !opts || !!opts.none; } catch {}
+        // ---- the PIN pad: four dots and big keys, like mobile money. The phone's keyboard never opens.
+        // onPin(pin) resolves true (accepted: keep the dots) or false (shake, clear, try again).
+        function pad(onPin) {
+          step.innerHTML = `<div class="pin-dots" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+            <p class="sr-only" aria-live="polite" data-count></p>
+            <div class="keypad" role="group" aria-label="PIN keypad">
+              ${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `<button type="button" class="key" data-k="${n}">${n}</button>`).join('')}
+              <span class="key-gap" data-slot></span>
+              <button type="button" class="key" data-k="0">0</button>
+              <button type="button" class="key key-alt" data-del aria-label="Delete">${K.ic('del')}</button>
+            </div>`;
+          const dotsEl = $('.pin-dots'), dots = [...dotsEl.children], count = $('[data-count]');
+          let val = '', busy = false, locked = false;
+          const draw = () => { dots.forEach((d, i) => d.classList.toggle('on', i < val.length)); count.textContent = `${val.length} of 4 digits`; };
+          const press = (k) => {
+            if (busy || locked) return;
+            if (k === 'del') { if (!val) return; val = val.slice(0, -1); }
+            else { if (val.length >= 4) return; val += k; }
+            K.haptic('LIGHT'); draw();
+            if (val.length < 4) return;
+            busy = true; const pin = val;
+            Promise.resolve(onPin(pin)).then((accepted) => {
+              if (accepted === 'next') return;               // moving on to the next step (e.g. "Enter it again")
+              if (accepted) { dotsEl.classList.remove('bad'); dotsEl.classList.add('good'); return; }
+              K.hapticNotify('ERROR', [60, 60, 60]);
+              dotsEl.classList.remove('bad'); void dotsEl.offsetWidth; dotsEl.classList.add('bad');
+              setTimeout(() => { val = ''; draw(); busy = false; dotsEl.classList.remove('bad'); }, reduced ? 0 : 380);
+            }, () => { val = ''; draw(); busy = false; });
           };
-          bio.onclick = useBio;
-          focus(inp);
+          step.querySelectorAll('[data-k]').forEach((b) => { b.onclick = () => press(b.dataset.k); });
+          $('[data-del]').onclick = () => press('del');
+          stopKeys();
+          keys = (e) => { if (/^[0-9]$/.test(e.key)) { e.preventDefault(); press(e.key); } else if (e.key === 'Backspace') { e.preventDefault(); press('del'); } };
+          document.addEventListener('keydown', keys);
+          draw();
+          return {
+            lock(on) { locked = on; step.querySelectorAll('.key').forEach((b) => { b.disabled = on; }); },
+            clear() { val = ''; busy = false; draw(); dotsEl.classList.remove('good', 'bad'); },
+            // The fingerprint / face key, bottom left (where banking apps put it).
+            bio(onTap) {
+              const slot = $('[data-slot]'); if (!slot) return null;
+              slot.outerHTML = `<button type="button" class="key key-alt key-bio" data-bio aria-label="Use ${engine.bioName()}">${K.ic(bioIcon())}</button>`;
+              const b = $('[data-bio]'); b.onclick = onTap; return b;
+            },
+          };
+        }
+
+        // ---- enter the PIN, or let the phone's Face ID / fingerprint do it
+        async function enter(reason, lockedMins) {
+          head(title || (mode === 'change' ? 'Confirm it’s you' : 'Enter your Wallet PIN'), reason || payLine || 'Your Flytte Wallet is protected.', 'lock');
+          const p = pad(async (pin) => {
+            say('');
+            try {
+              const r = await K.api('/wallet/unlock/pin', { pin });
+              if (mode === 'change') { K.hapticNotify('SUCCESS'); create({ pass: r.pass }); } else finish(r.pass);
+              return true;
+            } catch (e) { say(e.message); if (e.code === 'PIN_LOCKED') p.lock(true); return false; }
+          });
+          step.insertAdjacentHTML('beforeend', '<button type="button" class="link-btn unlock-link" data-forgot>Forgot your PIN?</button>');
+          $('[data-forgot]').onclick = () => code('Reset your Wallet PIN', (c) => create({ code: c, reset: true }));
+          if (lockedMins) { p.lock(true); return; }
+          // Face ID / fingerprint, when this phone is set up for it.
+          let opts = null, running = false;
+          const useBio = async (auto) => {
+            if (running || done) return;
+            running = true; say('');
+            try {
+              if (!opts) opts = await engine.options();
+              if (!opts || opts.none) { running = false; return; }
+              const o = opts; opts = null;
+              ic.classList.add('scan'); ic.innerHTML = K.ic(bioIcon());
+              const pass = await engine.assert(o);
+              if (mode === 'change') { K.hapticNotify('SUCCESS'); create({ pass }); } else finish(pass);
+            } catch (e) {
+              ic.classList.remove('scan'); if (!done) ic.innerHTML = K.ic('lock');
+              // Cancelled or "Use PIN": no alarm, the PIN pad is right there.
+              const soft = e.soft || e.name === 'NotAllowedError' || e.name === 'AbortError';
+              say(soft ? (auto ? '' : 'Not confirmed. Enter your PIN instead.') : e.message, soft);
+              if (e.gone) { const b = $('[data-bio]'); if (b) b.remove(); }
+            }
+            ic.classList.remove('scan');
+            running = false;
+          };
           try {
-            if (await engine.supported()) { const o = await engine.options(); if (o && !o.none) { opts = o; bio.classList.remove('hidden'); } }
+            if (!(await engine.supported())) return;
+            opts = await engine.options();
+            if (!opts || opts.none || done) return;
+            p.bio(() => useBio(false));
+            // The store apps open Face ID by themselves as the sheet appears, like a banking app.
+            // A website must wait for a tap (browsers only show passkeys after one).
+            if (engine.auto) setTimeout(() => useBio(true), reduced ? 0 : 320);
           } catch {}
         }
 
-        // ---- choose a PIN (first time, change, or reset with a code)
+        // ---- choose a PIN (first time, change, or reset with a code): type it, then again
         function create({ pass, code: otp, reset } = {}) {
-          head(reset ? 'Choose a new Wallet PIN' : pass ? 'Choose a new Wallet PIN' : 'Create your Wallet PIN',
-            pass || reset ? '4 digits you’ll remember, that others can’t guess.' : `${payLine ? payLine + ' ' : ''}You’ll enter this PIN each time you pay from your wallet, like mobile money.`);
-          step.innerHTML = `${pinField('np', 'New Wallet PIN')}<p class="small muted" data-hint style="text-align:center;margin:8px 0 0">4 digits. Not 1234, your birth year or a repeated digit.</p>`;
-          const inp = $('#np'), hint = $('[data-hint]');
-          let first = null, busy = false;
-          digits(inp, 4, async (pin) => {
-            if (busy) return;
-            if (first == null) { first = pin; inp.value = ''; hint.textContent = 'Enter it again to confirm.'; err.textContent = ''; return; }
-            if (pin !== first) { first = null; inp.value = ''; hint.textContent = '4 digits. Not 1234, your birth year or a repeated digit.'; err.textContent = 'Those didn’t match. Start again.'; return; }
-            busy = true; err.textContent = '';
-            try {
-              const r = await K.api('/wallet/pin', { pin, pass, code: otp });
-              K.hapticNotify('SUCCESS');
-              try { const sx = K.session.get(); if (sx && sx.user) { sx.user.walletPin = true; K.session.set(sx); } } catch {}
-              document.dispatchEvent(new CustomEvent('flytte:wallet-pin'));
-              offerBio(r.pass, pass || reset ? 'Your Wallet PIN is changed' : 'Your wallet is protected');
-            } catch (e) {
-              busy = false;
-              if (e.code === 'NEED_CODE') return code('Confirm it’s you', (c) => create({ code: c }));
-              first = null; inp.value = ''; hint.textContent = '4 digits. Not 1234, your birth year or a repeated digit.'; err.textContent = e.message; focus(inp);
-            }
-          });
-          focus(inp);
+          const hint = '4 digits. Not 1234, your birth year or a repeated digit.';
+          const first = () => {
+            head(reset || pass ? 'Choose a new Wallet PIN' : 'Create your Wallet PIN',
+              pass || reset ? hint : `${payLine ? payLine + ' ' : ''}You’ll use this PIN each time you pay from your wallet, like mobile money.`, 'lock');
+            pad((pin) => { setTimeout(() => again(pin), reduced ? 0 : 160); return 'next'; });
+          };
+          const again = (want) => {
+            head('Enter it again', 'To make sure it’s right.', 'lock');
+            const p = pad(async (pin) => {
+              if (pin !== want) { say('Those didn’t match. Start again.'); setTimeout(() => { first(); say('Those didn’t match. Start again.'); }, reduced ? 0 : 420); return false; }
+              try {
+                const r = await K.api('/wallet/pin', { pin, pass, code: otp });
+                try { const sx = K.session.get(); if (sx && sx.user) { sx.user.walletPin = true; K.session.set(sx); } } catch {}
+                document.dispatchEvent(new CustomEvent('flytte:wallet-pin'));
+                K.hapticNotify('SUCCESS');
+                offerBio(r.pass, pass || reset ? 'Your Wallet PIN is changed' : 'Your wallet is protected');
+                return true;
+              } catch (e) {
+                if (e.code === 'NEED_CODE') { code('Confirm it’s you', (c) => create({ code: c })); return 'next'; }
+                const msg = e.message; setTimeout(() => { first(); say(msg); }, reduced ? 0 : 420); return false;
+              }
+            });
+            void p;
+          };
+          first();
         }
 
         // ---- a one-time code to this phone (forgotten PIN, or a first PIN on an older account)
         async function code(titleText, next) {
+          stopKeys();
           const u = (K.session.get() || {}).user || {};
-          head(titleText, 'Sending a code to your phone…');
-          step.innerHTML = '';
+          head(titleText, 'Sending a code to your phone…', 'lock');
+          step.innerHTML = '<div class="unlock-wait"><span></span><span></span><span></span></div>';
           let channel = 'sms';
           try { const c = await K.cfg(); if (c.codeChannels && c.codeChannels.length) channel = c.codeChannels.includes('sms') ? 'sms' : c.codeChannels[0]; } catch {}
           try { const out = await K.api('/auth/otp/send', { phone: u.phone, channel }); if (out.demoCode) K.toast(`Test mode: your code is ${out.demoCode}`, 8000); }
-          catch (e) { err.textContent = e.message; step.innerHTML = '<button class="btn btn-block" data-again>Try again</button>'; $('[data-again]').onclick = () => code(titleText, next); return; }
+          catch (e) { say(e.message); step.innerHTML = '<button class="btn btn-block" data-again>Try again</button>'; $('[data-again]').onclick = () => code(titleText, next); return; }
           head(titleText, `Enter the 6-digit code we sent to ${K.esc(K.prettyPhone ? K.prettyPhone(u.phone) : u.phone)}.`);
           step.innerHTML = `<label for="wc" class="sr-only">6-digit code</label><input id="wc" class="pin-input" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="······">`;
           const inp = $('#wc');
-          digits(inp, 6, (c) => next(c));
-          focus(inp);
+          inp.oninput = () => { inp.value = inp.value.replace(/\D/g, '').slice(0, 6); if (inp.value.length === 6) next(inp.value); };
+          setTimeout(() => { try { inp.focus({ preventScroll: true }); } catch {} }, 320);
         }
 
-        // ---- after a PIN is set: offer the quick way (fingerprint / face), once
+        // ---- after a PIN is set: offer the quick way (Face ID / fingerprint), once
         async function offerBio(pass, doneTitle) {
+          stopKeys();
           let can = false, has = false;
           try { can = await engine.supported(); if (can) { const o = await engine.options(); has = !!(o && !o.none); } } catch {}
           if (!can || has) { K.toast(doneTitle); return finish(pass); }
-          head(doneTitle, `Pay faster next time with ${engine.bioName()}? Your PIN always works too.`);
+          head(doneTitle, `Pay with ${engine.bioName()} next time? Your PIN always works too.`, bioIcon());
           step.innerHTML = `<button class="btn btn-primary btn-block btn-lg" data-yes disabled>Use ${engine.bioName()}</button><button class="btn btn-ghost btn-block" data-no>Not now</button>`;
           const yes = $('[data-yes]');
           $('[data-no]').onclick = () => finish(pass);
           engine.prepare(pass).then(() => { yes.disabled = false; }).catch(() => finish(pass));   // ready before the tap (iPhone needs the tap to start Face ID)
           yes.onclick = async () => {
-            yes.disabled = true; err.textContent = '';
-            try { await engine.create(null, pass); K.toast(`${engine.bioName()} is on for your wallet`); } catch (e) { if (e.name !== 'NotAllowedError') K.toast(e.message || 'That didn’t work. You can turn it on later in your wallet.', 5000); }
+            yes.disabled = true; say('');
+            try { await engine.create(null, pass); K.toast(`${engine.bioName()} is on for your wallet`); }
+            catch (e) { if (!(e.soft || e.name === 'NotAllowedError')) K.toast(e.message || 'That didn’t work. You can turn it on later in your wallet.', 5000); }
             finish(pass);
           };
         }
 
         K.api('/wallet/lock').then((st) => {
           if (!st.pinSet) return create({});
-          enter(st.lockedMinutes ? `Too many wrong PINs. Try again in ${st.lockedMinutes} minute${st.lockedMinutes === 1 ? '' : 's'}, or reset your PIN.` : '');
-          if (st.lockedMinutes) { const i = $('#wp'); if (i) i.disabled = true; }
-        }).catch((e) => { err.textContent = e.message; step.innerHTML = '<button class="btn btn-block" data-close>Close</button>'; });
+          enter(st.lockedMinutes ? `Too many wrong PINs. Try again in ${st.lockedMinutes} minute${st.lockedMinutes === 1 ? '' : 's'}, or reset your PIN.` : '', st.lockedMinutes);
+        }).catch((e) => { say(e.message); step.innerHTML = '<button class="btn btn-block" data-close>Close</button>'; });
       });
     }
     // Turn fingerprint / face on (needs the PIN first) or off, from the wallet screen.
@@ -1876,12 +2009,17 @@
     const max = () => el.clientWidth - knob.offsetWidth - 10;
     const set = (v) => { x = Math.max(0, Math.min(max(), v)); knob.style.transform = `translateX(${x}px)`; el.querySelector('.label').style.opacity = 1 - x / max(); };
     const finish = () => { if (done) return; done = true; set(max()); K.hapticNotify('SUCCESS'); onDone && onDone(); };
-    knob.addEventListener('pointerdown', (e) => { dragging = true; startX = e.clientX - x; knob.setPointerCapture(e.pointerId); knob.style.transition = 'none'; });
+    knob.addEventListener('pointerdown', (e) => { dragging = true; startX = e.clientX - x; try { knob.setPointerCapture(e.pointerId); } catch {} knob.style.transition = 'none'; });
     knob.addEventListener('pointermove', (e) => { if (dragging) set(e.clientX - startX); });
     knob.addEventListener('pointerup', () => {
       dragging = false; knob.style.transition = 'transform .2s';
       if (x > max() * 0.82) finish(); else set(0);
     });
+    // A call, Control Center or a notification can take the finger away mid-swipe: snap back, never half-done.
+    const cancel = () => { if (!dragging || done) return; dragging = false; knob.style.transition = 'transform .2s'; set(0); };
+    knob.addEventListener('pointercancel', cancel);
+    knob.addEventListener('lostpointercapture', cancel);
+    document.addEventListener('visibilitychange', cancel);
     knob.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); finish(); } });
     // simple tap also works for accessibility / desktop users
     knob.addEventListener('dblclick', finish);

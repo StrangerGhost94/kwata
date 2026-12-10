@@ -7,6 +7,8 @@ const BASE = process.env.BASE || 'http://localhost:3000';
 const EXE = process.env.CHROME || ['/opt/google/chrome/chrome', '/opt/pw-browsers/chromium', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].find((p) => { try { return require('fs').statSync(p).isFile(); } catch { return false; } });
 const rnd = () => String(Math.floor(Math.random() * 1e8)).padStart(8, '0');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// Types a PIN on the wallet sheet's keypad.
+const tap = async (page, pin) => { for (const d of pin) { await page.click(`.unlock .keypad [data-k="${d}"]`); await sleep(40); } };
 async function call(path, body, token, method) {
   const r = await fetch(BASE + '/api' + path, { method: method || (body ? 'POST' : 'GET'), headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) }, body: body ? JSON.stringify(body) : undefined });
   return { status: r.status, body: await r.json().catch(() => null) };
@@ -86,13 +88,13 @@ const ok = (c, m) => { console.log(c ? '✓' : '✗', m); if (!c) failed++; };
   await p.goto(BASE + '/'); await p.waitForSelector('#whereBtn', { timeout: 20000 }); await p.waitForTimeout(1200);
 
   const viaPin = p.evaluate(() => K.walletLock.unlock({ amount: 2500 }));
-  await p.waitForSelector('#wp', { timeout: 8000 });
-  ok(/Pay.*UGX 2,500/.test(await p.textContent('.unlock')), 'the confirm sheet shows the amount and asks for the Wallet PIN');
-  await p.fill('#wp', '0000');
+  await p.waitForSelector('.unlock .keypad', { timeout: 8000 });
+  ok(/Pay.*UGX 2,500/.test(await p.textContent('.unlock')) && /Enter your Wallet PIN/.test(await p.textContent('.unlock')), 'the confirm sheet shows the amount and asks for the Wallet PIN');
+  await tap(p, '0000');
   await p.waitForFunction(() => /Wrong PIN/.test(document.querySelector('.unlock .error').textContent), null, { timeout: 5000 });
   ok(true, 'a wrong PIN shows “Wrong PIN” and clears the field');
-  await p.waitForTimeout(400);
-  await p.fill('#wp', '9153');
+  await p.waitForFunction(() => !document.querySelector('.unlock .pin-dots i.on'), null, { timeout: 5000 });
+  await tap(p, '9153');
   const uiPass = await viaPin;
   ok(typeof uiPass === 'string' && uiPass.length > 20, 'the right PIN closes the sheet with a payment pass');
 
@@ -100,14 +102,15 @@ const ok = (c, m) => { console.log(c ? '✓' : '✗', m); if (!c) failed++; };
   await p.click('[data-a="wallet"]'); await p.waitForSelector('#lockRow', { timeout: 8000 }); await p.waitForTimeout(900);
   ok(/Change/.test(await p.textContent('#pinRow')) && await p.$('#lockRow[aria-checked="false"]') !== null, 'the wallet shows the PIN as on (with Change) and fingerprint as off');
   await p.click('#lockRow');
-  await p.waitForSelector('#wp', { timeout: 8000 }); await p.waitForTimeout(400);
-  await p.fill('#wp', '9153');
+  await p.waitForSelector('.unlock .keypad', { timeout: 8000 }); await p.waitForTimeout(400);
+  await tap(p, '9153');
   await p.waitForSelector('#lockRow[aria-checked="true"]', { timeout: 10000 }).catch(() => {});
   const st1 = await lockState();
   ok(st1.enabled === true && st1.devices.length === 1, 'turning fingerprint on asks for the PIN, then saves this phone');
   ok((await cdp.send('WebAuthn.getCredentials', { authenticatorId })).credentials.length === 1, 'a passkey was saved on the phone');
   ok(await p.$('#lockRow[aria-checked="true"]') !== null, 'the switch shows On');
 
+  await p.waitForFunction(() => !document.querySelector('.unlock'), null, { timeout: 5000 }).catch(() => {});
   await p.evaluate(() => { const o = document.querySelector('.overlay'); if (o) o.click(); });
   await p.waitForTimeout(500);
   const bioPass = await p.evaluate(async () => {
@@ -147,15 +150,21 @@ const ok = (c, m) => { console.log(c ? '✓' : '✗', m); if (!c) failed++; };
   await p2.addInitScript((s) => { localStorage.setItem('flytte_rider', s); localStorage.setItem('flytte_opened', String(Date.now())); localStorage.setItem('flytte_onboarded', '1'); localStorage.setItem('flytte_loc_asked', '1'); }, JSON.stringify(rider2));
   await p2.goto(BASE + '/'); await p2.waitForSelector('#whereBtn', { timeout: 20000 }); await p2.waitForTimeout(1000);
   const firstPass = p2.evaluate(() => K.walletLock.unlock({ amount: 4000 }));
-  await p2.waitForSelector('#np', { timeout: 8000 });
+  await p2.waitForSelector('.unlock .keypad', { timeout: 8000 });
   ok(/Create your Wallet PIN/.test(await p2.textContent('.unlock')), 'with no PIN yet, paying opens “Create your Wallet PIN”');
-  await p2.fill('#np', '1234'); await p2.waitForTimeout(300); await p2.fill('#np', '1234');
+  const twice = async (a, bb) => { await tap(p2, a); await p2.waitForFunction(() => /Enter it again/.test(document.querySelector('.unlock h2').textContent), null, { timeout: 5000 }); await p2.waitForTimeout(250); await tap(p2, bb); };
+  await twice('1234', '1234');
   await p2.waitForFunction(() => /too easy/.test(document.querySelector('.unlock .error').textContent), null, { timeout: 5000 });
   ok(true, 'an easy PIN is turned down in the sheet');
-  await p2.fill('#np', '5309'); await p2.waitForTimeout(300); await p2.fill('#np', '5390');
+  await p2.waitForFunction(() => /Create your Wallet PIN/.test(document.querySelector('.unlock h2').textContent), null, { timeout: 5000 }); await p2.waitForTimeout(250);
+  await twice('5309', '5390');
   await p2.waitForFunction(() => /didn’t match/.test(document.querySelector('.unlock .error').textContent), null, { timeout: 5000 });
   ok(true, 'two different entries are caught');
-  await p2.fill('#np', '5309'); await p2.waitForTimeout(300); await p2.fill('#np', '5309');
+  await p2.waitForFunction(() => /Create your Wallet PIN/.test(document.querySelector('.unlock h2').textContent), null, { timeout: 5000 }); await p2.waitForTimeout(250);
+  await twice('5309', '5309');
+  // This computer may offer its own fingerprint next ("Pay with … next time?"): say Not now.
+  await p2.waitForFunction(() => !document.querySelector('.unlock') || document.querySelector('.unlock [data-no]'), null, { timeout: 8000 }).catch(() => {});
+  if (await p2.$('.unlock [data-no]')) await p2.click('.unlock [data-no]');
   const fp = await firstPass;
   ok(typeof fp === 'string' && fp.length > 20 && (await call('/wallet/lock', null, rider2.token)).body.pinSet === true, 'entering it twice creates the PIN and pays in the same step');
 

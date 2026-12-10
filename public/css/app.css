@@ -2377,3 +2377,48 @@ h1, h2, .page-title { letter-spacing: -.02em; }
 
 /* Dark mode: the "High demand" label sits on the selected ride's gold tint; a lighter red reads there (6:1). */
 html.theme-dark .opt .surge { color: #FF9F97; }
+
+/* ---------- Wallet sheet: PIN dots and keypad (like mobile money), Face ID, success ---------- */
+.unlock-sheet { padding-bottom: calc(14px + var(--sab, 0px)); }
+.unlock-sub { min-height: 1.3em; }
+.unlock-ic { transition: background-color .25s ease, color .25s ease, transform .25s ease; }
+.unlock-ic.ok { background: var(--go); color: #fff; animation: unlockPop .42s cubic-bezier(.2,1.4,.4,1); }
+.unlock-ic.scan .i { animation: unlockScan 1.4s ease-in-out infinite; }
+@keyframes unlockPop { 0% { transform: scale(.7); } 100% { transform: scale(1); } }
+@keyframes unlockScan { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .55; transform: scale(.92); } }
+.unlock-step { min-height: 120px; }
+.unlock-step.step-in { animation: unlockStep .26s ease-out; }
+@keyframes unlockStep { from { opacity: 0; transform: translateX(14px); } to { opacity: 1; transform: none; } }
+.unlock .error { min-height: 1.3em; margin: -6px 0 10px; font-size: .92rem; transition: color .2s; }
+.unlock .error.soft { color: var(--ink); opacity: .7; }
+.pin-dots { display: flex; justify-content: center; gap: 18px; margin: 6px 0 22px; }
+.pin-dots i { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--ink); opacity: .35; transition: background-color .15s, opacity .15s, transform .15s, border-color .2s; }
+.pin-dots i.on { background: var(--ink); opacity: 1; transform: scale(1.12); }
+.pin-dots.good i { background: var(--go); border-color: var(--go); opacity: 1; }
+.pin-dots.bad { animation: pinShake .38s cubic-bezier(.36,.07,.19,.97); }
+.pin-dots.bad i { border-color: var(--stop); }
+@keyframes pinShake { 10%, 90% { transform: translateX(-2px); } 20%, 80% { transform: translateX(4px); } 30%, 50%, 70% { transform: translateX(-8px); } 40%, 60% { transform: translateX(8px); } }
+.keypad { display: grid; grid-template-columns: repeat(3, 72px); justify-content: center; gap: 12px 26px; margin: 0 auto 6px; user-select: none; -webkit-user-select: none; }
+.key { width: 72px; height: 72px; border-radius: 50%; border: 0; background: rgba(0,0,0,.055); color: var(--ink); font: 600 1.7rem/1 var(--font); display: grid; place-items: center;
+  -webkit-tap-highlight-color: transparent; touch-action: manipulation; cursor: pointer; transition: transform .08s ease, background-color .12s ease; }
+.key:active { transform: scale(.9); background: rgba(0,0,0,.12); }
+html.theme-dark .key { background: rgba(255,255,255,.09); }
+html.theme-dark .key:active { background: rgba(255,255,255,.18); }
+.key:disabled { opacity: .35; cursor: default; }
+.key:focus-visible { outline: 3px solid var(--brand); outline-offset: 2px; }
+.key-alt { background: transparent; }
+.key-alt .i { width: 28px; height: 28px; }
+.key-bio { color: var(--accent-ink, #0E6E73); }
+html.theme-dark .key-bio { color: var(--brand); }
+.key-gap { width: 72px; height: 72px; }
+.unlock-link { display: block; margin: 8px auto 0; }
+.unlock-wait { display: flex; justify-content: center; gap: 8px; padding: 46px 0; }
+.unlock-wait span { width: 8px; height: 8px; border-radius: 50%; background: var(--ink); opacity: .3; animation: unlockWait 1s infinite; }
+.unlock-wait span:nth-child(2) { animation-delay: .15s; } .unlock-wait span:nth-child(3) { animation-delay: .3s; }
+@keyframes unlockWait { 0%, 100% { opacity: .2; } 50% { opacity: .8; } }
+@media (max-height: 640px) { .key { width: 62px; height: 62px; } .keypad { grid-template-columns: repeat(3, 62px); gap: 8px 22px; } .key-gap { width: 62px; height: 62px; } }
+@media (prefers-reduced-motion: reduce) {
+  .unlock-ic.ok, .unlock-ic.scan .i, .unlock-step.step-in, .pin-dots.bad, .unlock-wait span { animation: none; }
+  .key, .pin-dots i { transition: none; }
+}
+html.theme-dark .key-alt { background: transparent; }
