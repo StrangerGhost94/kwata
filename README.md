@@ -133,7 +133,9 @@ Start the server (`npm start`), then:
 Payments are only credited after Flytte asks Relworx itself; webhooks and returns just trigger that check. Before a prompt is sent, the app shows the name Mobile Money has for the number.
 
 
-Without keys, **local development** runs in test mode (payments succeed instantly so you can try every flow). A **live server** never fakes payments: until the keys are set, Mobile Money, card and wallet top-ups show as *Coming soon* and riders pay cash (or with wallet credit from rewards and invites). `PAYMENTS_DEMO=true` turns test mode on anyway, e.g. for a staging server.
+Without keys, **local development** runs in test mode (payments succeed instantly so you can try every flow). A **live server** never fakes payments: until the keys are set, Mobile Money, card and wallet top-ups show as *Coming soon* and riders pay cash (or with wallet credit from rewards and invites). `PAYMENTS_DEMO=true` turns test mode on only for a server without a database; a live server (with `DATABASE_URL`) ignores it, so free test payments can never be switched on there.
+
+Sign-in codes have a spend cap: at most `OTP_DAILY_MAX` different numbers (default 1,000) get a code in 24 hours. Past that, code sign-in pauses and passwords still work; the server logs a warning.
 
 **Flutterwave** (Mobile Money only, when Relworx isn't set up; cards are Relworx only):
 

@@ -29,6 +29,12 @@ if (CANONICAL) app.use((req, res, next) => {
 // Safety net: a stray failed promise is logged instead of stopping the server (and every live trip).
 process.on('unhandledRejection', (e) => { console.error('Unhandled promise rejection:', e); monitor.captureServer(e instanceof Error ? e : new Error(String(e))); });
 app.disable('x-powered-by');
+// Always HTTPS on a live server: a plain http:// visit (Railway says so in X-Forwarded-Proto) is sent to https://.
+if (process.env.DATABASE_URL || process.env.NODE_ENV === 'production') app.use((req, res, next) => {
+  if (req.headers['x-forwarded-proto'] !== 'http' || req.path === '/health') return next();
+  if (req.method !== 'GET' && req.method !== 'HEAD') return res.status(400).json({ error: 'Use https://' });
+  res.redirect(301, `https://${req.headers.host}${req.originalUrl}`);
+});
 const CSP = [
   "default-src 'self'",
   "script-src 'self' 'unsafe-inline'",
@@ -149,7 +155,13 @@ app.get('/business', (req, res) => res.redirect('/?open=business' + (req.query.p
 app.get('/shops', (req, res) => res.redirect('/?open=shop'));
 // The staff console: never cached by the browser or a proxy, never listed by search engines.
 const adminHtml = page('admin.html');
-function adminPage(req, res, next) { res.setHeader('X-Robots-Tag', 'noindex, nofollow'); res.setHeader('Referrer-Policy', 'no-referrer'); adminHtml(req, res, next); }
+function adminPage(req, res, next) {
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow'); res.setHeader('Referrer-Policy', 'no-referrer');
+  // The console has no inline script, so none may run there: injected text can never become code.
+  const csp = String(res.getHeader('Content-Security-Policy') || CSP);
+  res.setHeader('Content-Security-Policy', csp.replace("script-src 'self' 'unsafe-inline'", "script-src 'self'"));
+  adminHtml(req, res, next);
+}
 app.get(['/admin', '/admin.html'], adminPage);
 app.get(['/about', '/about.html'], page('about.html'));
 // Company information (legal name, registration, address, contacts) for business checks: src/company.js.

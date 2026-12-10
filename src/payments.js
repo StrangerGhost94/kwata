@@ -26,6 +26,8 @@ const RW_MAX = 5000000;      // Relworx's per-payment limit in UGX, for Mobile M
 const RW_CARD_MIN = 2000;    // Relworx's smallest card payment in UGX
 const demo = () => {
   if (FLW_KEY || relworx()) return false;
+  // Never on a live server, whatever PAYMENTS_DEMO says: fake payments there would be free money.
+  if (process.env.DATABASE_URL || process.env.NODE_ENV === 'production') return false;
   if (process.env.PAYMENTS_DEMO === 'true') return true;
   if (process.env.PAYMENTS_DEMO === 'false') return false;
   return !process.env.DATABASE_URL && process.env.NODE_ENV !== 'production'; // same "live" rule as src/auth.js
