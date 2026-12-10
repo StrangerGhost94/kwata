@@ -387,7 +387,7 @@
 
   function bindReset(root) {
     root.querySelectorAll('[data-pw]').forEach((b) => b.onclick = () => {
-      const m = K.modal(`<h2>Reset password</h2><p class="muted small">Set a new password for <b>${b.dataset.name}</b> and tell them in person or by phone.</p>
+      const m = K.modal(`<h2>Reset password</h2><p class="muted small">Set a new password for <b>${K.esc(b.dataset.name)}</b> and tell them in person or by phone.</p>
         <label for="np">New password</label><input id="np" minlength="6" autocomplete="off">
         <p class="error" id="err"></p><button class="btn btn-primary btn-block btn-lg" id="go">Save password</button>`);
       K.$('#go', m.el).onclick = async () => {

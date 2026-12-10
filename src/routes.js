@@ -441,6 +441,10 @@ const walletLocked = (res, user) => res.status(403).json(user && !user.wallet_pi
 
 // ---------- Sign in with an SMS code ----------
 const OTP_TTL = 5 * 60e3, OTP_RESEND = 30e3, OTP_PER_HOUR = 5, OTP_TRIES = 5;
+// Spend cap: at most this many different numbers get a code in 24 hours (OTP_DAILY_MAX, default 1,000).
+// Stops someone sending codes to thousands of numbers to run up the SMS bill. Passwords still work.
+const OTP_DAILY_MAX = Math.max(1, Number(process.env.OTP_DAILY_MAX) || 1000);
+let otpCapWarned = 0;
 r.post('/auth/otp/send', limit(10, 10 * 60e3), wrap(async (req, res) => {
   const CH = { sms: [sms, 'SMS'], whatsapp: [wa, 'WhatsApp'], telegram: [tg, 'Telegram'] };
   const channel = CH[(req.body || {}).channel] ? req.body.channel : 'sms';
@@ -460,6 +464,13 @@ r.post('/auth/otp/send', limit(10, 10 * 60e3), wrap(async (req, res) => {
   if (row && now - Number(row.sent_at) < OTP_RESEND) return bad(res, `Wait ${Math.ceil((OTP_RESEND - (now - Number(row.sent_at))) / 1000)} seconds before asking for another code.`, 429);
   const sameHour = row && now - Number(row.hour_start) < 3600e3;
   if (sameHour && row.sends_hour >= OTP_PER_HOUR) return bad(res, 'Too many codes for this number. Try again in an hour.', 429);
+  if (!row || now - Number(row.sent_at) > 86400e3) {
+    const day = await db.one('SELECT COUNT(*)::int AS n FROM otp_codes WHERE sent_at > $1', [now - 86400e3]);
+    if (day && day.n >= OTP_DAILY_MAX) {
+      if (now - otpCapWarned > 3600e3) { otpCapWarned = now; console.error(`⚠️ Sign-in code cap reached: ${day.n} numbers in 24 hours (OTP_DAILY_MAX=${OTP_DAILY_MAX}).`); try { require('./monitor').captureServer(new Error('Sign-in code daily cap reached')); } catch {} }
+      return bad(res, 'Sign-in codes are paused for a while. Sign in with your password, or try again later.', 503);
+    }
+  }
   const code = String(crypto.randomInt(0, 1e6)).padStart(6, '0');
   await db.query(`INSERT INTO otp_codes(phone, code_hash, expires_at, attempts, sent_at, hour_start, sends_hour) VALUES ($1,$2,$3,0,$4,$5,$6)
     ON CONFLICT (phone) DO UPDATE SET code_hash = $2, expires_at = $3, attempts = 0, sent_at = $4, hour_start = $5, sends_hour = $6`,
@@ -1206,7 +1217,7 @@ r.post('/trips/:id/help', auth.requireAuth('rider', 'driver'), limit(10, 3600e3)
   res.json(issueView(row));
 }));
 
-r.post('/trips/:id/pay', auth.requireAuth('rider'), wrap(async (req, res) => {
+r.post('/trips/:id/pay', auth.requireAuth('rider'), limit(10, 10 * 60e3, (req) => 'user:' + req.user.id), wrap(async (req, res) => {
   const t = await ownTrip(req, res, 'rider');
   if (!t) return;
   if (t.status !== 'completed' || t.payment_status === 'paid') return bad(res, 'Nothing to pay on this trip.');
@@ -1560,7 +1571,7 @@ r.get('/wallet', auth.requireAuth(), wrap(async (req, res) => {
   res.json({ balance: req.user.wallet_balance, transactions: rows });
 }));
 
-r.post('/wallet/topup', auth.requireAuth('rider'), wrap(async (req, res) => {
+r.post('/wallet/topup', auth.requireAuth('rider'), limit(10, 10 * 60e3, (req) => 'user:' + req.user.id), wrap(async (req, res) => {
   const amount = Math.round(Number(req.body.amount));
   if (!(amount >= 1000 && amount <= 2000000)) return bad(res, 'Top up between UGX 1,000 and 2,000,000.');
   const method = req.body.method === 'card' ? 'card' : 'momo';
@@ -1896,7 +1907,7 @@ r.post('/driver/location', auth.requireAuth('driver'), limit(120, 60e3, (req) =>
   res.json({ ok: rt.driverLocation(req.user.id, req.body || {}) });
 }));
 
-r.post('/driver/withdraw', auth.requireAuth('driver'), wrap(async (req, res) => {
+r.post('/driver/withdraw', auth.requireAuth('driver'), limit(10, 10 * 60e3, (req) => 'user:' + req.user.id), wrap(async (req, res) => {
   const s = await getSettings();
   const amount = Math.round(Number(req.body.amount));
   if (!(amount >= s.minWithdrawal)) return bad(res, `Minimum withdrawal is UGX ${s.minWithdrawal.toLocaleString()}.`);
