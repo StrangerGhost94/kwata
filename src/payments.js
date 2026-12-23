@@ -164,7 +164,10 @@ async function applyPayment(tx_ref, providerRef) {
     } else if (p.purpose === 'company' || p.purpose === 'company_topup') {
       await require('./business').applyPayment(t, p);
     } else if (p.purpose === 'trip' && p.trip_id) {
-      await ledger.markTripPaid(t, p.trip_id);
+      const trip = await t.one('SELECT status, payment_status FROM trips WHERE id = $1 FOR UPDATE', [p.trip_id]);
+      if (trip && trip.status === 'completed' && trip.payment_status !== 'paid') await ledger.markTripPaid(t, p.trip_id);
+      // Already paid another way (cash, wallet, or a second Mobile Money prompt): the money is theirs.
+      else await ledger.creditWallet(t, p.user_id, p.amount, `Trip #${p.trip_id} was already paid. Your payment is in your wallet (${tx_ref})`);
     }
     return { ...p, status: 'successful', newly: true };
   });

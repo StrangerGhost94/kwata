@@ -570,6 +570,27 @@ async function migrate() {
   CREATE INDEX IF NOT EXISTS admin_audit_created_idx ON admin_audit(created_at);
   CREATE INDEX IF NOT EXISTS admin_audit_staff_idx ON admin_audit(staff_id, id);
   ALTER TABLE trips ADD COLUMN IF NOT EXISTS refunded INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE trips ADD COLUMN IF NOT EXISTS search_started_at TIMESTAMPTZ;
+  ALTER TABLE trips ADD COLUMN IF NOT EXISTS notify_until TIMESTAMPTZ;
+  ALTER TABLE trips ADD COLUMN IF NOT EXISTS pay_reminded_at TIMESTAMPTZ;
+  CREATE INDEX IF NOT EXISTS trips_created_idx ON trips(created_at);
+  CREATE INDEX IF NOT EXISTS trips_completed_idx ON trips(completed_at);
+  CREATE INDEX IF NOT EXISTS trips_waiting_idx ON trips(notify_until) WHERE notify_until IS NOT NULL;
+  CREATE INDEX IF NOT EXISTS trips_unpaid_idx ON trips(rider_id) WHERE status = 'completed' AND payment_status = 'pending';
+  ALTER TABLE drivers ADD COLUMN IF NOT EXISTS online BOOLEAN NOT NULL DEFAULT FALSE;
+  ALTER TABLE drivers ADD COLUMN IF NOT EXISTS last_lat DOUBLE PRECISION;
+  ALTER TABLE drivers ADD COLUMN IF NOT EXISTS last_lng DOUBLE PRECISION;
+  ALTER TABLE drivers ADD COLUMN IF NOT EXISTS last_seen_at TIMESTAMPTZ;
+  ALTER TABLE drivers ADD COLUMN IF NOT EXISTS debt_reminded_on TEXT;
+  CREATE TABLE IF NOT EXISTS trip_messages (
+    id SERIAL PRIMARY KEY,
+    trip_id INTEGER NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+    sender TEXT NOT NULL,
+    name TEXT NOT NULL,
+    body TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
+  CREATE INDEX IF NOT EXISTS trip_messages_trip_idx ON trip_messages(trip_id, id);
   CREATE INDEX IF NOT EXISTS payments_user_idx ON payments(user_id, created_at)`;
   for (const s of statements.split(';').map((x) => x.trim()).filter(Boolean)) {
     await query(s);

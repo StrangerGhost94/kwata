@@ -682,6 +682,7 @@ r.post('/me/delete', auth.requireAuth('rider', 'driver'), limit(5, 10 * 60e3), w
       await t.query('DELETE FROM driver_docs WHERE user_id = $1', [u.id]);
       await t.query('DELETE FROM driver_changes WHERE driver_id = $1', [u.id]);
     }
+    await t.query('DELETE FROM trip_messages WHERE trip_id IN (SELECT id FROM trips WHERE rider_id = $1 OR driver_id = $1)', [u.id]);
     await t.query('DELETE FROM push_subscriptions WHERE user_id = $1', [u.id]);
     await t.query('DELETE FROM native_push_tokens WHERE user_id = $1', [u.id]);
     await t.query('DELETE FROM wallet_devices WHERE user_id = $1', [u.id]);
@@ -935,6 +936,11 @@ r.post('/trips', auth.requireAuth('rider'), wrap(async (req, res) => {
     if (!Number.isFinite(ahead) || ahead < 19 * 60e3 || ahead > 7 * 86400e3) return bad(res, 'Schedule between 20 minutes and 7 days from now.');
     scheduledFor = when;
   }
+  // A finished Mobile Money or card trip that was never paid comes first: the driver is waiting for it.
+  if (!merchant && paymentMethod !== 'business') {
+    const due = await unpaidTrip(req.user.id);
+    if (due) return res.status(409).json({ error: `Pay UGX ${(due.fare - (due.discount || 0) + (due.goods_total || 0)).toLocaleString()} for your last trip first.`, code: 'UNPAID_TRIP', tripId: due.id });
+  }
   if (!scheduledFor && !merchant) {
     const busy = await db.one(
       "SELECT id FROM trips WHERE rider_id = $1 AND NOT merchant AND status IN ('requested','accepted','arrived','in_progress')", [req.user.id]);
@@ -1020,11 +1026,35 @@ r.post('/trips', auth.requireAuth('rider'), wrap(async (req, res) => {
     km, min, fare, paymentMethod, pin, share, parcelJson, notes ? clean(notes, 200) || null : null,
     discount, promo.code || null, discount ? promo.label : null, scheduledFor, passengerJson, dropCode, scheduledFor ? 'scheduled' : 'requested', req.body.womanDriver === true, stops.length ? JSON.stringify(stops.map((x) => ({ lat: x.lat, lng: x.lng, address: x.address }))) : null, errandJson, passSaving, company ? company.id : null, merchant, tripReason]);
 
+  await db.query('UPDATE trips SET notify_until = NULL WHERE rider_id = $1 AND notify_until IS NOT NULL', [req.user.id]);   // no longer waiting for a driver
   if (req.body.quoteId) surge.dropQuote(req.body.quoteId);
-  if (!scheduledFor) { surge.recordRequest(service, pickup.lat, pickup.lng); rt.dispatch(t.id).catch(console.error); }
+  if (!scheduledFor) surge.recordRequest(service, pickup.lat, pickup.lng);
   const full = await rt.loadTrip(t.id);
   rt.io.to('admin').emit('admin:trip', rt.view(full, 'admin'));
   res.json(rt.view(full, 'rider'));
+  if (!scheduledFor) rt.dispatch(t.id).catch(console.error);   // after the answer, so the app knows its trip before a driver takes it
+}));
+
+// The rider's oldest finished trip still to be paid by Mobile Money or card. Nothing is held against
+// them while those payments are off: they settle it in cash.
+async function unpaidTrip(riderId) {
+  if (!payments.available()) return null;
+  return db.one(`SELECT * FROM trips WHERE rider_id = $1 AND status = 'completed' AND payment_status = 'pending' AND payment_method IN ('momo','card') AND NOT merchant ORDER BY id LIMIT 1`, [riderId]);
+}
+r.get('/trips/unpaid', auth.requireAuth('rider'), wrap(async (req, res) => {
+  const t = await unpaidTrip(req.user.id);
+  res.json(t ? rt.view(await rt.loadTrip(t.id), 'rider') : null);
+}));
+
+// Nobody was free: tell the rider when someone is, for the next hour.
+r.post('/trips/:id/notify-me', auth.requireAuth('rider'), wrap(async (req, res) => {
+  const t = await ownTrip(req, res, 'rider');
+  if (!t) return;
+  if (t.status !== 'no_drivers') return bad(res, 'This only works when no driver was found.');
+  await db.query('UPDATE trips SET notify_until = NULL WHERE rider_id = $1 AND id <> $2 AND notify_until IS NOT NULL', [req.user.id, t.id]);
+  const on = (req.body || {}).on !== false;
+  await db.query("UPDATE trips SET notify_until = CASE WHEN $2::boolean THEN NOW() + INTERVAL '60 minutes' ELSE NULL END WHERE id = $1", [t.id, on]);
+  res.json({ ok: true, on, alerts: await dtools.hasPush(req.user.id) });
 }));
 
 r.get('/trips/active', auth.requireAuth(), wrap(async (req, res) => {
@@ -1080,7 +1110,8 @@ r.post('/trips/:id/cancel', auth.requireAuth('rider', 'driver'), wrap(async (req
   if (t.goods_total != null) return bad(res, role === 'rider' ? 'Your items are already bought. Message your courier if something is wrong.' : 'You’ve already bought the items. Deliver them, or contact Flytte support.');
   if (role === 'driver') {
     // Don't strand the rider: put the request back and find another driver.
-    await db.query("UPDATE trips SET status = 'requested', driver_id = NULL, accepted_at = NULL, arrived_at = NULL WHERE id = $1", [t.id]);
+    const back = await db.one("UPDATE trips SET status = 'requested', driver_id = NULL, accepted_at = NULL, arrived_at = NULL, search_started_at = NOW() WHERE id = $1 AND driver_id = $2 AND status = $3 RETURNING id", [t.id, req.user.id, t.status]);
+    if (!back) return bad(res, 'This trip has already changed. Pull down to refresh.');
     rt.setDriverFree(req.user.id, t.id);
     dtools.logEvent(req.user.id, t.id, 'driver_cancelled');
     rt.io.in(`user:${req.user.id}`).socketsLeave(`trip:${t.id}`);
@@ -1150,7 +1181,7 @@ r.post('/trips/:id/rate', auth.requireAuth('rider', 'driver'), wrap(async (req, 
 r.get('/trips/:id/messages', auth.requireAuth('rider', 'driver'), wrap(async (req, res) => {
   const t = await ownTrip(req, res, req.user.role);
   if (!t) return;
-  res.json(rt.messages(t.id));
+  res.json(await rt.messages(t.id));
 }));
 
 r.post('/trips/:id/sos', auth.requireAuth('rider', 'driver'), wrap(async (req, res) => {
@@ -1244,15 +1275,32 @@ r.post('/trips/:id/pay-wallet', auth.requireAuth('rider'), wrap(async (req, res)
   res.json({ ok: true });
 }));
 
+const CASH_CLAIM_MIN = 30;
 // Mobile Money / card didn't work out: the rider pays the driver in cash instead.
 r.post('/trips/:id/pay-cash', auth.requireAuth('rider'), wrap(async (req, res) => {
   const t = await ownTrip(req, res, 'rider');
   if (!t) return;
   if (t.status !== 'completed' || t.payment_status === 'paid' || !['momo', 'card'].includes(t.payment_method)) return bad(res, 'Nothing to pay on this trip.');
+  // Right after the trip the two are still together. Later, only the driver can say cash changed hands.
+  if (payments.available() && Date.now() - new Date(t.completed_at).getTime() > CASH_CLAIM_MIN * 60e3) {
+    return bad(res, 'If you paid cash, ask your driver to mark this trip as paid in their app (Trip history). Or pay now with Mobile Money or your wallet.', 409);
+  }
   let done;
   await db.tx(async (tx) => { done = await ledger.settleAsCash(tx, t.id); });
   if (!done) return bad(res, 'This trip is already settled.');
-  if (t.driver_id) rt.notify(t.driver_id, 'toast', { text: `💵 Collect UGX ${(t.fare - (t.discount || 0)).toLocaleString()} in cash for trip #${t.id}` });
+  if (t.driver_id) rt.notify(t.driver_id, 'toast', { text: `💵 Collect UGX ${(t.fare - (t.discount || 0) + (t.goods_total || 0)).toLocaleString()} in cash for trip #${t.id}` });
+  await rt.broadcast(t.id);
+  res.json({ ok: true });
+}));
+
+// The driver confirms the rider paid cash for a trip booked with Mobile Money or card.
+r.post('/trips/:id/cash-received', auth.requireAuth('driver'), wrap(async (req, res) => {
+  const t = await ownTrip(req, res, 'driver');
+  if (!t) return;
+  let done = null;
+  await db.tx(async (tx) => { done = await ledger.settleAsCash(tx, t.id); });
+  if (!done) return bad(res, 'Nothing is owed on this trip.');
+  rt.notify(t.rider_id, 'toast', { text: `Your driver confirmed your cash payment for trip #${t.id}. Thank you.` });
   await rt.broadcast(t.id);
   res.json({ ok: true });
 }));
@@ -1262,7 +1310,8 @@ async function driverStep(req, res, from, to, extra = '') {
   const t = await ownTrip(req, res, 'driver');
   if (!t) return null;
   if (!from.includes(t.status)) { bad(res, 'Trip is not at that stage.'); return null; }
-  await db.query(`UPDATE trips SET status = $1 ${extra} WHERE id = $2`, [to, t.id]);
+  const done = await db.one(`UPDATE trips SET status = $1 ${extra} WHERE id = $2 AND driver_id = $3 AND status = $4 RETURNING id`, [to, t.id, req.user.id, t.status]);
+  if (!done) { bad(res, 'This trip has already changed. Pull down to refresh.'); return null; }   // cancelled at the same moment
   return t;
 }
 
@@ -1420,7 +1469,8 @@ r.post('/trips/:id/start', auth.requireAuth('driver'), wrap(async (req, res) => 
     // Nobody waits at the shop: no PIN. The goods must be bought (and their cost entered) first.
     if (t.goods_total == null) return bad(res, 'Enter what you spent on the items first.');
   } else if (String((req.body || {}).pin || '').trim() !== t.pin) return bad(res, 'Wrong PIN. Ask the rider for the 4-digit PIN in their app.');
-  await db.query("UPDATE trips SET status = 'in_progress', started_at = NOW() WHERE id = $1", [t.id]);
+  const started = await db.one("UPDATE trips SET status = 'in_progress', started_at = NOW() WHERE id = $1 AND driver_id = $2 AND status = $3 RETURNING id", [t.id, req.user.id, t.status]);
+  if (!started) return bad(res, 'This trip has already changed. Pull down to refresh.');
   await rt.broadcast(t.id);
   nightShare(t.id).catch(async (e) => {
     console.error('night share:', e.message);
@@ -2210,7 +2260,7 @@ r.post('/admin/companies/:id', admin, staff.need('business.manage'), wrap(async 
 
 // Start looking for a driver for a scheduled ride now (e.g. a school run the team wants covered early).
 r.post('/admin/trips/:id/search-now', admin, staff.need('trips.manage'), wrap(async (req, res) => {
-  const t = await db.one("UPDATE trips SET status = 'requested', created_at = NOW() WHERE id = $1 AND status = 'scheduled' RETURNING id", [Number(req.params.id)]);
+  const t = await db.one("UPDATE trips SET status = 'requested', created_at = NOW(), search_started_at = NOW() WHERE id = $1 AND status = 'scheduled' RETURNING id", [Number(req.params.id)]);
   if (!t) return bad(res, 'Only a scheduled ride can be started early.');
   await rt.broadcast(t.id);
   rt.dispatch(t.id).catch(console.error);

@@ -55,6 +55,15 @@ const ok = (cond, msg) => { console.log(`${cond ? '✓' : '✗'} ${msg}`); if (!
   ok(first && !second, 'switching to cash settles once (a second attempt does nothing)');
   ok(dr.earnings_balance === -600 + 1000 && tr.payment_method === 'cash' && tr.payment_status === 'paid', `cash settlement: driver balance ${dr.earnings_balance} (commission −600, discount +1000), trip paid in cash`);
 
+  // 6. The Mobile Money payment lands after the rider switched to cash: they paid twice, so it goes to their wallet.
+  await db.query("INSERT INTO payments(tx_ref, user_id, purpose, trip_id, amount) VALUES ('KWT-TRP-1-bbbbbbbb', $1, 'trip', $2, 4000)", [u.id, trip.id]);
+  await payments._applyPayment('KWT-TRP-1-bbbbbbbb', 'flw-2');
+  await payments._applyPayment('KWT-TRP-1-bbbbbbbb', 'flw-2');
+  const w2 = await db.one('SELECT wallet_balance FROM users WHERE id = $1', [u.id]);
+  const d2 = await db.one('SELECT earnings_balance FROM drivers WHERE user_id = $1', [d.id]);
+  ok(w2.wallet_balance === 15000 + 4000, `a payment for a trip already paid is returned to the rider's wallet once (balance ${w2.wallet_balance})`);
+  ok(d2.earnings_balance === 400, 'and the driver isn’t paid twice');
+
   console.log(failed ? `\n${failed} PAYMENT CHECK(S) FAILED` : '\nALL PAYMENT CHECKS PASSED');
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

@@ -253,7 +253,7 @@ async function seedAdmin() {
 
 async function resumeDispatch() {
   // After a restart: retry waiting requests, expire stale ones.
-  await db.query("UPDATE trips SET status = 'no_drivers' WHERE status = 'requested' AND created_at < NOW() - INTERVAL '3 minutes'");
+  await db.query("UPDATE trips SET status = 'no_drivers' WHERE status = 'requested' AND COALESCE(search_started_at, created_at) < NOW() - INTERVAL '3 minutes'");
   const { rows } = await db.query("SELECT id FROM trips WHERE status = 'requested'");
   for (const r of rows) setTimeout(() => rt.dispatch(r.id).catch(console.error), 5000);
 }
@@ -272,7 +272,7 @@ async function activateScheduled() {
       }
       continue;
     }
-    const ok = await db.one("UPDATE trips SET status = 'requested', created_at = NOW() WHERE id = $1 AND status = 'scheduled' RETURNING id", [t.id]);
+    const ok = await db.one("UPDATE trips SET status = 'requested', created_at = NOW(), search_started_at = NOW() WHERE id = $1 AND status = 'scheduled' RETURNING id", [t.id]);
     if (!ok) continue;
     rt.notify(t.rider_id, 'toast', { text: '🕐 Your scheduled ride: finding you a driver now' });
     await rt.broadcast(t.id);
@@ -286,7 +286,9 @@ async function activateScheduled() {
   const server = http.createServer(app);
   rt.init(server);
   require('./src/receipts').start();   // trip receipts by email
+  await rt.restoreDrivers();   // drivers who were online before the restart
   await resumeDispatch();
+  require('./src/upkeep').start();   // searches, waiting riders, payment reminders
   setInterval(() => activateScheduled().catch(console.error), 30e3);
   const passNote = (uid, text) => { rt.notify(uid, 'toast', { text }); require('./src/drivers').push(uid, { type: 'pass', title: 'Flytte Pass', body: text }, { ttl: 86400, urgency: 'normal' }).catch(() => {}); };
   setInterval(() => require('./src/pass').renewDue(passNote).catch(console.error), 5 * 60e3);
