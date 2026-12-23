@@ -10,6 +10,23 @@
 
   // Luganda. Familiar words stay as people say them in Kampala: boda, Mobile Money, PIN, WhatsApp, SMS.
   const LG = {
+    "Everyone nearby is busy. We can tell you as soon as someone is free.": "Bonna abali okumpi balina emirimu. Tusobola okukutegeeza ng’omu afunise.",
+    "Tell me when one is free": "Ntegeeza ng’afunise",
+    "We’ll tell you when a driver is free": "Tujja kukutegeeza ng’omuvuzi afunise",
+    "We’ll tell you when a courier is free": "Tujja kukutegeeza ng’omutwazi afunise",
+    "You can close Flytte. We’ll keep looking for the next hour.": "Osobola okuggalawo Flytte. Tujja kweyongera okunoonya okumala essaawa emu.",
+    "Keep Flytte open. We’ll keep looking for the next hour.": "Leka Flytte nga nzigule. Tujja kweyongera okunoonya okumala essaawa emu.",
+    "Stop looking": "Lekera awo okunoonya",
+    "A driver is free near you": "Waliwo omuvuzi okumpi naawe",
+    "A courier is free near you": "Waliwo omutwazi okumpi naawe",
+    "Request now, before someone else does.": "Saba kati, ng’omulala tannasaba.",
+    "Request again": "Ddamu osabe",
+    "They paid me in cash instead": "Ansasudde mu nsimbi enkalu",
+    "They paid me in cash": "Ansasudde mu nsimbi enkalu",
+    "Yes, I have the cash": "Yee, ssente nzirina",
+    "Not yet": "Tannaba",
+    "Not paid yet": "Tezinnasasulwa",
+    "Marked as paid in cash": "Kiwandiikiddwa nti kisasuddwa mu nsimbi enkalu",
     'Notifications': 'Obubaka', 'Trip alerts': 'Obubaka bw’olugendo', 'Trip alerts are on': 'Obubaka bw’olugendo bukoleddwa', 'Know when your driver arrives': 'Manya ng’omuvuzi wo atuuse',
     'Get a notification when your driver is close and when they’ve arrived, even with your phone locked.': 'Funa obubaka ng’omuvuzi wo ali kumpi ne bw’atuuka, ne bwe kiba nti essimu yo nsibe.',
     'Turn on trip alerts': 'Koleeza obubaka bw’olugendo', 'Not now': 'Si kati', 'Book again': 'Ddamu obuke', 'Receipt': 'Lisiiti', 'Get help': 'Funa obuyambi',
@@ -267,7 +284,7 @@
     'Your name, phone number, saved places and emergency contact are erased.': 'Erinnya lyo, ennamba y’essimu, ebifo by’otereka n’omuntu ow’okukubira mu bwangu bisaziddwamu.',
     'Your name, phone number, documents, photos, saved places and emergency contact are erased.': 'Erinnya lyo, ennamba y’essimu, ebiwandiiko, ebifaananyi, ebifo by’otereka n’omuntu ow’okukubira mu bwangu bisaziddwamu.', 'Deleting…': 'Kisazibwamu…',
     'Go Online': 'Tandika okukola', 'Go Offline': 'Lekera awo okukola', 'Offline': 'Tokola', 'Online': 'Okola', 'Go online to get your first trip.': 'Tandika okukola ofune olugendo lwo olusooka.', 'Today’s earnings': 'Ssente z’ofunye leero', 'Trips today': 'Engendo za leero', 'Rating': 'Obubonero',
-    'Balance (UGX)': 'Ssente ezisigaddewo (UGX)', 'You keep 88% of every fare.': 'Otwala 88% ku buli lugendo.', 'Verified driver': 'Omuvuzi akakasiddwa', 'Acceptance': 'Okukkiriza', 'Cancellation': 'Okusazaamu', 'Requests': 'Emirimu egyakusabiddwa',
+    'Balance (UGX)': 'Ssente ezisigaddewo (UGX)', 'Verified driver': 'Omuvuzi akakasiddwa', 'Acceptance': 'Okukkiriza', 'Cancellation': 'Okusazaamu', 'Requests': 'Emirimu egyakusabiddwa',
     'Last 30 days. Missed requests count as not accepted. No-shows don’t count as cancellations.': 'Ennaku 30 eziyise. Emirimu gy’otaddamu gibalibwa ng’agitakkiriziddwa. Abasaabaze abatajja tebabalibwa ng’okusazaamu.',
     'Photo & vehicle': 'Ekifaananyi n’ekidduka', 'Profile photo, vehicle and number plate': 'Ekifaananyi kyo, ekidduka ne namba pulati', 'Documents': 'Ebiwandiiko', 'ID, driving permit, insurance, vehicle, photo': 'Endagamuntu, layisinsi, yinsuwa, ekidduka, ekifaananyi',
     'Ride alerts': 'Obubaka bw’emirimu', 'Off · turn on to get requests when your phone is locked': 'Bujjiddwako · bukoleeze ofune emirimu ng’essimu yo nsibe', 'Set position on map': 'Londa w’oli ku maapu', 'For testing without GPS': 'Okugezesa awatali GPS',
@@ -294,6 +311,10 @@
   const LG_DAYS = { Mon: 'Bbal', Tue: 'Lw2', Wed: 'Lw3', Thu: 'Lw4', Fri: 'Lw5', Sat: 'Lw6', Sun: 'Ssab' };
   const LG_LEVEL = { Bronze: 'Ekikomo', Silver: 'Ffeeza', Gold: 'Zaabu' };
   const LG_PAT = [
+    [/^You keep ([\d.]+)% of every fare\.$/, (m) => `Otwala ${m[1]}% ku buli lugendo.`],
+    [/^Pay UGX ([\d,]+) for your last trip first\.$/, (m) => `Sooka osasule UGX ${m[1]} ez’olugendo lwo olwasembayo.`],
+    [/^A (.+) driver is free near you\. Request your ride now\.$/, (m) => `Waliwo omuvuzi wa ${m[1]} okumpi naawe. Saba olugendo lwo kati.`],
+    [/^Did (.+) pay you in cash\?$/, (m) => `${m[1]} akusasudde mu nsimbi enkalu?`],
     [/^Try (.+) instead$/, (m) => `Gezaako ${m[1]}`],
     [/^Pickup note from (.+)$/, (m) => `Obubaka okuva eri ${m[1]}`],
     [/^(.+) is here · look for$/, (m) => `${m[1]} atuuse · noonya`],
@@ -356,6 +377,23 @@
 
 
   const SW = {
+    "Everyone nearby is busy. We can tell you as soon as someone is free.": "Wote walio karibu wana kazi. Tunaweza kukujulisha mara mmoja akipatikana.",
+    "Tell me when one is free": "Nijulishe akipatikana",
+    "We’ll tell you when a driver is free": "Tutakujulisha dereva akipatikana",
+    "We’ll tell you when a courier is free": "Tutakujulisha msafirishaji akipatikana",
+    "You can close Flytte. We’ll keep looking for the next hour.": "Unaweza kufunga Flytte. Tutaendelea kutafuta kwa saa moja ijayo.",
+    "Keep Flytte open. We’ll keep looking for the next hour.": "Acha Flytte wazi. Tutaendelea kutafuta kwa saa moja ijayo.",
+    "Stop looking": "Acha kutafuta",
+    "A driver is free near you": "Dereva amepatikana karibu nawe",
+    "A courier is free near you": "Msafirishaji amepatikana karibu nawe",
+    "Request now, before someone else does.": "Omba sasa, kabla mtu mwingine hajaomba.",
+    "Request again": "Omba tena",
+    "They paid me in cash instead": "Amenilipa taslimu badala yake",
+    "They paid me in cash": "Amenilipa taslimu",
+    "Yes, I have the cash": "Ndiyo, nimepokea pesa",
+    "Not yet": "Bado",
+    "Not paid yet": "Bado haijalipwa",
+    "Marked as paid in cash": "Imewekwa kuwa imelipwa taslimu",
     // sign in
     'Notifications': 'Arifa', 'Trip alerts': 'Arifa za safari', 'Trip alerts are on': 'Arifa za safari zimewashwa', 'Know when your driver arrives': 'Jua dereva wako akifika', 'Get a notification when your driver is close and when they’ve arrived, even with your phone locked.': 'Pata arifa dereva akikaribia na akifika, hata simu ikiwa imefungwa.', 'Turn on trip alerts': 'Washa arifa za safari', 'Not now': 'Sio sasa', 'Book again': 'Agiza tena', 'Receipt': 'Risiti', 'Get help': 'Pata msaada', 'Your reports': 'Ripoti zako', 'In review': 'Inakaguliwa', 'Resolved': 'Imetatuliwa', 'Flytte support': 'Msaada wa Flytte', 'We usually reply within a few hours.': 'Kwa kawaida tunajibu ndani ya saa chache.', 'I lost an item': 'Nimepoteza kitu', 'I was charged the wrong amount': 'Nimetozwa kiasi kisicho sahihi', 'The route was longer than it should be': 'Njia ilikuwa ndefu kuliko inavyopaswa', 'Driver behaviour': 'Tabia ya dereva', 'Safety concern': 'Wasiwasi wa usalama', 'Something else': 'Kitu kingine', 'Send to Flytte': 'Tuma kwa Flytte', 'Report sent': 'Ripoti imetumwa', 'Call support': 'Piga simu msaada', 'What happened?': 'Nini kilitokea?', 'What did you leave, and where in the vehicle?': 'Uliacha nini, na wapi ndani ya chombo?', 'Share': 'Shiriki', 'Save as PDF': 'Hifadhi kama PDF', 'Total': 'Jumla', 'Trip fare': 'Nauli ya safari', 'Pickup note': 'Maelezo ya kuchukuliwa', 'Save note': 'Hifadhi maelezo', 'Remove': 'Ondoa', 'Your pickup note': 'Maelezo yako ya kuchukuliwa', 'At the main gate': 'Kwenye geti kuu', 'Call me when you arrive': 'Nipigie ukifika', 'Opposite the petrol station': 'Mkabala na kituo cha mafuta', 'At the stage': 'Kwenye stage', 'How it’s priced': 'Bei inavyopangwa', 'Base fare': 'Nauli ya msingi', 'Minimum fare': 'Nauli ya chini kabisa', 'Busy-time pricing': 'Bei ya wakati wa shughuli nyingi', 'You pay': 'Unalipa', 'Taking longer than usual': 'Inachukua muda mrefu kuliko kawaida', 'Drivers nearby are busy. We’re still asking.': 'Madereva wa karibu wana shughuli. Bado tunaendelea kutafuta.', 'Shown after you accept': 'Inaonyeshwa ukikubali', 'Trip help': 'Msaada wa safari', 'A rider left an item': 'Abiria ameacha kitu', 'I wasn’t paid for this trip': 'Sikulipwa kwa safari hii', 'Rider behaviour': 'Tabia ya abiria', 'Per trip': 'Kwa safari',
     'Wallet lock': 'Kufuli ya pochi', 'Wallet lock is on': 'Kufuli ya pochi imewashwa', 'Wallet lock is off': 'Kufuli ya pochi imezimwa', 'Confirm it’s you': 'Thibitisha ni wewe', 'Use a code instead': 'Tumia nambari badala yake', 'Turn off wallet lock?': 'Zima kufuli ya pochi?', 'Your Flytte Wallet is locked.': 'Pochi yako ya Flytte imefungwa.', 'Use Face ID or Touch ID': 'Tumia Face ID au Touch ID', 'Use fingerprint or face unlock': 'Tumia alama ya kidole au uso', 'Confirm': 'Thibitisha', 'Not confirmed. Try again, or use a code.': 'Haijathibitishwa. Jaribu tena, au tumia nambari.',
@@ -660,7 +698,7 @@
     'Go Online': 'Ingia kazini', 'Go Offline': 'Toka kazini', 'Offline': 'Nje ya kazi', 'Online': 'Kazini',
     'Go online to get your first trip.': 'Ingia kazini upate safari yako ya kwanza.',
     'Today’s earnings': 'Mapato ya leo', 'Trips today': 'Safari za leo', 'Rating': 'Ukadiriaji', 'Balance (UGX)': 'Salio (UGX)',
-    'You keep 88% of every fare.': 'Unabaki na 88% ya kila nauli.', 'Verified driver': 'Dereva aliyethibitishwa',
+    'Verified driver': 'Dereva aliyethibitishwa',
     'Acceptance': 'Kukubali', 'Cancellation': 'Kughairi', 'Requests': 'Maombi',
     'Last 30 days. Missed requests count as not accepted. No-shows don’t count as cancellations.': 'Siku 30 zilizopita. Maombi yaliyokosa huhesabiwa kama hayakukubaliwa. Wateja wasiofika hawahesabiwi kama kughairi.',
     'Photo & vehicle': 'Picha na chombo', 'Profile photo, vehicle and number plate': 'Picha, chombo na namba ya usajili',
@@ -695,6 +733,10 @@
   // Phrases with numbers or names in them.
   const DAYS = { Mon: 'Jtt', Tue: 'Jnn', Wed: 'Jtn', Thu: 'Alh', Fri: 'Iju', Sat: 'Jms', Sun: 'Jpl' };
   const PAT = [
+    [/^You keep ([\d.]+)% of every fare\.$/, (m) => `Unabaki na ${m[1]}% ya kila nauli.`],
+    [/^Pay UGX ([\d,]+) for your last trip first\.$/, (m) => `Lipa kwanza UGX ${m[1]} za safari yako iliyopita.`],
+    [/^A (.+) driver is free near you\. Request your ride now\.$/, (m) => `Dereva wa ${m[1]} amepatikana karibu nawe. Omba safari yako sasa.`],
+    [/^Did (.+) pay you in cash\?$/, (m) => `Je, ${m[1]} amekulipa taslimu?`],
     [/^Try (.+) instead$/, (m) => `Jaribu ${m[1]} badala yake`],
     [/^Pickup note from (.+)$/, (m) => `Maelezo ya kuchukuliwa kutoka kwa ${m[1]}`],
     [/^(.+) is here · look for$/, (m) => `${m[1]} amefika · tafuta`],

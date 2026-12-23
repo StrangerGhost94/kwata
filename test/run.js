@@ -4,15 +4,16 @@
 //   npm test                 everything
 //   npm test -- split pass   only files whose name matches
 //   JOBS=1 npm test          one at a time
+//   npm run test:ui          the browser checks
 const { spawn } = require('child_process');
 const fs = require('fs'), os = require('os'), path = require('path');
 const ROOT = path.join(__dirname, '..');
-const BROWSER = ['ui', 'android', 'native', 'a11y'];        // npm run test:ui
+const BROWSER = ['a11y', 'native', 'ui', 'android', 'screens'];   // npm run test:ui (needs Chrome)
 // Slowest first, so the lanes finish at about the same time.
 const FIRST = ['reliability', 'nightshare', 'review', 'drivers', 'flows', 'walletlock', 'security', 'school', 'e2e'];
-const only = process.argv.slice(2);
+const ui = process.argv.includes('--ui'), only = process.argv.slice(2).filter((x) => x !== '--ui');
 const files = fs.readdirSync(__dirname).filter((f) => f.endsWith('.js') && !f.startsWith('_') && f !== 'run.js').map((f) => f.slice(0, -3))
-  .filter((f) => !BROWSER.includes(f) && (!only.length || only.some((x) => f.includes(x))))
+  .filter((f) => BROWSER.includes(f) === ui && (!only.length || only.some((x) => f.includes(x))))
   .sort((a, b) => ((FIRST.indexOf(a) + 99) % 99) - ((FIRST.indexOf(b) + 99) % 99) || a.localeCompare(b));
 const JOBS = Math.min(files.length, Number(process.env.JOBS) || Math.max(1, Math.min(4, os.cpus().length)));
 const run = (args, opts) => spawn(process.execPath, args, { stdio: ['ignore', 'pipe', 'pipe'], ...opts });

@@ -1036,10 +1036,11 @@ r.post('/trips', auth.requireAuth('rider'), wrap(async (req, res) => {
 }));
 
 // The rider's oldest finished trip still to be paid by Mobile Money or card. Nothing is held against
-// them while those payments are off: they settle it in cash.
+// them while those payments are off (they settle it in cash), or for old trips from before reminders existed.
 async function unpaidTrip(riderId) {
   if (!payments.available()) return null;
-  return db.one(`SELECT * FROM trips WHERE rider_id = $1 AND status = 'completed' AND payment_status = 'pending' AND payment_method IN ('momo','card') AND NOT merchant ORDER BY id LIMIT 1`, [riderId]);
+  return db.one(`SELECT * FROM trips WHERE rider_id = $1 AND status = 'completed' AND payment_status = 'pending' AND payment_method IN ('momo','card') AND NOT merchant
+    AND (pay_reminded_at IS NOT NULL OR completed_at > NOW() - INTERVAL '2 days') ORDER BY id LIMIT 1`, [riderId]);
 }
 r.get('/trips/unpaid', auth.requireAuth('rider'), wrap(async (req, res) => {
   const t = await unpaidTrip(req.user.id);

@@ -1,6 +1,6 @@
 # Flytte 🏍️🚗📦✈️
 
-Ride-hailing built for Kampala: **boda, car, comfort, parcel delivery and airport rides**, paid with **cash, MTN/Airtel Mobile Money, card or an in-app wallet**. Drivers keep **88%** of every fare.
+Ride-hailing built for Kampala: **boda, car, comfort, parcel delivery and airport rides**, paid with **cash, MTN/Airtel Mobile Money, card or an in-app wallet**. Drivers keep **92%** of every fare.
 
 One Node.js app serves everything:
 
@@ -105,10 +105,8 @@ To test a full ride on one computer: open `/admin` in one browser, `/driver` in 
 
 ### Tests
 
-Start the server (`npm start`), then:
-
-- `npm test` runs the payment-safety checks, the full ride simulation, the growth features and the booking/payments/tracking rules.
-- `npm run test:ui` drives a real browser through location denied → manual pickup → fares, payment options, offline banner, dialogs and sign-in (needs Chrome; set `CHROME=/path/to/chrome` if it isn't found).
+- `npm test` runs everything except the browser checks, in about two minutes. It starts its own servers with empty databases, so nothing needs to be running and `./data` isn't touched. `npm test -- payments split` runs only the files whose names match; `JOBS=1` runs one at a time.
+- `npm run test:ui` starts its own servers too. It drives a real browser through location denied → manual pickup → fares, payment options, offline banner, dialogs and sign-in (needs Chrome; set `CHROME=/path/to/chrome` if it isn't found).
 - `test/nightshare.js` (part of `npm test`) also starts two short-lived servers of its own on ports 3117 and 3118: one with `SMS_DEMO=false` (like the live site without EgoSMS keys, so night trips fall back to a one-tap WhatsApp send) and one whose SMS sends fail.
 - To check the "payments off" behaviour your live site has without Flutterwave keys, start a second server with `PORT=3101 PAYMENTS_DEMO=false npm start` and run the tests with `BASE=http://localhost:3101`.
 - Sign-in and sign-up limits are 20x looser on a local server so a full test run fits; a live server keeps the real limits (e.g. 10 sign-ups per 10 minutes).
@@ -158,9 +156,20 @@ Sign-in codes have a spend cap: at most `OTP_DAILY_MAX` different numbers (defau
 - **Name**: check that "Flytte" is free to trademark with URSB and grab the domain.
 - **Secrets**: set a strong `JWT_SECRET` and change the default admin password.
 
-## Next features worth building
+## When things go wrong
 
-Push notifications, scheduled rides, promo codes and referrals, automatic MoMo payouts, cancellation fees, heat-map surge pricing, driver document uploads, native Android build (wrap with Capacitor), Luganda/Swahili language toggle.
+- **Restarts and deploys.** Trips, messages, waiting searches and online drivers are kept in the database, so a deploy doesn't lose a ride, a chat or a driver whose phone is locked.
+- **One request per driver.** A driver is asked about one trip at a time. If they decline or let it pass, the next waiting rider gets them straight away.
+- **A driver cancels.** The search starts again with a fresh three minutes, however long ago the rider booked.
+- **Nobody is free.** The rider can tap *Tell me when one is free* and gets one alert within the next hour when a driver is free nearby.
+- **Unpaid Mobile Money or card trips.** The rider pays before booking again and gets one reminder ten minutes after the trip. The driver can mark the trip as paid in cash. After 30 minutes the rider can no longer do that themselves. A payment that arrives after a trip was settled another way goes to the rider's wallet.
+- **Commission drivers owe.** One reminder around 7pm to drivers past half their limit.
+
+The repeating jobs are in `src/upkeep.js`. `SWEEP_MS` sets how often they run (default 15 seconds; tests use less).
+
+## Performance
+
+Admin → Performance shows the last 7, 30 or 90 days against the same time before: trips, rider spend, what is left after direct costs, waiting times, returning riders, and where and when riders found nobody. It also checks fares, trips per driver, cash share and discounts against the operating plan (`PLAN` in `src/performance.js`). *Print or save as PDF* makes the monthly report. Super admin, Operations and Finance can open it.
 
 ## Code map
 
@@ -171,6 +180,8 @@ src/pricing.js       ride types, fare formula, admin settings
 src/realtime.js      live driver locations, dispatch to nearest driver, trip events
 src/routes.js        all API endpoints
 src/ledger.js        wallet, earnings and commission bookkeeping
+src/upkeep.js        repeating jobs: stalled searches, waiting riders, reminders
+src/performance.js   the numbers behind Admin → Performance
 src/payments.js      Relworx Mobile Money + cards (Flutterwave Mobile Money fallback)
 src/places.js        place search: landmarks, popular places, OpenStreetMap (Photon)
 src/landmarks.js     Kampala landmarks and their nicknames

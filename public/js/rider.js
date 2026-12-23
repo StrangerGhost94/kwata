@@ -1172,7 +1172,7 @@
       : S.trip && S.trip.freeNow ? `<h2>A ${who(S.trip)} is free near you</h2>
       <p class="muted">Request now, before someone else does.</p></div><div class="sheet-foot">`
       : S.trip && S.trip.waiting ? `<h2>We’ll tell you when a ${who(S.trip)} is free</h2>
-      <p class="muted">You can close Flytte. We’ll keep looking for the next hour.</p></div><div class="sheet-foot"><button class="btn btn-ghost btn-block" id="stopWait" style="margin-bottom:8px">Stop looking</button>`
+      <p class="muted">${S.trip.waitAlerts ? 'You can close Flytte. We’ll keep looking for the next hour.' : 'Keep Flytte open. We’ll keep looking for the next hour.'}</p></div><div class="sheet-foot"><button class="btn btn-ghost btn-block" id="stopWait" style="margin-bottom:8px">Stop looking</button>`
       : `<h2>No ${S.trip ? who(S.trip) : 'driver'}s free right now</h2>
       <p class="muted">Everyone nearby is busy. We can tell you as soon as someone is free.</p></div>
       <div class="sheet-foot">${(() => { const alt = altService(S.trip ? S.trip.service : S.service); return alt ? `<button class="btn btn-outline btn-block btn-lg" id="alt" style="margin-bottom:8px">Try ${K.esc(svcName(alt))}</button>` : ''; })()}${canWait ? `<button class="btn btn-primary btn-block btn-lg" id="tellMe" style="margin-bottom:8px">${K.ic('bell')} Tell me when one is free</button>` : ''}`}
@@ -1183,8 +1183,8 @@
       // Alerts are what make this useful with the app closed, so ask for them now (never blocks waiting).
       if (on && K.push.supported() && K.push.permission() !== 'denied') await K.push.enable().catch(() => {});
       try {
-        await K.api(`/trips/${t.id}/notify-me`, { on });
-        t.waiting = on; if (S.trip === t && S.view === 'none') vNone();
+        const out = await K.api(`/trips/${t.id}/notify-me`, { on });
+        t.waiting = on; t.waitAlerts = !!out.alerts; if (S.trip === t && S.view === 'none') vNone();
       } catch (e) { K.toast(e.message); }
     };
     const tell = K.$('#tellMe'); if (tell) tell.onclick = () => { tell.disabled = true; waitFor(true); };

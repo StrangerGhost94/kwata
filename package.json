@@ -8,7 +8,7 @@
     "dev": "node --watch server.js",
     "test": "node test/run.js",
     "test:drivers": "node test/drivers.js",
-    "test:ui": "node test/ui.js && node test/android.js && node test/native.js && node test/a11y.js",
+    "test:ui": "node test/run.js --ui",
     "test:payments": "node test/payments.js",
     "test:flows": "node test/flows.js"
   },

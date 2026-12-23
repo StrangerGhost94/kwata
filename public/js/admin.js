@@ -1022,7 +1022,7 @@
       hits.forEach((h, j) => h.classList.toggle('on', j === i)); at = i;
       tip.classList.toggle('hidden', i < 0); if (i < 0) return;
       const x = rows[i]; tip.innerHTML = '<b></b><span></span><span></span>';
-      tip.children[0].textContent = `${x.value.toLocaleString()} ${unit}`; tip.children[1].textContent = x.tip || x.label; tip.children[2].textContent = x.more;
+      tip.children[0].textContent = `${x.value.toLocaleString()} ${unit === 'trips' && x.value === 1 ? 'trip' : unit}`; tip.children[1].textContent = x.tip || x.label; tip.children[2].textContent = x.more;
       const w = plot.clientWidth, c = hits[i].offsetLeft + hits[i].offsetWidth / 2 + hits[i].parentElement.offsetLeft;
       tip.style.left = Math.min(Math.max(0, c - tip.offsetWidth / 2), w - tip.offsetWidth) + 'px';
     };
@@ -1030,7 +1030,7 @@
     plot.onpointerleave = () => pick(-1);
     plot.onfocus = () => { if (at < 0 && plot.matches(':focus-visible')) pick(rows.length - 1); };
     plot.onblur = () => pick(-1);
-    plot.onkeydown = (e) => { const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (d) { e.preventDefault(); pick(Math.min(rows.length - 1, Math.max(0, at + d))); } };
+    plot.onkeydown = (e) => { const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (d) { e.preventDefault(); pick(at < 0 ? rows.length - 1 : Math.min(rows.length - 1, Math.max(0, at + d))); } };
   }
 
   async function exports(main) {

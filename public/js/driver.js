@@ -781,7 +781,7 @@
   const owedCash = (t) => t.status === 'completed' && t.paymentStatus === 'pending' && ['momo', 'card'].includes(t.paymentMethod);
   function cashReceived(t, after) {
     const m = K.modal(`<h2>Did ${K.esc(K.first(t.rider.name))} pay you in cash?</h2>
-      <p class="muted">Only confirm once you have ${K.ugx(t.payable)} in your hand. Flytte’s ${K.ugx(t.commission)} commission comes off your balance, like any cash trip.</p>
+      <p class="muted">Only confirm once you have ${K.ugx(t.payable)} in your hand. ${t.discount ? `Flytte adds the rider’s ${K.ugx(t.discount)} discount to your balance and takes its ${K.ugx(t.commission)} commission.` : `Flytte’s ${K.ugx(t.commission)} commission comes off your balance, like any cash trip.`}</p>
       <button class="btn btn-primary btn-block btn-lg" id="yes">Yes, I have the cash</button><button class="btn btn-block" style="margin-top:8px" data-close>Not yet</button><p class="error" role="alert"></p>`);
     K.$('#yes', m.el).onclick = async (ev) => {
       const b = ev.currentTarget; b.disabled = true;
