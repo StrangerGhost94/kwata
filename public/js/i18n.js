@@ -10,6 +10,16 @@
 
   // Luganda. Familiar words stay as people say them in Kampala: boda, Mobile Money, PIN, WhatsApp, SMS.
   const LG = {
+    "Approve on your phone": "Kakasa ku ssimu yo",
+    "Sending the request…": "Tusindika okusaba…",
+    "Other ways to pay": "Engeri endala ez’okusasula",
+    "Another Mobile Money number": "Ennamba endala eya Mobile Money",
+    "Send the request again": "Ddamu osindike okusaba",
+    "We didn’t get your approval in time.": "Tetufunye kukakasa kwo mu budde.",
+    "Pay in cash": "Sasula mu nsimbi enkalu",
+    "Paid in cash?": "Basasudde mu nsimbi enkalu?",
+    "Yes, received": "Yee, nzifunye",
+    "The payment didn’t go through. Check your balance and PIN, then try again.": "Okusasula tekuyiseewo. Kebera ssente zo ne PIN, oddemu ogezeeko.",
     "Everyone nearby is busy. We can tell you as soon as someone is free.": "Bonna abali okumpi balina emirimu. Tusobola okukutegeeza ng’omu afunise.",
     "Tell me when one is free": "Ntegeeza ng’afunise",
     "We’ll tell you when a driver is free": "Tujja kukutegeeza ng’omuvuzi afunise",
@@ -21,9 +31,6 @@
     "A courier is free near you": "Waliwo omutwazi okumpi naawe",
     "Request now, before someone else does.": "Saba kati, ng’omulala tannasaba.",
     "Request again": "Ddamu osabe",
-    "They paid me in cash instead": "Ansasudde mu nsimbi enkalu",
-    "They paid me in cash": "Ansasudde mu nsimbi enkalu",
-    "Yes, I have the cash": "Yee, ssente nzirina",
     "Not yet": "Tannaba",
     "Not paid yet": "Tezinnasasulwa",
     "Marked as paid in cash": "Kiwandiikiddwa nti kisasuddwa mu nsimbi enkalu",
@@ -311,10 +318,12 @@
   const LG_DAYS = { Mon: 'Bbal', Tue: 'Lw2', Wed: 'Lw3', Thu: 'Lw4', Fri: 'Lw5', Sat: 'Lw6', Sun: 'Ssab' };
   const LG_LEVEL = { Bronze: 'Ekikomo', Silver: 'Ffeeza', Gold: 'Zaabu' };
   const LG_PAT = [
+    [/^Enter your PIN on (.+)$/, (m) => `Teeka PIN yo ku ${m[1]}`],
+    [/^Received (UGX [\d,]+) in cash\?$/, (m) => `Ofunye ${m[1]} mu nsimbi enkalu?`],
+    [/^Waiting for (.+) to pay (UGX [\d,]+)$/, (m) => `Tulinda ${m[1]} asasule ${m[2]}`],
     [/^You keep ([\d.]+)% of every fare\.$/, (m) => `Otwala ${m[1]}% ku buli lugendo.`],
     [/^Pay UGX ([\d,]+) for your last trip first\.$/, (m) => `Sooka osasule UGX ${m[1]} ez’olugendo lwo olwasembayo.`],
     [/^A (.+) driver is free near you\. Request your ride now\.$/, (m) => `Waliwo omuvuzi wa ${m[1]} okumpi naawe. Saba olugendo lwo kati.`],
-    [/^Did (.+) pay you in cash\?$/, (m) => `${m[1]} akusasudde mu nsimbi enkalu?`],
     [/^Try (.+) instead$/, (m) => `Gezaako ${m[1]}`],
     [/^Pickup note from (.+)$/, (m) => `Obubaka okuva eri ${m[1]}`],
     [/^(.+) is here · look for$/, (m) => `${m[1]} atuuse · noonya`],
@@ -377,6 +386,16 @@
 
 
   const SW = {
+    "Approve on your phone": "Thibitisha kwenye simu yako",
+    "Sending the request…": "Inatuma ombi…",
+    "Other ways to pay": "Njia nyingine za kulipa",
+    "Another Mobile Money number": "Namba nyingine ya Mobile Money",
+    "Send the request again": "Tuma ombi tena",
+    "We didn’t get your approval in time.": "Hatukupata uthibitisho wako kwa wakati.",
+    "Pay in cash": "Lipa taslimu",
+    "Paid in cash?": "Umelipwa taslimu?",
+    "Yes, received": "Ndiyo, nimepokea",
+    "The payment didn’t go through. Check your balance and PIN, then try again.": "Malipo hayakufaulu. Angalia salio na PIN yako, kisha ujaribu tena.",
     "Everyone nearby is busy. We can tell you as soon as someone is free.": "Wote walio karibu wana kazi. Tunaweza kukujulisha mara mmoja akipatikana.",
     "Tell me when one is free": "Nijulishe akipatikana",
     "We’ll tell you when a driver is free": "Tutakujulisha dereva akipatikana",
@@ -388,9 +407,6 @@
     "A courier is free near you": "Msafirishaji amepatikana karibu nawe",
     "Request now, before someone else does.": "Omba sasa, kabla mtu mwingine hajaomba.",
     "Request again": "Omba tena",
-    "They paid me in cash instead": "Amenilipa taslimu badala yake",
-    "They paid me in cash": "Amenilipa taslimu",
-    "Yes, I have the cash": "Ndiyo, nimepokea pesa",
     "Not yet": "Bado",
     "Not paid yet": "Bado haijalipwa",
     "Marked as paid in cash": "Imewekwa kuwa imelipwa taslimu",
@@ -733,10 +749,12 @@
   // Phrases with numbers or names in them.
   const DAYS = { Mon: 'Jtt', Tue: 'Jnn', Wed: 'Jtn', Thu: 'Alh', Fri: 'Iju', Sat: 'Jms', Sun: 'Jpl' };
   const PAT = [
+    [/^Enter your PIN on (.+)$/, (m) => `Weka PIN yako kwenye ${m[1]}`],
+    [/^Received (UGX [\d,]+) in cash\?$/, (m) => `Umepokea ${m[1]} taslimu?`],
+    [/^Waiting for (.+) to pay (UGX [\d,]+)$/, (m) => `Inamsubiri ${m[1]} alipe ${m[2]}`],
     [/^You keep ([\d.]+)% of every fare\.$/, (m) => `Unabaki na ${m[1]}% ya kila nauli.`],
     [/^Pay UGX ([\d,]+) for your last trip first\.$/, (m) => `Lipa kwanza UGX ${m[1]} za safari yako iliyopita.`],
     [/^A (.+) driver is free near you\. Request your ride now\.$/, (m) => `Dereva wa ${m[1]} amepatikana karibu nawe. Omba safari yako sasa.`],
-    [/^Did (.+) pay you in cash\?$/, (m) => `Je, ${m[1]} amekulipa taslimu?`],
     [/^Try (.+) instead$/, (m) => `Jaribu ${m[1]} badala yake`],
     [/^Pickup note from (.+)$/, (m) => `Maelezo ya kuchukuliwa kutoka kwa ${m[1]}`],
     [/^(.+) is here · look for$/, (m) => `${m[1]} amefika · tafuta`],

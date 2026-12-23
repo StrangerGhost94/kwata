@@ -780,9 +780,8 @@
   // A Mobile Money or card trip the rider hasn't paid yet: they may hand over cash instead.
   const owedCash = (t) => t.status === 'completed' && t.paymentStatus === 'pending' && ['momo', 'card'].includes(t.paymentMethod);
   function cashReceived(t, after) {
-    const m = K.modal(`<h2>Did ${K.esc(K.first(t.rider.name))} pay you in cash?</h2>
-      <p class="muted">Only confirm once you have ${K.ugx(t.payable)} in your hand. ${t.discount ? `Flytte adds the rider’s ${K.ugx(t.discount)} discount to your balance and takes its ${K.ugx(t.commission)} commission.` : `Flytte’s ${K.ugx(t.commission)} commission comes off your balance, like any cash trip.`}</p>
-      <button class="btn btn-primary btn-block btn-lg" id="yes">Yes, I have the cash</button><button class="btn btn-block" style="margin-top:8px" data-close>Not yet</button><p class="error" role="alert"></p>`);
+    const m = K.modal(`<h2>Received ${K.ugx(t.payable)} in cash?</h2>
+      <button class="btn btn-primary btn-block btn-lg" id="yes">Yes, received</button><button class="btn btn-block" style="margin-top:8px" data-close>Cancel</button><p class="error" role="alert"></p>`);
     K.$('#yes', m.el).onclick = async (ev) => {
       const b = ev.currentTarget; b.disabled = true;
       try { await K.api(`/trips/${t.id}/cash-received`, {}); m.close(); K.toast('Marked as paid in cash'); after && after(); }
@@ -801,10 +800,10 @@
         <div class="fare-card">
           ${t.paymentMethod === 'cash'
             ? `<span class="small muted">Collect cash</span><div class="amt">${K.ugx(t.payable)}</div><span class="small muted">You earned ${K.ugx(t.earning)}${t.discount ? ` (includes ${K.ugx(t.discount)} discount paid by Flytte)` : ''}</span>`
-            : `<span class="small muted">You earned</span><div class="amt">${K.ugx(t.earning)}</div><span class="small muted">${t.paymentStatus === 'paid' ? 'Added to your balance' : 'Added once the ' + customer(t) + ' pays by ' + K.PAY_LABEL[t.paymentMethod]}</span>`}
+            : `<span class="small muted">You earned</span><div class="amt">${K.ugx(t.earning)}</div><span class="small muted">${t.paymentStatus === 'paid' ? 'Added to your balance' : t.payPrompt && ['sending', 'waiting'].includes(t.payPrompt.state) ? `<span class="spin"></span> Waiting for ${K.esc(K.first(t.rider.name))} to pay ${K.ugx(t.payable)}` : 'Not paid yet'}</span>`}
           ${t.tip ? `<span class="points-pill">💛 Tip ${K.ugx(t.tip)}${t.tipMethod === 'cash' ? ' in cash' : ''}</span>` : ''}
+          ${owedCash(t) ? '<button class="link-report" id="gotCash" style="margin:6px auto 0">Paid in cash?</button>' : ''}
         </div>
-        ${owedCash(t) ? `<button class="btn btn-outline btn-block" id="gotCash" style="margin:2px 0 10px">${K.ic('cash')} They paid me in cash instead</button>` : ''}
         ${!t.driverRated ? `<h3>Rate ${K.esc(K.first(t.rider.name))}</h3>
           <div class="stars">${[1, 2, 3, 4, 5].map((n) => `<button data-n="${n}" aria-label="${n} stars" class="${n <= S.rating ? 'on' : ''}">${K.starSvg}</button>`).join('')}</div>` : ''}
       </div>
@@ -1293,7 +1292,7 @@
     const mm = K.modal(`<div class="help-sheet"><h2>Trip help</h2>
       <p class="small muted">${K.when(t.createdAt)} · ${K.esc(String(t.pickup.address).split(',')[0])} → ${K.esc(String(t.drop.address).split(',')[0])}</p>
       ${t.status === 'completed' ? `<div class="kv"><span>You earned</span><b>${K.ugx(t.earning)}</b></div>` : ''}
-      ${owedCash(t) ? `<div class="card small" style="margin-top:10px"><b>Not paid yet</b><br>The rider hasn’t paid by ${K.PAY_LABEL[t.paymentMethod]}. We’ve reminded them.<button class="btn btn-sm btn-dark btn-block" data-cash style="margin-top:10px">They paid me in cash</button></div>` : ''}
+      ${owedCash(t) ? `<div class="card small" style="margin-top:10px"><b>Not paid yet</b><button class="btn btn-sm btn-dark btn-block" data-cash style="margin-top:10px">Paid in cash?</button></div>` : ''}
       <div data-step><div class="set-card list" style="margin-top:12px">${Object.entries(kinds).map(([k, l]) => `<button class="set-row" data-kind="${k}"><span class="grow"><b>${K.esc(l)}</b></span>${K.ic('chev', 'sm')}</button>`).join('')}</div>${list}</div>
       <button class="btn btn-ghost btn-block" style="margin-top:10px" data-close>Close</button></div>`);
     const cashB = K.$('[data-cash]', mm.el); if (cashB) cashB.onclick = () => { mm.close(); cashReceived(t); };

@@ -1,8 +1,9 @@
-// Browser checks for the newer screens: an unpaid trip comes back when the rider books again, the driver
-// marks it as paid in cash, and the Performance page works on a phone and on a computer.
+// Browser checks for the newer screens, on its own server with a simulated Relworx: a Mobile Money trip asks
+// for the PIN by itself and both phones follow, the driver can confirm cash, and the Performance page works on a phone and on a computer.
 const { chromium } = require('playwright-core');
 const { io } = require('socket.io-client');
-const BASE = process.env.BASE || 'http://localhost:3000';
+const PORT = 3421, MOCK = 3422, BASE = `http://localhost:${PORT}`;   // SHOTS=/folder saves pictures
+const http = require('http'), fs = require('fs'), os = require('os'), path = require('path'), { spawn } = require('child_process');
 const EXE = process.env.CHROME || ['/opt/google/chrome/chrome', '/opt/pw-browsers/chromium', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].find((p) => { try { return require('fs').statSync(p).isFile(); } catch { return false; } });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), rnd = () => String(Math.floor(Math.random() * 1e7)).padStart(7, '0');
 let failed = 0;
@@ -11,7 +12,24 @@ async function api(path, body, token) {
   const r = await fetch(BASE + '/api' + path, { method: body ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) }, body: body ? JSON.stringify(body) : undefined });
   const j = await r.json(); if (!r.ok) throw new Error(`${path}: ${j.error}`); return j;
 }
+const tx = new Map(), sent = [];   // simulated Relworx: internal reference → payment
+const mock = http.createServer((req, res) => {
+  let body = ''; req.on('data', (c) => { body += c; });
+  req.on('end', () => {
+    const u = new URL(req.url, 'http://x'), send = (j) => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(j)); };
+    if (u.pathname.endsWith('/request-payment')) { const b = JSON.parse(body), id = 'r' + sent.length; tx.set(id, { ...b, status: 'pending' }); sent.push(id); return send({ success: true, internal_reference: id }); }
+    const t = tx.get(u.searchParams.get('internal_reference'));
+    send(t ? { success: true, status: t.status, customer_reference: t.reference, currency: 'UGX', amount: t.amount } : { success: false });
+  });
+});
 (async () => {
+  await new Promise((r) => mock.listen(MOCK, r));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'flytte-screens-'));
+  const app = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], { cwd: dir, env: { ...process.env, PORT: String(PORT), DATABASE_URL: '', NODE_ENV: '', RELWORX_API_KEY: 'k', RELWORX_ACCOUNT_NO: 'A', RELWORX_URL: `http://localhost:${MOCK}`, RELWORX_POLL_MS: '2000' } });
+  process.on('exit', () => { app.kill(); fs.rmSync(dir, { recursive: true, force: true }); });
+  let log = ''; for (const o of [app.stdout, app.stderr]) o.on('data', (c) => { log += c; });
+  for (let i = 0; i < 120 && !/running on/.test(log); i++) await sleep(250);
+  const shot = (p, n) => (process.env.SHOTS ? sleep(700).then(() => p.screenshot({ path: path.join(process.env.SHOTS, n + '.png') })) : null);
   const admin = await api('/auth/login', { phone: '0700000000', password: 'admin123', code: require('./_staff').code() });
   const rider = await api('/auth/register', { name: 'Moses Okello', phone: '077' + rnd(), password: 'secret1' }), phone = '075' + rnd();
   await api('/admin/drivers', { name: 'Ivan Kato', phone, password: 'secret1', vehicleType: 'boda', plate: 'UFP 749P', licenseNo: 'DL7', vehicleMake: 'Bajaj', vehicleColor: 'Blue' }, admin.token);
@@ -26,28 +44,45 @@ async function api(path, body, token) {
     await p.addInitScript(([s, a]) => { localStorage.setItem('flytte_opened', String(Date.now())); for (const k of ['onboarded', 'loc_asked', 'install_dismissed', 'install_dismissed_' + a]) localStorage.setItem('flytte_' + k, '1'); localStorage.setItem('flytte_' + a, s); sessionStorage.setItem('flytte_' + a, s); }, [JSON.stringify(sess), app]);
     await p.goto(BASE + path); return p;
   };
-  const t = await api('/trips', { service: 'boda', paymentMethod: 'momo', pickup: { lat: 0.3136, lng: 32.5811, address: 'Kampala Road' }, drop: { lat: 0.3366, lng: 32.5877, address: 'Acacia Mall' }, distanceKm: 3.5, durationMin: 10 }, rider.token);
-  for (let i = 0; i < 40 && (await api('/trips/active', null, rider.token)).status !== 'accepted'; i++) await sleep(100);
   const dp = await open('driver', driver, '/driver'), rp = await open('rider', rider, '/');
-  await rp.waitForSelector('text=is on the way', { timeout: 20000 }); await sleep(800);
-  for (const [a, x] of [['arrived', {}], ['start', { pin: t.pin }], ['complete', {}]]) await api(`/trips/${t.id}/${a}`, x, driver.token);
-  await rp.waitForSelector('#cashPaid', { timeout: 10000 });
-  ok(true, 'the rider sees what is due, with Mobile Money or cash');
-  await dp.click('#gotCash', { timeout: 10000 });
-  ok(/Did Moses pay you in cash\?/.test(await dp.textContent('.modal, dialog, [role=dialog]')), 'the driver is asked to confirm the cash first');
-  await dp.click('#yes'); await rp.waitForSelector('#cashPaid', { state: 'detached', timeout: 10000 });
-  ok((await api('/trips/unpaid', null, rider.token)) === null, 'once confirmed, the rider owes nothing and their screen follows');
+  await rp.waitForSelector('#whereBtn', { timeout: 20000 }); await sleep(2500);   // past the splash
+  const ride = async () => {
+    const t = await api('/trips', { service: 'boda', paymentMethod: 'momo', pickup: { lat: 0.3136, lng: 32.5811, address: 'Kampala Road' }, drop: { lat: 0.3366, lng: 32.5877, address: 'Acacia Mall' }, distanceKm: 3.5, durationMin: 10 }, rider.token);
+    await rp.waitForSelector('text=is on the way', { timeout: 20000 });
+    for (const [a, x] of [['arrived', {}], ['start', { pin: t.pin }], ['complete', {}]]) await api(`/trips/${t.id}/${a}`, x, driver.token);
+  };
+  // 1. Approved on the phone.
+  await ride(); await rp.waitForSelector('.pay-wait #otherPay, #otherPay', { timeout: 10000 });
+  ok(sent.length === 1 && /Approve on your phone/.test(await rp.textContent('.pay-wait')) && !(await rp.$('#pay')) && !(await rp.$('#cashPaid')), 'Mobile Money trip: the request is already on the phone, with no pay or cash button to press');
+  await dp.waitForSelector('text=Waiting for Moses to pay', { timeout: 8000 }); ok(true, 'the driver sees that the rider is paying');
+  await shot(rp, 'p-wait'); await shot(dp, 'p-driver');
+  await rp.click('#otherPay'); await shot(rp, 'p-other');
+  tx.get(sent[0]).status = 'success';
+  await rp.waitForSelector('text=Total paid', { timeout: 12000 }); await dp.waitForSelector('text=Added to your balance', { timeout: 8000 });
+  await rp.waitForSelector('.modal [data-w]', { state: 'detached', timeout: 3000 }).catch(() => {});
+  ok(!(await rp.$('.pay-wait')) && !(await rp.$('#otherPay')) && !(await rp.$('.modal [data-w]')), 'approved: both phones show it as paid, and nothing is asked again');
+  await shot(rp, 'p-paid');
+  await rp.click('#rate'); await dp.click('#next'); await sleep(600);
+  // 2. Declined, then paid to the driver in cash.
+  await ride(); await rp.waitForSelector('#otherPay', { timeout: 10000 }); tx.get(sent[1]).status = 'failed';
+  await rp.waitForSelector('#pay', { timeout: 12000 });
+  ok(/Try again/.test(await rp.textContent('#pay')) && /didn’t go through/.test(await rp.textContent('#err')), 'declined: the rider is told why and can try again');
+  await shot(rp, 'p-failed');
+  await dp.click('#gotCash', { timeout: 10000 }); await shot(dp, 'p-cash');
+  ok(/Received UGX [\d,]+ in cash\?/.test(await dp.textContent('.modal')), 'the driver confirms cash with one short question');
+  await dp.click('#yes'); await rp.waitForSelector('#pay', { state: 'detached', timeout: 10000 });
+  ok((await api('/trips/unpaid', null, rider.token)) === null, 'and the rider owes nothing');
 
   for (const w of [390, 1280]) {
     const p = await open('admin', admin, '/admin#performance', w); await p.waitForSelector('.perf', { timeout: 15000 }); await sleep(300);
     const n = await p.evaluate(() => ({ over: document.documentElement.scrollWidth - innerWidth, cols: document.querySelectorAll('#pfDaily .cols-hit').length, trips: document.querySelector('.perf .kpi b').textContent }));
-    ok(n.over <= 0 && n.cols === 30 && n.trips === '1', `Performance at ${w}px: fits, one column a day, counts the trip`);
+    ok(n.over <= 0 && n.cols === 30 && n.trips === '2', `Performance at ${w}px: fits, one column a day, counts the trips`);
     await p.click('[data-days="7"]'); await p.waitForFunction(() => document.querySelectorAll('#pfDaily .cols-hit').length === 7, null, { timeout: 8000 });
     await p.focus('#pfDaily .cols-plot'); await p.keyboard.press('ArrowLeft'); await p.keyboard.press('ArrowRight');
     const tip = await p.textContent('#pfDaily .cols-tip');
-    ok(/1 trip/.test(tip), `the chart can be read with the keyboard (${tip})`);
+    ok(/2 trips/.test(tip), `the chart can be read with the keyboard (${tip})`);
   }
   ok(!errors.length, 'no page errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
-  await b.close(); ds.close();
+  await b.close(); ds.close(); mock.close();
   console.log(failed ? `${failed} FAILED` : 'all screen checks passed'); process.exit(failed ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

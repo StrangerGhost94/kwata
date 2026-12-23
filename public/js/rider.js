@@ -1432,6 +1432,73 @@
     };
   }
 
+  // ---------- paying for a finished Mobile Money or card trip ----------
+  // Mobile Money: the prompt was already sent when the trip ended, so the rider only approves it on their
+  // phone and this screen follows by itself. Everything else is behind "Other ways to pay".
+  let payTimer = null, payTick = null, paySheet = null;
+  function payPanel(t, P) {
+    const pp = t.payPrompt, st = pp && pp.state, net = pp && K.momoNet(pp.phone), other = '<button class="btn btn-link btn-block" id="otherPay">Other ways to pay</button>';
+    const err = (m) => `<p class="error" id="err" role="alert" style="margin:0 0 6px;min-height:0;text-align:center">${m ? K.esc(m) : ''}</p>`;
+    if (st === 'sending' || st === 'waiting') {
+      return `<div class="pay-wait" role="status"><div class="momo-phone" aria-hidden="true"><span class="momo-mark">${K.momoLogo(net)}</span><i></i></div>
+          <span><b>Approve on your phone</b><small>${st === 'waiting' ? `Enter your PIN on ${K.esc(K.prettyPhone(pp.phone))}` : 'Sending the request…'}</small></span></div>${err()}${st === 'waiting' ? other : ''}`;
+    }
+    if (!S.config.paymentsAvailable) return `${err()}<button class="btn btn-primary btn-block btn-lg" id="cashPaid">Pay in cash</button>`;
+    return `${err(st === 'failed' ? pp.message : st === 'stale' ? 'We didn’t get your approval in time.' : '')}
+      <button class="btn btn-primary btn-block btn-lg" id="pay">${st === 'failed' ? 'Try again' : st === 'stale' ? 'Send the request again' : `Pay ${K.ugx(t.payable)} with ${P.name}`}</button>${other}`;
+  }
+
+  function bindPay(t, needsPay) {
+    clearTimeout(payTimer); clearTimeout(payTick);
+    if (!needsPay) { if (paySheet) { paySheet.close(); paySheet = null; } return; }
+    const here = () => S.view === 'done' && S.trip && S.trip.id === t.id && S.trip.paymentStatus !== 'paid';
+    const fail = (e) => { const el = K.$('#err'); if (el) el.textContent = e.message; else K.toast(e.message, 4500); };
+    const paid = (method, text) => { S.trip.paymentStatus = 'paid'; if (method) S.trip.paymentMethod = method; K.toast(text); render(); };
+    const pp = t.payPrompt;
+    if (pp && pp.state === 'waiting') {
+      // The server tells this screen when it's paid; asking too covers a phone that lost its connection.
+      const ask = async () => {
+        const r = await K.api('/payments/' + encodeURIComponent(pp.txRef) + '/status').catch(() => null);
+        if (!here()) return;
+        if (r && r.status === 'successful') return paid(null, 'Payment received ✅');
+        if (r && r.status === 'failed') { S.trip.payPrompt = { state: 'failed', phone: pp.phone, message: r.message }; return render(); }
+        payTick = setTimeout(ask, 5000);
+      };
+      payTick = setTimeout(ask, 5000);
+      payTimer = setTimeout(() => { if (here()) { S.trip.payPrompt = { ...pp, state: 'stale' }; render(); } }, pp.secs * 1000 + 500);
+    } else if (pp && pp.state === 'sending') {
+      payTimer = setTimeout(() => { if (here() && S.trip.payPrompt && S.trip.payPrompt.state === 'sending') { S.trip.payPrompt = null; render(); } }, 25000);
+    }
+    const send = async (body) => {
+      const out = await K.api(`/trips/${t.id}/pay`, body || {});
+      if (out.pending) { if (here()) { S.trip.payPrompt = { state: 'waiting', secs: 180, txRef: out.tx_ref, phone: out.phone }; render(); } return; }
+      const res = await K.awaitPayment(out);
+      if (res === 'success' && here()) paid(null, 'Payment received ✅');
+    };
+    const pay = K.$('#pay');
+    if (pay) pay.onclick = async () => { pay.disabled = true; try { await send(); } catch (e) { fail(e); } pay.disabled = false; };
+    const cash = async () => { await K.api(`/trips/${t.id}/pay-cash`, {}); paid('cash', `Pay your ${who(t)} ${K.ugx(t.payable)} in cash`); };
+    const cp = K.$('#cashPaid');
+    if (cp) cp.onclick = async () => { cp.disabled = true; try { await cash(); } catch (e) { cp.disabled = false; fail(e); } };
+    const op = K.$('#otherPay');
+    if (op) op.onclick = () => {
+      const justNow = Date.now() - new Date(t.completedAt).getTime() < 30 * 60e3;   // later, only the driver can confirm cash
+      const row = (id, icon, name, sub) => `<button class="set-row" data-w="${id}">${K.ic(icon)}<span class="grow"><b>${name}</b>${sub ? `<small>${sub}</small>` : ''}</span>${K.ic('chev', 'sm')}</button>`;
+      const m = paySheet = K.modal(`<h2>Pay ${K.ugx(t.payable)}</h2><div class="set-card list">
+        ${t.paymentMethod === 'momo' ? row('num', 'momo', 'Another Mobile Money number') : ''}
+        ${S.user.walletBalance >= t.payable ? row('wallet', 'wallet', 'Flytte Wallet', `Balance ${K.ugx(S.user.walletBalance)}`) : ''}
+        ${justNow ? row('cash', 'cash', 'Cash') : ''}</div><button class="btn btn-block" data-close style="margin-top:12px">Close</button>`, { onClose: () => { if (paySheet === m) paySheet = null; } });
+      const on = (id, fn) => { const b = m.el.querySelector(`[data-w="${id}"]`); if (b) b.onclick = async () => { m.close(); try { await fn(); } catch (e) { fail(e); } }; };
+      on('num', () => K.payMomo({ amount: t.payable, title: 'Pay for your trip', saved: null, send: async (x) => { await send(x); return null; } }));
+      on('wallet', async () => {
+        const walletPass = await K.walletLock.unlock({ amount: t.payable }); if (!walletPass) return;
+        await K.api(`/trips/${t.id}/pay-wallet`, { walletPass });
+        S.user.walletBalance -= t.payable; paid('wallet', 'Paid from your Flytte Wallet');
+      });
+      on('cash', cash);
+    };
+  }
+
   function vDone() {
     const t = S.trip, d = t.driver || {};
     clearRoute(); routedPhase = null;
@@ -1464,46 +1531,17 @@
       </div>
       ${needsPay ? splitRow(t) : ''}
       <div class="sheet-foot">
-        ${needsPay ? `<p class="error" id="err" role="alert" style="margin:0 0 6px;min-height:0">${S.config.paymentsAvailable ? '' : `${P.name} isn’t available yet. Pay your ${who(t)} ${K.ugx(t.payable)} in cash.`}</p>
-          ${S.user.walletBalance >= t.payable ? `<button class="btn btn-primary btn-block btn-lg" id="payWallet">Pay ${K.ugx(t.payable)} from Flytte Wallet</button>` : ''}
-          ${S.config.paymentsAvailable ? `<button class="btn ${S.user.walletBalance >= t.payable ? 'btn-outline' : 'btn-primary'} btn-block btn-lg" id="pay">Pay ${K.ugx(t.payable)} with ${P.name}</button>` : ''}
-          <button class="btn ${S.config.paymentsAvailable ? 'btn-outline' : 'btn-primary'} btn-block btn-lg" id="cashPaid">I paid in cash</button>` : ''}
-        ${!t.riderRated ? `<button class="btn ${needsPay ? '' : 'btn-primary'} btn-block btn-lg" id="rate" ${S.rating || !needsPay ? '' : 'disabled'}>${S.rating || needsPay ? `Rate ${who(t)}` : 'Done'}</button>
+        ${needsPay ? payPanel(t, P) : ''}
+        ${!t.riderRated ? `<button class="btn ${needsPay ? '' : 'btn-primary'} btn-block btn-lg${needsPay && !S.rating ? ' hidden' : ''}" id="rate">${S.rating || needsPay ? `Rate ${who(t)}` : 'Done'}</button>
           ${needsPay ? '' : `<p class="small muted" id="rateHint" style="text-align:center;margin:6px 0 0">${S.rating ? '' : 'Rating is optional'}</p>`}` : (!needsPay ? '<button class="btn btn-primary btn-block btn-lg" id="done">Done</button>' : '')}
       </div>`;
     sheet.querySelectorAll('[data-n]').forEach((b) => b.onclick = () => {
       S.rating = +b.dataset.n;
       sheet.querySelectorAll('[data-n]').forEach((x) => { x.classList.toggle('on', +x.dataset.n <= S.rating); x.setAttribute('aria-checked', String(+x.dataset.n === S.rating)); });
-      const rb = K.$('#rate'); rb.disabled = false; rb.textContent = `Rate ${who(t)}`;
+      const rb = K.$('#rate'); rb.disabled = false; rb.classList.remove('hidden'); rb.textContent = `Rate ${who(t)}`;
       const h = K.$('#rateHint'); if (h) h.textContent = '';
     });
-    const pay = K.$('#pay');
-    if (pay) pay.onclick = async () => {
-      pay.disabled = true;
-      try {
-        const r = t.paymentMethod === 'momo'
-          ? await K.payMomo({ amount: t.payable, title: 'Pay for your trip', saved: S.user.payPhone, send: (x) => K.api(`/trips/${t.id}/pay`, x) })
-          : await K.awaitPayment(await K.api(`/trips/${t.id}/pay`, {}));
-        if (r === 'success') { K.toast('Payment received ✅'); S.trip.paymentStatus = 'paid'; render(); }
-        else if (r !== 'redirect') pay.disabled = false;
-      } catch (e) { K.$('#err').textContent = e.message; pay.disabled = false; }
-    };
-    const pw = K.$('#payWallet');
-    if (pw) pw.onclick = async () => {
-      pw.disabled = true;
-      try {
-        let walletPass;
-        walletPass = await K.walletLock.unlock({ amount: t.payable }); if (!walletPass) { pw.disabled = false; return; }
-        await K.api(`/trips/${t.id}/pay-wallet`, { walletPass });
-        S.trip.paymentStatus = 'paid'; S.trip.paymentMethod = 'wallet'; S.user.walletBalance -= t.payable; K.toast('Paid from your Flytte Wallet'); render();
-      } catch (e) { K.$('#err').textContent = e.message; pw.disabled = false; }
-    };
-    const cp = K.$('#cashPaid');
-    if (cp) cp.onclick = async () => {
-      cp.disabled = true;
-      try { await K.api(`/trips/${t.id}/pay-cash`, {}); S.trip.paymentStatus = 'paid'; S.trip.paymentMethod = 'cash'; K.toast('Marked as paid in cash'); render(); }
-      catch (e) { K.$('#err').textContent = e.message; cp.disabled = false; }
-    };
+    bindPay(t, needsPay);
     const rate = K.$('#rate');
     if (rate) rate.onclick = async () => {
       rate.disabled = true;

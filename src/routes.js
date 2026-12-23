@@ -1257,9 +1257,11 @@ r.post('/trips/:id/pay', auth.requireAuth('rider'), limit(10, 10 * 60e3, (req) =
   let out;
   const pick = await payments.chosenPhone(req.user, req.body);
   if (pick.error) return bad(res, pick.error);
+  const fresh = t.payment_method === 'momo' && await payments.freshPrompt(t.id, pick.phone);
+  if (fresh) return res.json(fresh);
   try { out = await payments.createCheckout({ user: req.user, amount: t.fare - (t.discount || 0) + (t.goods_total || 0), purpose: 'trip', tripId: t.id, method: t.payment_method, baseUrl: baseUrl(req), phone: pick.phone }); }
   catch (e) { if (e instanceof payments.PaymentsUnavailable) return bad(res, e.message, 503); throw e; }
-  if (out.demo) await rt.broadcast(t.id);
+  if (out.demo || out.pending) await rt.broadcast(t.id);
   res.json(out);
 }));
 
@@ -1508,7 +1510,9 @@ r.post('/trips/:id/complete', auth.requireAuth('driver'), wrap(async (req, res) 
   review.afterTrip({ ...t, driver_id: req.user.id }).catch(() => {});
   if (t.plan_id) require('./school').afterCompleted({ ...t, driver_id: req.user.id }).catch(console.error);
   if (t.company_id && t.payment_method === 'business') biz.notifyLow({ id: t.company_id }).catch(() => {});
+  const prompt = payments.autoPrompt({ ...t, payment_status: 'pending' }).catch((e) => console.error('auto prompt', e.message));   // the Mobile Money PIN prompt, straight away
   await rt.broadcast(t.id);
+  prompt.then(() => (payments.autoPrompts(t) ? rt.broadcast(t.id) : null)).catch(() => {});
   places.learnFromTrip(t.id).catch((e) => console.error('learn places:', e.message));
   for (const b of bonuses) rt.notify(req.user.id, 'toast', { text: `🎉 Bonus reached: ${b.title}. UGX ${b.reward.toLocaleString()} added to your balance.` });
   if (settled && settled.referral && settled.referral.referrerReward) {
@@ -1645,6 +1649,7 @@ async function paymentSettled(p) {
   rt.notify(p.user_id, 'payment:update', { txRef: p.tx_ref, status: 'successful', purpose: p.purpose });
 }
 r.paymentSettled = paymentSettled;
+payments.onTripPaymentFailed((id) => rt.broadcast(id).catch(() => {}));
 // A Relworx payout finished: tell the driver (and refresh admin).
 function payoutSettled(w) {
   rt.notify(w.driver_id, 'toast', { text: w.status === 'paid' ? `UGX ${Number(payouts.net(w)).toLocaleString()} sent to your Mobile Money 💸` : 'Your cash out didn’t go through. The money is back in your balance.' });

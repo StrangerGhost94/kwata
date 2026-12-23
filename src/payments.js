@@ -216,6 +216,42 @@ async function relworxRequest({ user, amount, purpose, tripId, payer, companyId 
   return { pending: true, tx_ref, phone, amount };
 }
 
+// The PIN prompt for a Mobile Money trip goes out by itself the moment the trip ends: the rider chose
+// Mobile Money when they booked, so they only approve it on their phone. If it can't be sent, the reason is
+// kept on a failed payment, and the rider's screen shows it with "Try again".
+const autoPrompts = (t) => relworx() && t.payment_method === 'momo' && !t.merchant && t.payment_status !== 'paid';
+async function autoPrompt(t) {
+  if (!autoPrompts(t)) return;
+  const user = await db.one('SELECT * FROM users WHERE id = $1', [t.rider_id]);
+  const amount = Math.round(t.fare - (t.discount || 0) + (t.goods_total || 0));
+  try { await createCheckout({ user, amount, purpose: 'trip', tripId: t.id, method: 'momo' }); }
+  catch (e) {
+    if (!(e instanceof PaymentsUnavailable)) console.error('auto prompt', e.message);
+    const tried = await db.one("SELECT tx_ref FROM payments WHERE trip_id = $1 AND purpose = 'trip'", [t.id]);
+    if (!tried) await db.query("INSERT INTO payments(tx_ref, user_id, purpose, trip_id, amount, status, message, provider) VALUES ($1,$2,'trip',$3,$4,'failed',$5,'flytte')", [refFor('trip'), user.id, t.id, amount, e instanceof PaymentsUnavailable ? e.message : 'unreachable']);
+  }
+}
+// A prompt sent in the last minute to the same number is still on the phone: use it instead of another one.
+async function freshPrompt(tripId, phone) {
+  const p = await db.one("SELECT * FROM payments WHERE trip_id = $1 AND purpose = 'trip' AND provider = 'relworx' AND status = 'pending' AND provider_internal IS NOT NULL AND created_at > NOW() - INTERVAL '60 seconds' ORDER BY created_at DESC LIMIT 1", [tripId]);
+  return p && (!phone || p.phone === phone) ? { pending: true, tx_ref: p.tx_ref, phone: p.phone, amount: p.amount } : null;
+}
+// How the latest prompt for a finished, unpaid Mobile Money trip is going (loadTrip's pay_last), for both apps.
+const PROMPT_SECS = 180;   // after this without an answer, offer to send it again
+const FAILED = 'The payment didn’t go through. Check your balance and PIN, then try again.';
+function promptState(t) {
+  if (t.status !== 'completed' || t.payment_status === 'paid' || t.payment_method !== 'momo') return null;
+  const p = t.pay_last;
+  if (!p) return autoPrompts(t) && Date.now() - new Date(t.completed_at).getTime() < 30e3 ? { state: 'sending' } : null;
+  if (p.status === 'pending') return { state: p.age < PROMPT_SECS ? 'waiting' : 'stale', secs: Math.max(0, Math.round(PROMPT_SECS - p.age)), txRef: p.ref, phone: p.phone };
+  if (p.status === 'expired') return { state: 'stale', phone: p.phone };
+  if (p.status === 'failed') return { state: 'failed', phone: p.phone, message: p.provider === 'flytte' && p.message !== 'unreachable' ? p.message : p.message === 'unreachable' ? 'We couldn’t reach Mobile Money just now. Try again in a moment.' : FAILED };
+  return null;
+}
+// Told whenever a trip's payment fails, so both screens follow.
+let tripPaymentFailed = () => {};
+const onTripPaymentFailed = (fn) => { tripPaymentFailed = fn; };
+
 // Card payment: Relworx gives a link to its own Visa/Mastercard page, which the app opens; Relworx sends the payer back to /api/payments/relworx/return (set as "Auto Return" on the
 // business account), and the webhook and background check confirm it too.
 async function relworxCardSession({ user, amount, purpose, tripId, companyId }) {
@@ -304,6 +340,7 @@ async function relworxVerify(p) {
   if (status === 'failed' || status === 'cancelled' || status === 'declined') {
     const message = String(d.message || 'The payment didn’t go through.').slice(0, 200);
     await db.query("UPDATE payments SET status = 'failed', message = $2 WHERE tx_ref = $1 AND status = 'pending'", [p.tx_ref, message]);
+    if (p.purpose === 'trip' && p.trip_id) tripPaymentFailed(p.trip_id);
     return { ok: false, reason: 'failed', message };
   }
   return { ok: false, reason: 'pending' };
@@ -350,4 +387,4 @@ function webhookAuthentic(req) {
   return FLW_HASH.length > 0 && got.length === want.length && crypto.timingSafeEqual(got, want);
 }
 
-module.exports = { feeOf, relworxCall, relworxAccount: () => RW_ACC, NET_PREFIX, chosenPhone, enabled, relworx, relworxCards, momoName, cards, checkPending, demo, available, PaymentsUnavailable, createCheckout, verifyAndApply, webhookAuthentic, _applyPayment: applyPayment };
+module.exports = { feeOf, relworxCall, relworxAccount: () => RW_ACC, NET_PREFIX, chosenPhone, enabled, relworx, relworxCards, momoName, cards, checkPending, autoPrompts, autoPrompt, freshPrompt, promptState, onTripPaymentFailed, demo, available, PaymentsUnavailable, createCheckout, verifyAndApply, webhookAuthentic, _applyPayment: applyPayment };
