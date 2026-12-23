@@ -2,11 +2,11 @@
 (function () {
   const root = document.getElementById('root');
   // Each section and the staff permission it needs (src/staff.js). Staff only see what their role allows.
-  const ALL_TABS = [['overview', 'Overview', 'view'], ['find', 'Find', 'view'], ['drivers', 'Drivers', 'drivers.view'], ['checks', 'Photo & plate checks', 'drivers.manage'], ['driverRules', 'Driver rules', 'settings.view'],
+  const ALL_TABS = [['overview', 'Overview', 'view'], ['performance', 'Performance', 'performance'], ['find', 'Find', 'view'], ['drivers', 'Drivers', 'drivers.view'], ['checks', 'Photo & plate checks', 'drivers.manage'], ['driverRules', 'Driver rules', 'settings.view'],
     ['riders', 'Riders', 'riders.view'], ['trips', 'Trips', 'trips.view'], ['pricing', 'Pricing', 'settings.view'], ['promos', 'Promotions', 'settings.view'], ['companies', 'Business', 'business.view'],
     ['help', 'Customer help', 'help'], ['safety', 'Safety', 'help'], ['payouts', 'Payouts', 'money'], ['money', 'Payments', 'money'], ['exports', 'Reports & exports', 'export'],
     ['staff', 'Staff', 'staff'], ['audit', 'Audit log', 'staff']];
-  const ICON = { overview: 'chart', find: 'search', drivers: 'idcard', checks: 'camera', trips: 'list', help: 'help', riders: 'person', payouts: 'cash', safety: 'shield', driverRules: 'settings', pricing: 'tag', promos: 'gift', companies: 'work', money: 'wallet', exports: 'receipt', staff: 'person', audit: 'lock' };
+  const ICON = { overview: 'chart', performance: 'chart', find: 'search', drivers: 'idcard', checks: 'camera', trips: 'list', help: 'help', riders: 'person', payouts: 'cash', safety: 'shield', driverRules: 'settings', pricing: 'tag', promos: 'gift', companies: 'work', money: 'wallet', exports: 'receipt', staff: 'person', audit: 'lock' };
   let me = null, perms = [], TABS = [], MTABS = [], MORE = [];
   const can = (p) => perms.includes(p);
   let fitRaf = 0;
@@ -79,7 +79,7 @@
     window.scrollTo(0, 0);
     const main = K.$('#main');
     main.innerHTML = K.skeleton('title-list', 5);
-    ({ overview, find, drivers, checks, driverRules, riders, trips, pricing, promos, companies, help, safety, payouts, money, exports, staff: staffTab, audit }[tab] || overview)(main).then(() => viewOnly(main)).catch((e) => { main.innerHTML = `<p class="error">${K.esc(e.message)}</p>`; });
+    ({ overview, performance: performanceTab, find, drivers, checks, driverRules, riders, trips, pricing, promos, companies, help, safety, payouts, money, exports, staff: staffTab, audit }[tab] || overview)(main).then(() => viewOnly(main)).catch((e) => { main.innerHTML = `<p class="error">${K.esc(e.message)}</p>`; });
   }
 
   // Settings and business accounts are read-only for staff whose role can't change them.
@@ -943,6 +943,96 @@
   }
 
   // ---------- Reports and exports ----------
+  // ---------- Performance: how the business is doing, against the time before and against the plan ----------
+  let perfDays = 30;
+  async function performanceTab(main) {
+    const old = K.$('.perf', main); if (old) old.style.opacity = '.5';   // keep the page still while new dates load
+    const r = await K.api(`/admin/performance?days=${perfDays}`);
+    if (tab !== 'performance') return;
+    const n = r.now, b = r.before, dash = '–';
+    const num = (v, u) => (v == null ? dash : u === 'ugx' ? K.ugx(v) : u === '%' ? `${v}%` : Number(v).toLocaleString());
+    const day = (d) => new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'Africa/Kampala' });
+    // A number with its change against the time before. up: true when more is better, false when less is.
+    // Percentages are compared in points, everything else in percent.
+    const tile = (label, v, was, up, show = (x) => num(x)) => {
+      let change = '';
+      if (was !== undefined) {
+        const pts = show(1) === '1%';
+        if (v == null || was == null || (!was && !pts)) change = '<span class="small muted">nothing to compare yet</span>';
+        else {
+          const d = pts ? Math.round((v - was) * 10) / 10 : Math.round((100 * (v - was)) / Math.abs(was));
+          change = `<span class="small pf-d${d ? ((d > 0) === up ? ' good' : ' bad') : ''}">${d > 0 ? '▲' : d < 0 ? '▼' : '='} ${Math.abs(d)}${pts ? ' points' : '%'}</span> <span class="small muted">vs ${show(was)}</span>`;
+        }
+      }
+      return `<div class="kpi"><span class="small muted">${label}</span><b>${v == null ? dash : show(v)}</b>${change}</div>`;
+    };
+    const ugx = (v) => (v < 0 ? '−' : '') + K.ugx(Math.abs(v)), pc = (v) => `${v}%`, secs = (v) => (v < 90 ? `${v} sec` : `${Math.round(v / 6) / 10} min`), min = (v) => `${v} min`;
+    const money = [['Commission', n.commission, `${r.commissionPct}% of fares`], ['Flytte Pass sales', n.passes, ''], ['Cash-out fees from drivers', n.cashoutFees, ''], ['Rider discounts', -n.discounts, 'Flytte pays these, not the driver'],
+      ['Invite rewards', -n.rewards, ''], ['Driver bonuses', -n.bonuses, ''], ['Refunds', -n.refunds, ''], ['Payment fees', -n.fees, 'Relworx, in and out']].filter(([k, v]) => v || k === 'Commission');
+    const newish = r.plan.since && Date.now() - new Date(r.plan.since).getTime() < 60 * 864e5;
+    main.innerHTML = `<div class="perf">
+      <div class="row pf-top"><h1 class="grow">Performance</h1><button class="btn btn-sm no-print" id="pfPrint">Print or save as PDF</button></div>
+      <p class="small muted">${day(r.from)} to ${day(r.to)}, compared with the ${r.days} days before.</p>
+      <div class="row no-print pf-days" role="group" aria-label="Period">${[7, 30, 90].map((d) => `<button class="btn btn-sm" data-days="${d}" aria-pressed="${d === r.days}">Last ${d} days</button>`).join('')}</div>
+      <div class="kpis">${tile('Completed trips', n.trips, b.trips, true)}${tile('Rider spend', n.fares, b.fares, true, ugx)}${tile('Left after direct costs', n.left, b.left, true, ugx)}${tile('Requests that got a driver', n.servedPct, b.servedPct, true, pc)}</div>
+      <div class="card pf-card"><h2>Trips a day</h2><div id="pfDaily"></div></div>
+
+      <h2>Against the plan</h2>
+      <p class="small muted">The plan expects each number to be within ${r.plan.tolerance}% after the first 60 days.${newish ? ' It’s still early, so treat these as a guide.' : ''}</p>
+      <div class="table-wrap"><table><thead><tr><th>What</th><th>Plan</th><th>Now</th><th>Difference</th><th>Result</th></tr></thead><tbody>${r.plan.rows.map((x) => `<tr><td><b>${x.label}</b></td><td>${x.max ? 'up to ' : ''}${num(x.plan, x.unit)}</td><td>${num(x.actual, x.unit)}</td><td>${x.off == null ? dash : `${x.off > 0 ? '+' : x.off < 0 ? '−' : ''}${Math.abs(x.off)}%`}</td>
+        <td>${x.ok == null ? '<span class="muted">No trips yet</span>' : x.ok ? '<span class="badge ok">✓ On plan</span>' : '<span class="badge bad">! Off plan</span>'}</td></tr>`).join('')}</tbody></table></div>
+
+      <h2>Money</h2>
+      <div class="table-wrap"><table class="pf-money"><thead><tr><th>Line</th><th>Amount</th><th>Note</th></tr></thead><tbody>${money.map(([k, v, note]) => `<tr><td>${k}</td><td class="n">${ugx(v)}</td><td class="small muted">${note}</td></tr>`).join('')}
+        <tr><td><b>Left after direct costs</b></td><td class="n"><b>${ugx(n.left)}</b></td><td class="small muted">Before salaries, marketing, licences and hosting</td></tr></tbody></table></div>
+      <div class="kpis"><div class="kpi"><span class="small muted">Commission drivers owe now</span><b>${K.ugx(r.owed.total)}</b><span class="small muted">${r.owed.drivers} driver${r.owed.drivers === 1 ? '' : 's'}</span></div>
+        <div class="kpi"><span class="small muted">Trips riders haven’t paid yet</span><b>${K.ugx(r.unpaid.total)}</b><span class="small muted">${r.unpaid.trips} trip${r.unpaid.trips === 1 ? '' : 's'}</span></div></div>
+
+      <h2>Riders and drivers</h2>
+      <div class="kpis">${tile('Riders who took a trip', n.riders, b.riders, true)}${tile('New riders', n.newRiders, b.newRiders, true)}${tile('New riders who came back', n.newRidersBackPct, b.newRidersBackPct, true, pc)}${tile('Drivers who did a trip', n.drivers, b.drivers, true)}
+        ${tile('Typical time to find a driver', n.acceptSecs, b.acceptSecs, false, secs)}${tile('Typical wait for pickup', n.pickupMins, b.pickupMins, false, min)}${tile('Average driver rating', n.rating)}</div>
+
+      <h2>Where riders found nobody</h2>
+      <p class="small muted">${n.unserved ? `${n.unserved} of ${n.asked} requests ended without a driver, or the rider gave up waiting. Sign up or send drivers here first.` : 'Every request got a driver in this period.'}</p>
+      ${r.gaps.length ? `<div class="table-wrap"><table><thead><tr><th>Area</th><th>No driver</th><th>All requests</th><th>Riders</th><th></th></tr></thead><tbody>${r.gaps.map((g) => `<tr><td><b>${K.esc(g.name || 'Unnamed place')}</b></td><td>${g.unserved}</td><td>${g.asked}</td><td>${g.riders}</td><td><a class="no-print" target="_blank" rel="noopener" href="https://www.google.com/maps?q=${Number(g.lat)},${Number(g.lng)}">Map</a></td></tr>`).join('')}</tbody></table></div>
+      <div class="card pf-card"><h2>When it happens</h2><p class="small muted">Requests with no driver, by hour of the day.</p><div id="pfHours"></div></div>` : ''}</div>`;
+    main.querySelectorAll('[data-days]').forEach((x) => x.onclick = () => { perfDays = +x.dataset.days; performanceTab(main).catch((e) => K.toast(e.message)); });
+    K.$('#pfPrint').onclick = () => window.print();
+    columns(K.$('#pfDaily'), r.series.map((x) => ({ label: day(x.day), value: x.trips, more: `${K.ugx(x.commission)} commission` })), 'trips', ['Day', 'Trips']);
+    const hr = (h) => `${h % 12 || 12}${h < 12 ? 'am' : 'pm'}`;
+    if (r.gaps.length) columns(K.$('#pfHours'), r.hours.map((x) => ({ label: hr(x.h), tip: `${hr(x.h)} to ${hr((x.h + 1) % 24)}`, value: x.unserved, more: `of ${x.asked} requests` })), 'without a driver', ['Hour', 'No driver']);
+  }
+
+  // A plain column chart: one series, one axis. Hover, tap or arrow keys show each value; the same
+  // numbers are in the table underneath.
+  function columns(el, rows, unit, heads) {
+    const max = Math.max(...rows.map((x) => x.value));
+    const step = [1, 2, 5].flatMap((m) => [0, 1, 2, 3, 4, 5].map((p) => m * 10 ** p)).sort((a, b) => a - b).find((s) => s * 4 >= max) || 1;
+    const top = Math.max(step, Math.ceil(max / step) * step), ticks = []; for (let v = 0; v <= top; v += step) ticks.push(v);
+    const every = Math.ceil(rows.length / 6), best = rows.findIndex((x) => x.value === max);
+    el.className = 'cols';
+    el.innerHTML = `<div class="cols-plot" tabindex="0" role="img" aria-label="Column chart. The highest is ${max} ${unit}, ${K.esc(rows[best].tip || rows[best].label)}. Use the arrow keys to read each value.">
+        ${ticks.map((v) => `<i class="cols-grid" style="bottom:${(100 * v) / top}%"><span>${v.toLocaleString()}</span></i>`).join('')}
+        <div class="cols-bars">${rows.map((x, i) => `<div class="cols-hit" data-i="${i}"><b style="height:${(100 * x.value) / top}%">${max && i === best ? `<em>${x.value.toLocaleString()}</em>` : ''}</b></div>`).join('')}</div><div class="cols-tip hidden" role="status"></div></div>
+      <div class="cols-x">${rows.map((x, i) => `<span>${i % every === 0 ? K.esc(x.label) : ''}</span>`).join('')}</div>
+      <details class="no-print"><summary class="small">Show as a table</summary><table><thead><tr><th>${heads[0]}</th><th>${heads[1]}</th><th></th></tr></thead><tbody>${rows.map((x) => `<tr><td>${K.esc(x.tip || x.label)}</td><td>${x.value.toLocaleString()}</td><td class="small muted">${K.esc(x.more)}</td></tr>`).join('')}</tbody></table></details>`;
+    const plot = K.$('.cols-plot', el), tip = K.$('.cols-tip', el), hits = [...el.querySelectorAll('.cols-hit')];
+    let at = -1;
+    const pick = (i) => {
+      hits.forEach((h, j) => h.classList.toggle('on', j === i)); at = i;
+      tip.classList.toggle('hidden', i < 0); if (i < 0) return;
+      const x = rows[i]; tip.innerHTML = '<b></b><span></span><span></span>';
+      tip.children[0].textContent = `${x.value.toLocaleString()} ${unit}`; tip.children[1].textContent = x.tip || x.label; tip.children[2].textContent = x.more;
+      const w = plot.clientWidth, c = hits[i].offsetLeft + hits[i].offsetWidth / 2 + hits[i].parentElement.offsetLeft;
+      tip.style.left = Math.min(Math.max(0, c - tip.offsetWidth / 2), w - tip.offsetWidth) + 'px';
+    };
+    plot.onpointermove = plot.onpointerdown = (e) => { const h = e.target.closest('.cols-hit'); if (h) pick(+h.dataset.i); };
+    plot.onpointerleave = () => pick(-1);
+    plot.onfocus = () => { if (at < 0 && plot.matches(':focus-visible')) pick(rows.length - 1); };
+    plot.onblur = () => pick(-1);
+    plot.onkeydown = (e) => { const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (d) { e.preventDefault(); pick(Math.min(rows.length - 1, Math.max(0, at + d))); } };
+  }
+
   async function exports(main) {
     const today = new Date(Date.now() + 3 * 3600e3).toISOString().slice(0, 10);
     const monthAgo = new Date(Date.now() + 3 * 3600e3 - 30 * 86400e3).toISOString().slice(0, 10);
@@ -1042,7 +1132,7 @@
       };
     };
   }
-  const PERM_ROWS = [['view', 'Overview, live map, find people'], ['drivers.manage', 'Approve, suspend and add drivers'], ['drivers.docs', 'See ID and permit documents'], ['riders.block', 'Block riders and drivers'],
+  const PERM_ROWS = [['view', 'Overview, live map, find people'], ['performance', 'Performance: trips, money and results against the plan'], ['drivers.manage', 'Approve, suspend and add drivers'], ['drivers.docs', 'See ID and permit documents'], ['riders.block', 'Block riders and drivers'],
     ['users.manage', 'Edit accounts, sign out of all phones'], ['users.password', 'Reset passwords'], ['trips.manage', 'Cancel a stuck trip'], ['help', 'Customer help and SOS'], ['refund', 'Refund trips'],
     ['wallet.adjust', 'Change wallets and driver balances'], ['money', 'Payments and driver cash outs'], ['export', 'Download reports'], ['settings', 'Pricing, commission, driver rules, promotions'],
     ['business.manage', 'Business account credit'], ['staff', 'Staff and the audit log']];

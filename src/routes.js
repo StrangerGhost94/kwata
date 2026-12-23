@@ -2026,6 +2026,12 @@ r.get('/admin/stats', admin, staff.need('view'), wrap(async (req, res) => {
   });
 }));
 
+// How the business is doing (src/performance.js): the last 7, 30 or 90 days against the same time before.
+r.get('/admin/performance', admin, staff.need('performance'), wrap(async (req, res) => {
+  const days = [7, 30, 90].includes(Number(req.query.days)) ? Number(req.query.days) : 30;
+  res.json(await require('./performance').report(days));
+}));
+
 r.get('/admin/live', admin, staff.need('view'), wrap(async (req, res) => {
   const { rows } = await db.query("SELECT id FROM trips WHERE status IN ('requested','accepted','arrived','in_progress') ORDER BY id DESC LIMIT 100");
   const trips = [];
