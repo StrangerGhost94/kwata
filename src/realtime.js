@@ -15,7 +15,6 @@ const AWAY_MS = 15 * 60e3; // a locked phone with ride alerts stays online this 
 let io;
 const drivers = new Map(); // userId -> live state
 const offers = new Map();  // tripId -> { tried:Set, current, timer }
-const chats = new Map();   // tripId -> [{ from, text, at }] (kept in memory for the trip)
 
 const ACTIVE = ['accepted', 'arrived', 'in_progress'];
 
@@ -185,6 +184,16 @@ function schoolAlert(t, moment) {
   dtools.push(t.rider_id, { app: 'rider', type: moment, tag: `trip-${t.id}`, title: msg[0], body: msg[1], tripId: t.id }, { ttl: 3600, urgency: 'high' }).catch(() => {});
 }
 
+// A chat message reaches the other person's lock screen when Flytte isn't on their screen.
+function chatAlert(t, m) {
+  const toRider = m.from === 'driver', to = toRider ? t.rider_id : t.driver_id;
+  if (review.isDemo(to)) return;
+  const d = !toRider && drivers.get(to);
+  const room = io.sockets.adapter.rooms.get(`user:${to}`);
+  if (toRider ? !riderAway(to) : room && d && d.visible !== false) return;
+  dtools.push(to, { app: toRider ? 'rider' : 'driver', type: 'chat', tag: `chat-${t.id}`, title: m.name, body: m.text.slice(0, 160), tripId: t.id }, { ttl: 900, urgency: 'high' }).catch(() => {});
+}
+
 function nightShareAlert(t) { riderAlert(t, 'night_share'); }
 
 async function broadcast(tripId) {
@@ -199,7 +208,6 @@ async function broadcast(tripId) {
   else if (t.status === 'cancelled' && t.cancelled_by === 'driver') riderAlert(t, 'driver_cancelled');
   if (['completed', 'cancelled', 'no_drivers'].includes(t.status)) setTimeout(() => riderSent.delete(t.id), 30 * 60e3);
   else if (t.status === 'requested') riderSent.delete(t.id);   // re-requested after a driver cancelled
-  if (['completed', 'cancelled', 'no_drivers'].includes(t.status)) setTimeout(() => chats.delete(t.id), 10 * 60e3);
   const ld = t.driver_id && drivers.get(t.driver_id);
   if (ld && ld.tripId === t.id) { ld.tripStatus = t.status; ld.drop = { lat: t.drop_lat, lng: t.drop_lng }; ld.pickup = { lat: t.pickup_lat, lng: t.pickup_lng }; ld.trip = t; }
   if (!t.merchant) liveActivity.onTrip(t, ld);   // the trip on the rider's iPhone lock screen
@@ -215,6 +223,13 @@ function notify(userId, event, payload) {
 }
 
 // ---------- Dispatch ----------
+// Drivers looking at another trip's offer right now. Each driver is asked about one trip at a time.
+function heldDrivers(tripId) {
+  const held = new Set();
+  for (const [tid, st] of offers) if (tid !== tripId && st.current) held.add(st.current);
+  return held;
+}
+
 async function candidates(trip, tried) {
   const s = await getSettings();
   const pickup = { lat: trip.pickup_lat, lng: trip.pickup_lng };
@@ -266,37 +281,66 @@ async function candidates(trip, tried) {
   return list;
 }
 
+const SEARCH_SECS = 180, RETRY_MS = 8000;
+// A driver is free to be asked again (declined, let it pass, or the rider cancelled): riders already
+// waiting are tried now instead of at their next retry.
+function wakeWaiting() {
+  setImmediate(() => {
+    for (const [id, st] of offers) if (!st.current && !st.working && st.timer) dispatch(id).catch(console.error);
+  });
+}
+// Finds the next driver for a waiting trip. A trip is only worked on by one call at a time, and if one
+// fails (a database hiccup, say) the search picks up again by itself.
 async function dispatch(tripId, excludeDriverId) {
-  const trip = await db.one('SELECT * FROM trips WHERE id = $1', [tripId]);
-  if (!trip || trip.status !== 'requested') return clearOffer(tripId);
   let state = offers.get(tripId);
   if (!state) { state = { tried: new Set(), current: null, timer: null, exclude: excludeDriverId }; offers.set(tripId, state); }
+  else if (excludeDriverId) state.exclude = excludeDriverId;
+  if (state.working) return;
+  state.working = true;
+  try { await dispatchStep(tripId, state); } catch (e) {
+    clearTimeout(state.timer); state.current = null;
+    if (offers.get(tripId) === state) state.timer = setTimeout(() => dispatch(tripId).catch(console.error), 5000);
+    throw e;
+  } finally { state.working = false; }
+}
+
+async function dispatchStep(tripId, state) {
+  clearTimeout(state.timer);
+  const trip = await db.one('SELECT * FROM trips WHERE id = $1', [tripId]);
+  if (!trip || trip.status !== 'requested') return clearOffer(tripId);
   if (state.exclude) state.tried.add(state.exclude);
 
-  const list = await candidates(trip, state.tried);
+  const s = await getSettings();
+  const found = await candidates(trip, state.tried);
+  const full = found.length ? await loadTrip(tripId) : null;
+  if (offers.get(tripId) !== state) return;   // cancelled while we were looking
+  // From here to `state.current = ...` nothing waits, so two trips can never pick the same driver.
+  const held = heldDrivers(tripId);
+  const list = found.filter((x) => !held.has(x.id));
   if (!list.length) {
-    // Nobody free right now. Keep searching for up to 3 minutes, then give up.
-    const age = (Date.now() - new Date(trip.created_at).getTime()) / 1000;
-    if (age > 180) {
+    // Nobody free right now. Keep searching for up to 3 minutes, then give up. The clock restarts when
+    // a driver cancels, so a rider isn't dropped because of how long ago they booked.
+    const age = (Date.now() - new Date(trip.search_started_at || trip.created_at).getTime()) / 1000;
+    if (age > SEARCH_SECS) {
       clearOffer(tripId);
       await db.query("UPDATE trips SET status = 'no_drivers' WHERE id = $1 AND status = 'requested'", [tripId]);
       await broadcast(tripId);
       return;
     }
     state.current = null;
+    if (!state.retryAt) state.retryAt = Date.now() + RETRY_MS;   // kept when woken early, so everyone does get asked again
     state.timer = setTimeout(() => {
+      state.retryAt = null;
       state.tried.clear(); // give everyone another chance
       if (state.exclude) state.tried.add(state.exclude);
       dispatch(tripId).catch(console.error);
-    }, 8000);
+    }, Math.max(0, state.retryAt - Date.now()));
     return;
   }
 
-  const s = await getSettings();
   const next = list[0];
   state.tried.add(next.id);
   state.current = next.id;
-  const full = await loadTrip(tripId);
   // A driver reached through a ride alert needs a little longer to unlock the phone.
   const secs = next.away ? Math.max(s.offerTimeoutSec, 40) : s.offerTimeoutSec;
   const offer = { ...view(full, 'driver'), pickupKm: Math.round(next.km * 10) / 10, expiresIn: secs, queued: next.queued };
@@ -317,9 +361,10 @@ async function dispatch(tripId, excludeDriverId) {
     }, { ttl: secs }).catch(() => {});
   }
   state.timer = setTimeout(() => {
+    state.current = null;
     notify(next.id, 'trip:offer_expired', { id: tripId });
     dtools.logEvent(next.id, tripId, 'offer_missed');
-    dispatch(tripId).catch(console.error);
+    dispatch(tripId).catch(console.error).finally(wakeWaiting);
   }, secs * 1000);
 }
 
@@ -330,6 +375,7 @@ function clearOffer(tripId) {
     if (st.current) notify(st.current, 'trip:offer_expired', { id: tripId });
   }
   offers.delete(tripId);
+  if (st && st.current) wakeWaiting();
 }
 
 async function respond(driverId, tripId, accept) {
@@ -337,7 +383,7 @@ async function respond(driverId, tripId, accept) {
   if (!st || st.current !== driverId) return { ok: false, error: 'This request is no longer available.' };
   clearTimeout(st.timer);
   dtools.logEvent(driverId, tripId, accept ? 'offer_accepted' : 'offer_declined');
-  if (!accept) { dispatch(tripId).catch(console.error); return { ok: true }; }
+  if (!accept) { st.current = null; dispatch(tripId).catch(console.error).finally(wakeWaiting); return { ok: true }; }
 
   const row = await db.one(
     "UPDATE trips SET driver_id = $1, status = 'accepted', accepted_at = NOW() WHERE id = $2 AND status = 'requested' RETURNING id, rider_id",
@@ -432,12 +478,12 @@ function init(server) {
       if (!t || !ACTIVE.includes(t.status) || (t.rider_id !== u.id && t.driver_id !== u.id)) {
         return cb && cb({ ok: false, error: 'Chat is only open during a trip.' });
       }
-      const m = { tripId: t.id, from: t.rider_id === u.id ? 'rider' : 'driver', name: u.name.split(' ')[0], text: msg, at: new Date().toISOString() };
-      const list = chats.get(t.id) || [];
-      list.push(m); if (list.length > 100) list.shift();
-      chats.set(t.id, list);
+      const from = t.rider_id === u.id ? 'rider' : 'driver';
+      const row = await db.one('INSERT INTO trip_messages(trip_id, sender, name, body) VALUES ($1,$2,$3,$4) RETURNING created_at', [t.id, from, firstName(u.name), msg]);
+      const m = { tripId: t.id, from, name: firstName(u.name), text: msg, at: new Date(row.created_at).toISOString() };
       notify(t.rider_id, 'chat:message', m);
       notify(t.driver_id, 'chat:message', m);
+      chatAlert(t, m);
       cb && cb({ ok: true, message: m });
     });
     if (u.role === 'admin') socket.join('admin');
@@ -482,6 +528,7 @@ function init(server) {
         if (on && !d.lat) return cb && cb({ ok: false, error: 'We need your position before you can go online.' });
         d.online = !!on;
         if (!d.online) d.home = null;
+        saveDriver(u.id, true);
         cb && cb({ ok: true, online: d.online });
         review.driverOnline(u.id, d.online);
         // pick up any riders already waiting nearby
@@ -510,13 +557,8 @@ function init(server) {
         if (d.online && d.push) {
           // Locked phone or app in the background: stay online and reachable by ride alerts for a while.
           d.away = true; d.awaySince = Date.now();
-          clearTimeout(d.awayTimer);
-          d.awayTimer = setTimeout(() => {
-            if (!d.away || io.sockets.adapter.rooms.get(`user:${u.id}`)) return;
-            d.online = false; d.away = false; d.home = null;
-            dtools.push(u.id, { type: 'offline', tag: 'offline', title: 'You’re offline now', body: 'Flytte set you offline after 15 minutes away. Open the app to go online again.' }, { ttl: 3600, urgency: 'normal' }).catch(() => {});
-          }, AWAY_MS);
-        } else d.online = false; // all tabs closed and no ride alerts
+          startAwayTimer(u.id, d, AWAY_MS);
+        } else if (d.online) { d.online = false; saveDriver(u.id, true); } // all tabs closed and no ride alerts
       });
     }
   }));
@@ -524,7 +566,69 @@ function init(server) {
   return io;
 }
 
-function messages(tripId) { return chats.get(tripId) || []; }
+async function messages(tripId) {
+  const { rows } = await db.query('SELECT sender, name, body, created_at FROM trip_messages WHERE trip_id = $1 ORDER BY id DESC LIMIT 100', [tripId]);
+  return rows.reverse().map((x) => ({ tripId, from: x.sender, name: x.name, text: x.body, at: new Date(x.created_at).toISOString() }));
+}
+
+// Who is online, and where, is kept in the database too (at most once a minute per driver), so a restart
+// or a deploy doesn't quietly take drivers with a locked phone off the road.
+const SAVE_MS = 60e3;
+function saveDriver(id, now) {
+  const d = drivers.get(id);
+  if (!d || d.bot || (!now && Date.now() - (d.savedAt || 0) < SAVE_MS)) return;
+  d.savedAt = Date.now();
+  db.query('UPDATE drivers SET online = $1, last_lat = $2, last_lng = $3, last_seen_at = NOW() WHERE user_id = $4', [!!d.online, d.lat, d.lng, id]).catch((e) => console.error('save driver', e.message));
+}
+async function restoreDrivers() {
+  const { rows } = await db.query(`SELECT d.*, u.name FROM drivers d JOIN users u ON u.id = d.user_id
+    WHERE d.online AND d.status = 'approved' AND NOT u.blocked AND d.last_lat IS NOT NULL AND d.last_seen_at > NOW() - INTERVAL '15 minutes'`);
+  await db.query("UPDATE drivers SET online = FALSE WHERE online AND (last_seen_at IS NULL OR last_seen_at <= NOW() - INTERVAL '15 minutes')");
+  for (const r of rows) {
+    if (drivers.has(r.user_id)) continue;   // already reconnected
+    const { rows: act } = await db.query("SELECT id, status, pickup_lat, pickup_lng, drop_lat, drop_lng FROM trips WHERE driver_id = $1 AND status = ANY($2) ORDER BY CASE status WHEN 'in_progress' THEN 0 WHEN 'arrived' THEN 1 ELSE 2 END, id", [r.user_id, ACTIVE]);
+    const seen = new Date(r.last_seen_at).getTime();
+    const d = { online: true, away: true, visible: false, awaySince: seen, updatedAt: seen, busy: !!act[0], tripId: act[0] ? act[0].id : null, tripStatus: act[0] ? act[0].status : null, queuedTripId: act[1] ? act[1].id : null,
+      drop: act[0] ? { lat: act[0].drop_lat, lng: act[0].drop_lng } : null, pickup: act[0] ? { lat: act[0].pickup_lat, lng: act[0].pickup_lng } : null,
+      lat: r.last_lat, lng: r.last_lng, heading: null, services: String(r.services || '').split(','), name: r.name, plate: r.plate, vehicle: r.vehicle_type, woman: !!r.woman, school: !!r.school_ok, push: await dtools.hasPush(r.user_id) };
+    if (drivers.has(r.user_id)) continue;
+    drivers.set(r.user_id, d);
+    startAwayTimer(r.user_id, d, Math.max(5000, AWAY_MS - (Date.now() - seen)));
+  }
+  return rows.length;
+}
+
+// Safety net, run every few seconds: a waiting trip nobody is working on gets its search going again.
+async function resumeSearches() {
+  const { rows } = await db.query("SELECT id FROM trips WHERE status = 'requested' AND COALESCE(search_started_at, created_at) < NOW() - INTERVAL '15 seconds'");
+  for (const r of rows) if (!offers.has(r.id)) dispatch(r.id).catch(console.error);
+}
+
+// "Tell me when a driver is free": riders who found nobody hear once, when someone who could take
+// their trip is free nearby.
+async function tellWaiting() {
+  const { rows } = await db.query("SELECT * FROM trips WHERE notify_until > NOW() AND status = 'no_drivers' ORDER BY id LIMIT 200");
+  const promised = heldDrivers(0);
+  for (const t of rows) {
+    const free = (await candidates(t, new Set())).find((x) => !x.queued && !promised.has(x.id));
+    if (!free) continue;
+    promised.add(free.id);   // one free driver, one rider told
+    const mine = await db.one('UPDATE trips SET notify_until = NULL WHERE id = $1 AND notify_until IS NOT NULL RETURNING id', [t.id]);
+    if (!mine) continue;
+    const s = await getSettings(), name = ((s.services[t.service] || {}).name || 'Flytte').replace('Flytte ', '');
+    notify(t.rider_id, 'driver:free', { tripId: t.id, service: t.service });
+    if (riderAway(t.rider_id)) dtools.push(t.rider_id, { app: 'rider', type: 'driver_free', tag: `free-${t.id}`, title: `A ${name} driver is free near you`, body: `Open Flytte to request your ride to ${String(t.drop_address || 'your destination').split(',')[0]}.`, tripId: t.id }, { ttl: 600, urgency: 'high' }).catch(() => {});
+  }
+}
+
+function startAwayTimer(id, d, ms) {
+  clearTimeout(d.awayTimer);
+  d.awayTimer = setTimeout(() => {
+    if (!d.away || io.sockets.adapter.rooms.get(`user:${id}`)) return;
+    d.online = false; d.away = false; d.home = null; saveDriver(id, true);
+    dtools.push(id, { type: 'offline', tag: 'offline', title: 'You’re offline now', body: 'Flytte set you offline after 15 minutes away. Open the app to go online again.' }, { ttl: 3600, urgency: 'normal' }).catch(() => {});
+  }, ms);
+}
 
 // A driver's position, from the socket or (store app with the screen off) from POST /api/driver/location.
 function driverLocation(userId, loc = {}) {
@@ -535,6 +639,7 @@ function driverLocation(userId, loc = {}) {
   if (demoSpot) ({ lat, lng } = demoSpot);   // an app reviewer abroad drives in central Kampala
   if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -12 || lat > 6 || lng < 28 || lng > 42) return false;
   d.lat = lat; d.lng = lng; d.heading = Number(loc.heading) || null; d.updatedAt = Date.now();
+  if (d.online) saveDriver(userId);
   if (d.tripId) io.to(`trip:${d.tripId}`).emit('driver:location', { tripId: d.tripId, lat, lng, heading: d.heading });
   // About a minute away from the pickup: tell the rider to head out.
   if (d.tripId && d.tripStatus === 'accepted' && d.pickup && d.trip && d.trip.id === d.tripId) {
@@ -614,12 +719,12 @@ function updateDriverVehicle(driverId, plate) { const d = drivers.get(driverId);
 
 function forceOffline(driverId) {
   const d = drivers.get(driverId);
-  if (d) { d.online = false; d.home = null; }
+  if (d) { d.online = false; d.home = null; saveDriver(driverId, true); }
   notify(driverId, 'driver:forced_offline', {});
 }
 
 module.exports = { setWoman, setSchool, nightShareAlert,
-  init, broadcast, messages, dispatch, clearOffer, setDriverFree, respond, botDriver, moveDriver, driverLocation, loadTrip, view, notify, joinTripRoom,
+  init, broadcast, messages, restoreDrivers, resumeSearches, tellWaiting, riderAway, dispatch, clearOffer, setDriverFree, respond, botDriver, moveDriver, driverLocation, loadTrip, view, notify, joinTripRoom,
   liveDrivers, nearbyDrivers, updateDriverServices, forceOffline, setHome, driverState, markPush, updateDriverVehicle, ACTIVE,
   driversSnapshot: () => [...drivers.values()],
   get io() { return io; },

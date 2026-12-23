@@ -32,6 +32,7 @@ const PERMS = {
   'wallet.adjust': ['super', 'finance'],
   money: ['super', 'finance'],                // payouts, payments, Relworx check
   export: ['super', 'finance'],
+  performance: ['super', 'ops', 'finance'],   // how the business is doing, against the plan
   'settings.view': ['super', 'ops', 'finance'],
   settings: ['super'],                        // pricing, commission, driver rules, promotions
   'business.view': ALL,

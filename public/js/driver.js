@@ -777,6 +777,19 @@
     };
   }
 
+  // A Mobile Money or card trip the rider hasn't paid yet: they may hand over cash instead.
+  const owedCash = (t) => t.status === 'completed' && t.paymentStatus === 'pending' && ['momo', 'card'].includes(t.paymentMethod);
+  function cashReceived(t, after) {
+    const m = K.modal(`<h2>Did ${K.esc(K.first(t.rider.name))} pay you in cash?</h2>
+      <p class="muted">Only confirm once you have ${K.ugx(t.payable)} in your hand. ${t.discount ? `Flytte adds the rider’s ${K.ugx(t.discount)} discount to your balance and takes its ${K.ugx(t.commission)} commission.` : `Flytte’s ${K.ugx(t.commission)} commission comes off your balance, like any cash trip.`}</p>
+      <button class="btn btn-primary btn-block btn-lg" id="yes">Yes, I have the cash</button><button class="btn btn-block" style="margin-top:8px" data-close>Not yet</button><p class="error" role="alert"></p>`);
+    K.$('#yes', m.el).onclick = async (ev) => {
+      const b = ev.currentTarget; b.disabled = true;
+      try { await K.api(`/trips/${t.id}/cash-received`, {}); m.close(); K.toast('Marked as paid in cash'); after && after(); }
+      catch (e) { b.disabled = false; K.$('.error', m.el).textContent = e.message; }
+    };
+  }
+
   function vDone() {
     const t = S.trip;
     clearTarget();
@@ -791,6 +804,7 @@
             : `<span class="small muted">You earned</span><div class="amt">${K.ugx(t.earning)}</div><span class="small muted">${t.paymentStatus === 'paid' ? 'Added to your balance' : 'Added once the ' + customer(t) + ' pays by ' + K.PAY_LABEL[t.paymentMethod]}</span>`}
           ${t.tip ? `<span class="points-pill">💛 Tip ${K.ugx(t.tip)}${t.tipMethod === 'cash' ? ' in cash' : ''}</span>` : ''}
         </div>
+        ${owedCash(t) ? `<button class="btn btn-outline btn-block" id="gotCash" style="margin:2px 0 10px">${K.ic('cash')} They paid me in cash instead</button>` : ''}
         ${!t.driverRated ? `<h3>Rate ${K.esc(K.first(t.rider.name))}</h3>
           <div class="stars">${[1, 2, 3, 4, 5].map((n) => `<button data-n="${n}" aria-label="${n} stars" class="${n <= S.rating ? 'on' : ''}">${K.starSvg}</button>`).join('')}</div>` : ''}
       </div>
@@ -799,6 +813,7 @@
       S.rating = +b.dataset.n;
       sheet.querySelectorAll('[data-n]').forEach((x) => x.classList.toggle('on', +x.dataset.n <= S.rating));
     });
+    const gc = K.$('#gotCash'); if (gc) gc.onclick = () => cashReceived(t);
     K.$('#next').onclick = async () => {
       if (S.rating && !t.driverRated) await K.api(`/trips/${t.id}/rate`, { stars: S.rating }).catch((e) => K.toast(`Rating not saved: ${e.message}`, 4000));
       S.rating = 0; routedFor = null;
@@ -849,6 +864,7 @@
   }
   function openChat() {
     S.chatOpen = true; S.unread = 0;
+    K.api(`/trips/${S.trip.id}/messages`).then((m) => { S.messages = m; if (S.chatOpen) drawChat(); }).catch(() => {});   // anything missed while the phone was asleep
     const r = S.trip.rider;
     const page = document.createElement('div');
     page.className = 'page push-in'; page.style.zIndex = 870;
@@ -1277,8 +1293,10 @@
     const mm = K.modal(`<div class="help-sheet"><h2>Trip help</h2>
       <p class="small muted">${K.when(t.createdAt)} · ${K.esc(String(t.pickup.address).split(',')[0])} → ${K.esc(String(t.drop.address).split(',')[0])}</p>
       ${t.status === 'completed' ? `<div class="kv"><span>You earned</span><b>${K.ugx(t.earning)}</b></div>` : ''}
+      ${owedCash(t) ? `<div class="card small" style="margin-top:10px"><b>Not paid yet</b><br>The rider hasn’t paid by ${K.PAY_LABEL[t.paymentMethod]}. We’ve reminded them.<button class="btn btn-sm btn-dark btn-block" data-cash style="margin-top:10px">They paid me in cash</button></div>` : ''}
       <div data-step><div class="set-card list" style="margin-top:12px">${Object.entries(kinds).map(([k, l]) => `<button class="set-row" data-kind="${k}"><span class="grow"><b>${K.esc(l)}</b></span>${K.ic('chev', 'sm')}</button>`).join('')}</div>${list}</div>
       <button class="btn btn-ghost btn-block" style="margin-top:10px" data-close>Close</button></div>`);
+    const cashB = K.$('[data-cash]', mm.el); if (cashB) cashB.onclick = () => { mm.close(); cashReceived(t); };
     const step = K.$('[data-step]', mm.el);
     step.querySelectorAll('[data-kind]').forEach((b) => b.onclick = () => {
       const kind = b.dataset.kind, lost = kind === 'lost_item';

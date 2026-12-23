@@ -118,6 +118,11 @@
     sock.on('driver:location', (p) => { if (S.trip && p.tripId === S.trip.id) moveDriver(p); });
     sock.on('toast', (m) => { if (m.arrived && S.view === 'trip' && S.trip && S.trip.id === m.tripId) return; K.toast(m.text); });
     sock.on('chat:message', onChat);
+    // "Tell me when a driver is free": someone is. Offer to ask again straight away.
+    sock.on('driver:free', ({ tripId, service }) => {
+      if (S.view === 'none' && S.trip && S.trip.id === tripId) { S.trip.waiting = false; S.trip.freeNow = true; K.hapticNotify('SUCCESS'); chime(); vNone(); return; }
+      K.toast(`A ${svcName(service).replace('Flytte ', '')} driver is free near you. Request your ride now.`, 7000);
+    });
     sock.on('connect', async () => { sock.emit('rider:visible', document.visibilityState === 'visible'); const a = await K.api('/trips/active').catch(() => null); if (a) onTrip(a); });
     // Trip alerts go to the lock screen only while Flytte isn't on screen.
     let hiddenAt = 0;
@@ -1056,9 +1061,17 @@
       btn.disabled = false; btn.textContent = `Request ${svcName(S.service)}`;
       if (e.code === 'WALLET_LOCK' || e.code === 'WALLET_SETUP') { book(); return; }   // the pass ran out: ask again
       if (e.code === 'NEED_REASON') { S.tripReason = null; const c2 = bizCompanies('business')[0]; if (c2) c2.requireReason = true; book(); return; }
+      if (e.code === 'UNPAID_TRIP') { if (await openUnpaid()) { K.toast(e.message, 5000); return; } }
       if (/Prices have just changed/.test(e.message)) { K.toast(e.message, 5000); refreshQuote(); return; }
       err.textContent = e.message;
     }
+  }
+
+  // A finished Mobile Money or card trip still to be paid: show it, ready to pay.
+  async function openUnpaid() {
+    const t = await K.api('/trips/unpaid').catch(() => null);
+    if (!t) return false;
+    S.trip = null; onTrip(t); return true;
   }
 
   function askTripReason(co) {
@@ -1150,16 +1163,32 @@
 
   function vNone() {
     clearRoute();
+    const canWait = !!S.trip && S.trip.status === 'no_drivers' && !S.trip.waiting && !S.trip.freeNow;
     sheet.innerHTML = `<div class="grabber"></div>
       <div class="finding"><div class="illu" style="width:110px;height:110px;margin:6px auto 16px"><span style="width:80px;height:54px;display:block">${K.artFor(S.trip ? S.trip.service : S.service)}</span></div>
       ${S.trip && S.trip.womanDriver ? `<h2>No women drivers free right now</h2>
       <p class="muted">The women drivers nearby are busy. Try again in a minute, or ask any driver.</p></div>
       <div class="sheet-foot"><button class="btn btn-outline btn-block btn-lg" id="anyDriver" style="margin-bottom:8px">Try any driver</button>`
+      : S.trip && S.trip.freeNow ? `<h2>A ${who(S.trip)} is free near you</h2>
+      <p class="muted">Request now, before someone else does.</p></div><div class="sheet-foot">`
+      : S.trip && S.trip.waiting ? `<h2>We’ll tell you when a ${who(S.trip)} is free</h2>
+      <p class="muted">${S.trip.waitAlerts ? 'You can close Flytte. We’ll keep looking for the next hour.' : 'Keep Flytte open. We’ll keep looking for the next hour.'}</p></div><div class="sheet-foot"><button class="btn btn-ghost btn-block" id="stopWait" style="margin-bottom:8px">Stop looking</button>`
       : `<h2>No ${S.trip ? who(S.trip) : 'driver'}s free right now</h2>
-      <p class="muted">Everyone nearby is busy. Try again in a minute or choose another ride type.</p></div>
-      <div class="sheet-foot">${(() => { const alt = altService(S.trip ? S.trip.service : S.service); return alt ? `<button class="btn btn-outline btn-block btn-lg" id="alt" style="margin-bottom:8px">Try ${K.esc(svcName(alt))}</button>` : ''; })()}`}
-        <div class="row"><button class="btn fill" id="home">Back</button><button class="btn btn-primary fill" id="again">Try again</button></div></div>`;
+      <p class="muted">Everyone nearby is busy. We can tell you as soon as someone is free.</p></div>
+      <div class="sheet-foot">${(() => { const alt = altService(S.trip ? S.trip.service : S.service); return alt ? `<button class="btn btn-outline btn-block btn-lg" id="alt" style="margin-bottom:8px">Try ${K.esc(svcName(alt))}</button>` : ''; })()}${canWait ? `<button class="btn btn-primary btn-block btn-lg" id="tellMe" style="margin-bottom:8px">${K.ic('bell')} Tell me when one is free</button>` : ''}`}
+        <div class="row"><button class="btn fill" id="home">Back</button><button class="btn ${canWait ? '' : 'btn-primary'} fill" id="again">${S.trip && S.trip.freeNow ? 'Request again' : 'Try again'}</button></div></div>`;
     K.$('#home').onclick = reset;
+    const waitFor = async (on) => {
+      const t = S.trip;
+      // Alerts are what make this useful with the app closed, so ask for them now (never blocks waiting).
+      if (on && K.push.supported() && K.push.permission() !== 'denied') await K.push.enable().catch(() => {});
+      try {
+        const out = await K.api(`/trips/${t.id}/notify-me`, { on });
+        t.waiting = on; t.waitAlerts = !!out.alerts; if (S.trip === t && S.view === 'none') vNone();
+      } catch (e) { K.toast(e.message); }
+    };
+    const tell = K.$('#tellMe'); if (tell) tell.onclick = () => { tell.disabled = true; waitFor(true); };
+    const stopW = K.$('#stopWait'); if (stopW) stopW.onclick = () => waitFor(false);
     K.$('#again').onclick = () => prepareQuote();
     const alt = K.$('#alt'); if (alt) alt.onclick = () => switchService(altService(S.trip ? S.trip.service : S.service));
     const any = K.$('#anyDriver'); if (any) any.onclick = () => { S.womanDriver = false; prepareQuote(); };
@@ -1726,7 +1755,7 @@
   // ---------- chat ----------
   async function loadMessages() {
     if (!S.trip) return;
-    try { S.messages = await K.api(`/trips/${S.trip.id}/messages`); } catch { S.messages = []; }
+    try { S.messages = await K.api(`/trips/${S.trip.id}/messages`); } catch { S.messages = S.messages || []; }   // offline: keep what we have
   }
   function onChat(m) {
     if (!S.trip || m.tripId !== S.trip.id) return;
@@ -1742,6 +1771,7 @@
   }
   function openChat() {
     S.chatOpen = true; S.unread = 0; updateUnread();
+    loadMessages().then(() => { if (S.chatOpen) drawChat(); });   // anything that came while the phone was asleep
     const d = S.trip.driver;
     const page = document.createElement('div');
     page.className = 'page push-in'; page.id = 'chatPage'; page.style.zIndex = 870;

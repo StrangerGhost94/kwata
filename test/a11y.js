@@ -19,7 +19,7 @@ const call = async (p, b) => (await fetch(BASE + '/api' + p, { method: b ? 'POST
   const rider = await sign('0700000401'), driver = await sign('0700000402');
   const b = await chromium.launch({ executablePath: EXE, args: ['--no-sandbox'] });
   const scan = async (name, url, sess, app, after) => {
-    for (const theme of ['light', 'dark']) {
+    await Promise.all(['light', 'dark'].map(async (theme) => {   // side by side: most of the time is waiting for pages to settle
       const c = await b.newContext({ viewport: { width: 390, height: 844 }, geolocation: { latitude: 0.3136, longitude: 32.5811 }, permissions: ['geolocation'] });
       await c.addInitScript(([s, app, theme]) => { localStorage.setItem('flytte_opened', String(Date.now())); localStorage.setItem('flytte_onboarded', '1'); localStorage.setItem('flytte_loc_asked', '1'); localStorage.setItem('flytte_theme', theme); localStorage.setItem('flytte_install_dismissed', '1'); localStorage.setItem('flytte_install_dismissed_' + app, '1'); if (s) localStorage.setItem('flytte_' + app, s); }, [sess ? JSON.stringify(sess) : null, app, theme]);
       const p = await c.newPage();
@@ -30,7 +30,7 @@ const call = async (p, b) => (await fetch(BASE + '/api' + p, { method: b ? 'POST
       console.log(`${r.length ? '✗' : '✓'} ${name} (${theme})${r.length ? '' : ': no accessibility problems'}`);
       r.forEach((v) => { failed++; console.log(`    ${v.impact} ${v.id} (${v.n}): ${v.help}`); v.t.forEach((t) => console.log('      ', t.slice(0, 220))); });
       await c.close();
-    }
+    }));
   };
   await scan('rider sign-in', '/', null, 'rider');
   await scan('rider home', '/', rider, 'rider');

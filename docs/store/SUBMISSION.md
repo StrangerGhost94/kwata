@@ -214,10 +214,10 @@ The answers below match `public/privacy.html` and the iOS privacy manifest (`Pri
 **Flytte Driver**
 - **Name:** Flytte Driver
 - **Subtitle (App Store):** Drive and earn in Kampala
-- **Short description (Play):** Drive a boda or car with Flytte in Kampala. Keep 88% of every fare.
+- **Short description (Play):** Drive a boda or car with Flytte in Kampala. Keep 92% of every fare.
 - **Description:**
 
-> Earn · Drive · Grow. Drive with Flytte in Kampala on your boda or car, and keep 88% of every fare.
+> Earn · Drive · Grow. Drive with Flytte in Kampala on your boda or car, and keep 92% of every fare.
 >
 > • Go online when you want; requests ring even with your screen off
 > • See the pickup, the destination and what you'll earn before you accept

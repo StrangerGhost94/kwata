@@ -22,7 +22,7 @@ const ok = (c, m) => { console.log(c ? '✓' : '✗', m); if (!c) failed++; };
   const driver = await api('/auth/login', { phone: dPhone, password: 'secret1' });
   const ds = io(BASE, { auth: { token: driver.token } }); await new Promise((r) => ds.on('connect', r));
   ds.emit('driver:location', { lat: 0.3150, lng: 32.5800 }); await sleep(150); await ds.emitWithAck('driver:online', true);
-  let want = null; ds.on('trip:offer', (o) => ds.emit('trip:respond', { tripId: o.id, accept: o.id === want }));
+  let want = null; ds.on('trip:offer', async (o) => { while (want == null) await sleep(20); ds.emit('trip:respond', { tripId: o.id, accept: o.id === want }); });
   const t = await api('/trips', { service: 'boda', paymentMethod: 'cash', pickup: { lat: 0.3136, lng: 32.5811, address: 'Kampala Road' }, drop: { lat: 0.3366, lng: 32.5877, address: 'Acacia Mall' }, distanceKm: 3.5, durationMin: 10 }, rider.token);
   want = t.id; for (let i = 0; i < 30 && (await api('/trips/active', null, rider.token)).status !== 'accepted'; i++) await sleep(100);
   await api(`/trips/${t.id}/arrived`, {}, driver.token); await api(`/trips/${t.id}/start`, { pin: t.pin }, driver.token); await api(`/trips/${t.id}/complete`, {}, driver.token);
