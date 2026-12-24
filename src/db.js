@@ -575,6 +575,7 @@ async function migrate() {
   ALTER TABLE trips ADD COLUMN IF NOT EXISTS pay_reminded_at TIMESTAMPTZ;
   CREATE INDEX IF NOT EXISTS trips_created_idx ON trips(created_at);
   CREATE INDEX IF NOT EXISTS trips_completed_idx ON trips(completed_at);
+  CREATE INDEX IF NOT EXISTS payments_trip_idx ON payments(trip_id) WHERE trip_id IS NOT NULL;
   CREATE INDEX IF NOT EXISTS trips_waiting_idx ON trips(notify_until) WHERE notify_until IS NOT NULL;
   CREATE INDEX IF NOT EXISTS trips_unpaid_idx ON trips(rider_id) WHERE status = 'completed' AND payment_status = 'pending';
   ALTER TABLE drivers ADD COLUMN IF NOT EXISTS online BOOLEAN NOT NULL DEFAULT FALSE;

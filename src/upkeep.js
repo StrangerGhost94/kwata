@@ -55,6 +55,8 @@ function every(ms, name, fn) {
   }, ms);
 }
 function start() {
+  const rain = async () => { if ((await getSettings()).dynamic.weather) await require('./surge').refreshRain(); };
+  rain().catch(() => {}); every(10 * 60e3, 'weather', rain);
   const tick = Number(process.env.SWEEP_MS) || 15e3;
   every(tick, 'searches', rt.resumeSearches);
   every(tick, 'waiting riders', rt.tellWaiting);

@@ -10,6 +10,7 @@ const dtools = require('./drivers');
 const night = require('./nightshare');
 const review = require('./review');
 const liveActivity = require('./liveactivity');
+const payments = require('./payments');
 const AWAY_MS = 15 * 60e3; // a locked phone with ride alerts stays online this long
 
 let io;
@@ -27,6 +28,7 @@ async function loadTrip(id) {
       (SELECT COUNT(*)::int FROM trips x WHERE x.driver_id = t.driver_id AND x.status = 'completed') AS d_trips,
       (SELECT COUNT(*)::int FROM trips x WHERE x.rider_id = t.rider_id AND x.status = 'completed') AS r_trips,
       (SELECT dd.created_at FROM driver_docs dd WHERE dd.user_id = t.driver_id AND dd.kind = 'photo') AS d_photo,
+      (SELECT json_build_object('ref', p.tx_ref, 'phone', p.phone, 'status', p.status, 'message', p.message, 'provider', p.provider, 'age', EXTRACT(EPOCH FROM NOW() - p.created_at)) FROM payments p WHERE p.trip_id = t.id AND p.purpose = 'trip' ORDER BY p.created_at DESC LIMIT 1) AS pay_last,
       EXISTS (SELECT 1 FROM errand_receipts er WHERE er.trip_id = t.id) AS has_receipt,
       EXISTS (SELECT 1 FROM driver_docs dd WHERE dd.user_id = t.driver_id AND dd.kind = 'national_id') AS d_has_id,
       EXISTS (SELECT 1 FROM driver_docs dd WHERE dd.user_id = t.driver_id AND dd.kind = 'license') AS d_has_permit,
@@ -104,6 +106,7 @@ function view(t, role) {
     v.split = t.split_token ? { people: t.split_people, paid: t.split_paid, share: t.split_share, token: t.split_token } : null;
     if (v.driver && live2) v.driver.phone = t.driver_phone;
     v.nightShare = nightView(t);
+    v.payPrompt = payments.promptState(t);
   }
   if (role === 'driver') {
     v.commission = t.commission; v.earning = t.fare - t.commission; v.driverRated = t.driver_rating != null;
@@ -112,6 +115,8 @@ function view(t, role) {
     // Booked for someone else: the driver meets and calls the passenger.
     if (v.passenger) { v.bookedBy = v.rider.name; v.rider = { ...v.rider, name: v.passenger.name, phone: live2 ? v.passenger.phone : undefined }; }
     v.needsDropCode = !!t.drop_code;
+    const pp = payments.promptState(t);
+    v.payPrompt = pp && { state: pp.state };   // never the rider's payment number
   }
   if (role === 'admin') {
     v.commission = t.commission; v.pin = undefined; v.refunded = t.refunded || 0;

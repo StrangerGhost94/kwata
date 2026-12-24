@@ -151,6 +151,39 @@ const statusOf = async (ref) => { await sleep(3100); return (await call('/paymen
     const patch = (body) => fetch(BASE + '/api/me', { method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + rider.token }, body: JSON.stringify(body) });
     ok((await patch({ payPhone: '0791234567' })).status === 400, 'a Mobile Money number that isn’t MTN or Airtel Uganda is refused');
     ok((await patch({ payPhone: '0701234567' })).status === 200, 'an Airtel number is accepted');
+
+    // 9. A Mobile Money trip: the prompt goes out by itself when the trip ends; nobody is asked to pay again.
+    const { io } = require('socket.io-client');
+    const admin = (await call('/auth/login', { phone: '0700000000', password: 'admin123', code: require('./_staff').code() })).body;
+    const dPhone = '075' + rnd().slice(0, 7);
+    await call('/admin/drivers', { name: 'Auto Driver', phone: dPhone, password: 'secret1', vehicleType: 'boda', plate: 'UFA 111A', licenseNo: 'DLA', vehicleMake: 'Bajaj', vehicleColor: 'Red' }, admin.token);
+    const driver = (await call('/auth/login', { phone: dPhone, password: 'secret1' })).body, tr = (await call('/auth/register', { name: 'Trip Rider', phone: '0772' + rnd().slice(0, 6), password: 'secret1' })).body;
+    const ds = io(BASE, { auth: { token: driver.token } }); await new Promise((x) => ds.on('connect', x));
+    let seen = null; ds.on('trip:update', (t) => { seen = t; });
+    ds.emit('driver:location', { lat: 0.315, lng: 32.58 }); await sleep(200); await ds.emitWithAck('driver:online', true);
+    ds.on('trip:offer', (o) => ds.emit('trip:respond', { tripId: o.id, accept: true }));
+    const ride = async (method) => {
+      const t = (await call('/trips', { service: 'boda', paymentMethod: method, pickup: { lat: 0.3136, lng: 32.5811, address: 'Kampala Road' }, drop: { lat: 0.3366, lng: 32.5877, address: 'Acacia Mall' }, distanceKm: 3.5, durationMin: 10 }, tr.token)).body;
+      for (let i = 0; i < 60 && (await call('/trips/active', null, tr.token)).body.status !== 'accepted'; i++) await sleep(100);
+      for (const [a, b] of [['arrived', {}], ['start', { pin: t.pin }], ['complete', {}]]) await call(`/trips/${t.id}/${a}`, b, driver.token);
+      return t;
+    };
+    const unpaid = async () => (await call('/trips/unpaid', null, tr.token)).body;
+    let n = reqs.length; const t1 = await ride('momo'); await sleep(500);
+    let u = await unpaid();
+    ok(reqs.length === n + 1 && reqs[n].amount === u.payable && reqs[n].msisdn === tr.user.phone, 'when the trip ends, one prompt goes to the rider’s phone for the right amount, without a tap');
+    ok(u.payPrompt.state === 'waiting' && u.payPrompt.phone === tr.user.phone, 'the rider’s screen waits for the PIN');
+    ok(seen && seen.payPrompt && seen.payPrompt.state === 'waiting' && !seen.payPrompt.phone, 'the driver sees it’s being paid, without the rider’s number');
+    const again = (await call(`/trips/${t1.id}/pay`, {}, tr.token)).body;
+    ok(again.tx_ref === reqs[n].reference && reqs.length === n + 1, 'tapping pay while a fresh prompt is out doesn’t send a second one');
+    byRef(reqs[n].reference).status = 'failed'; await statusOf(reqs[n].reference); u = await unpaid();
+    ok(u.payPrompt.state === 'failed' && u.payPrompt.message, 'a wrong PIN or low balance: the rider is told and can try again');
+    await call(`/trips/${t1.id}/pay`, {}, tr.token); byRef(reqs[n + 1].reference).status = 'success';
+    await call('/payments/relworx/webhook', { customer_reference: reqs[n + 1].reference }); await sleep(300);
+    ok((await unpaid()) === null && seen.id === t1.id && seen.paymentStatus === 'paid', 'once approved it’s paid on both phones, and nothing more is asked');
+    n = reqs.length; await ride('cash'); await sleep(400);
+    ok(reqs.length === n, 'a cash trip never sends a prompt');
+    ds.close();
   } finally {
     app.kill(); mock.close();
     fs.rmSync(dir, { recursive: true, force: true });

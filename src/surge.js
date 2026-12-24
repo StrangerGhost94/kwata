@@ -66,11 +66,13 @@ function trafficLabel(date) {
   return f >= 2.2 ? 'rush' : f >= 1.8 ? 'busy' : f <= 1.2 ? 'clear' : 'normal';
 }
 
-// ---------- Weather (Open-Meteo, cached 10 minutes) ----------
-let weather = { at: 0, mm: 0, ok: false };
-async function rainNow() {
-  if (Date.now() - weather.at < 10 * 60e3) return weather;
-  weather.at = Date.now(); // don't hammer the API if it fails
+// ---------- Weather (Open-Meteo, checked every 10 minutes in the background) ----------
+// A price never waits for the weather: it uses the last reading, and a reading older than 30 minutes
+// (the service is down) counts as dry.
+let weather = { at: 0, mm: 0 }, askedAt = 0;
+async function refreshRain() {
+  if (Date.now() - askedAt < 9.5 * 60e3) return;
+  askedAt = Date.now(); // don't hammer the API if it fails
   try {
     const key = process.env.OPEN_METEO_KEY;
     const host = key ? 'https://customer-api.open-meteo.com' : 'https://api.open-meteo.com';
@@ -79,16 +81,16 @@ async function rainNow() {
     const j = await (await fetch(url, { signal: ctrl.signal })).json();
     clearTimeout(t);
     const mm = Number((j.current || {}).precipitation ?? (j.current || {}).rain) || 0;
-    weather = { at: Date.now(), mm, ok: true };
-  } catch { weather.ok = false; }
-  return weather;
+    weather = { at: Date.now(), mm };
+  } catch { /* keep the last reading until it's too old */ }
 }
 let rainOverride = null; // for testing / admin "it's pouring" switch: null | mm/h
 function setRainOverride(mm) { rainOverride = mm == null ? null : Number(mm); }
 async function currentRain(cfg) {
   if (rainOverride != null) return rainOverride;
   if (!cfg.weather) return 0;
-  return (await rainNow()).mm;
+  refreshRain();   // in the background
+  return Date.now() - weather.at < 30 * 60e3 ? weather.mm : 0;
 }
 
 // ---------- Supply & demand ----------
@@ -174,6 +176,7 @@ function getQuote(id, userId) {
 function dropQuote(id) { quotes.delete(id); }
 
 module.exports = {
+  refreshRain,
   CLASS_OF, DEFAULT_DYNAMIC, conditions, trafficFactor, trafficLabel, kampalaNow,
   recordRequest, recordLook, saveQuote, getQuote, dropQuote, setRainOverride, curve,
   _reset: () => { requests.length = 0; looks.clear(); smooth.clear(); quotes.clear(); },

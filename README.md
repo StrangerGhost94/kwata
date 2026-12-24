@@ -162,6 +162,7 @@ Sign-in codes have a spend cap: at most `OTP_DAILY_MAX` different numbers (defau
 - **One request per driver.** A driver is asked about one trip at a time. If they decline or let it pass, the next waiting rider gets them straight away.
 - **A driver cancels.** The search starts again with a fresh three minutes, however long ago the rider booked.
 - **Nobody is free.** The rider can tap *Tell me when one is free* and gets one alert within the next hour when a driver is free nearby.
+- **Mobile Money trips.** When the trip ends, Flytte sends the PIN prompt to the rider's number by itself, and both apps show "paid" once it's approved. If it fails or isn't answered within three minutes, the rider can send it again or choose another way to pay.
 - **Unpaid Mobile Money or card trips.** The rider pays before booking again and gets one reminder ten minutes after the trip. The driver can mark the trip as paid in cash. After 30 minutes the rider can no longer do that themselves. A payment that arrives after a trip was settled another way goes to the rider's wallet.
 - **Commission drivers owe.** One reminder around 7pm to drivers past half their limit.
 
