@@ -32,13 +32,13 @@ const call = async (p, b) => (await fetch(BASE + '/api' + p, { method: b ? 'POST
       await c.close();
     }));
   };
-  await scan('rider sign-in', '/', null, 'rider');
-  await scan('rider home', '/', rider, 'rider');
-  await scan('rider choose', '/', rider, 'rider', async (p) => { await p.click('#whereBtn'); await sleep(800); await p.fill('#qDrop', 'Acacia'); await sleep(1500); await p.locator('#res .lrow[data-i]').first().click(); await p.waitForSelector('#request', { timeout: 15000 }); });
-  await scan('rider account', '/', rider, 'rider', async (p) => { await p.click('[data-tab="account"]'); });
+  await scan('rider sign-in', '/rider', null, 'rider');
+  await scan('rider home', '/rider', rider, 'rider');
+  await scan('rider choose', '/rider', rider, 'rider', async (p) => { await p.click('#whereBtn'); await sleep(800); await p.fill('#qDrop', 'Acacia'); await sleep(1500); await p.locator('#res .lrow[data-i]').first().click(); await p.waitForSelector('#request', { timeout: 15000 }); });
+  await scan('rider account', '/rider', rider, 'rider', async (p) => { await p.click('[data-tab="account"]'); });
   await scan('driver home', '/driver', driver, 'driver');
   await scan('driver earnings', '/driver', driver, 'driver', async (p) => { await p.click('[data-tab="earnings"]'); });
-  for (const u of ['/about', '/terms', '/privacy', '/support', '/delete-account', '/company']) await scan('page ' + u, u, null, 'rider');
+  for (const u of ['/home', '/home?preview=launch', '/about', '/terms', '/privacy', '/support', '/delete-account', '/company']) await scan('page ' + u, u, null, 'rider');
   await b.close(); srv.kill();
   console.log(failed ? `${failed} accessibility problem(s)` : 'all accessibility checks passed');
   process.exit(failed ? 1 : 0);

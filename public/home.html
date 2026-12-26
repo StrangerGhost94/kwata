@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#073B42">
+<title>Flytte: boda, car and parcel delivery in Kampala</title>
+<meta name="description" content="Book a boda or car, or send a parcel in Kampala. See your price before you book. Pay with cash, Mobile Money or card.">
+<link rel="canonical" href="https://flytte.co/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Flytte">
+<meta property="og:title" content="Flytte: boda, car and parcel delivery in Kampala">
+<meta property="og:description" content="See your price before you book. Pay with cash, Mobile Money or card.">
+<meta property="og:url" content="https://flytte.co/">
+<meta property="og:image" content="https://flytte.co/site/share.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/icons/flytte-icon-192.png?v=5" type="image/png">
+<link rel="apple-touch-icon" href="/icons/flytte-apple-touch-icon.png?v=5">
+<link rel="manifest" href="/manifest.json">
+<link rel="preload" href="/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/plus-jakarta-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite","name":"Flytte","url":"https://flytte.co/"}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"Organization","name":"Flytte","legalName":"FLYTTE TECHNOLOGIES LIMITED","url":"https://flytte.co/","logo":"https://flytte.co/icons/flytte-icon-512.png","email":"support@flytte.co","areaServed":"Kampala, Uganda","sameAs":["https://www.instagram.com/flytteug/"]}</script>
+<script>
+/* Two versions of this page: before launch day, and after it. Launch: Tuesday 6 April 2027, Kampala time.
+   data-apps lists the store apps that are live ("android ios"); their buttons stay hidden until then.
+   /home?preview=launch shows the launch-day version early. */
+(function (d) {
+  // At flytte.co/ people already using Flytte belong in the app (the server checks this first).
+  if (location.pathname === '/') {
+    var inApp = false;
+    try { inApp = !!(localStorage.getItem('flytte_rider') || localStorage.getItem('kwata_rider')); } catch (x) {}
+    if (inApp || navigator.standalone === true || matchMedia('(display-mode: standalone)').matches || /[?&](source|ref|open|payment|service|debug)=/.test(location.search))
+      return location.replace('/rider' + location.search);
+  }
+  var preview = /[?&]preview=launch\b/.test(location.search);
+  if (preview || Date.now() >= Date.parse('2027-04-06T00:00:00+03:00')) d.classList.add('launched');
+  if (preview) d.dataset.apps = 'android ios';
+  if (Date.now() >= Date.parse('2027-05-01T00:00:00+03:00')) d.classList.add('offer-over');
+})(document.documentElement);
+</script>
+<style>
+@font-face { font-family: 'Plus Jakarta Sans'; font-display: swap; font-weight: 200 800; src: url(/fonts/plus-jakarta-sans-latin-wght-normal.woff2) format('woff2'); }
+@font-face { font-family: Inter; font-display: swap; font-weight: 100 900; src: url(/fonts/inter-latin-wght-normal.woff2) format('woff2'); }
+:root { --teal: #073B42; --teal-lift: #0B4A52; --gold: #F2B544; --mist: #E6EFEF; --paper: #FFFFFF; --ink: #0A2A2F; --ink-2: #48646A;
+  --side: max(clamp(20px, 5vw, 56px), calc((100vw - 1200px) / 2)); --display: 'Plus Jakarta Sans', system-ui, sans-serif; }
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 17px/1.55 Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+img, svg { display: block; max-width: 100%; }
+a { color: inherit; }
+:focus-visible { outline: 3px solid var(--gold); outline-offset: 3px; border-radius: 6px; }
+h1, h2, h3, p, ul, ol { margin: 0; padding: 0; }
+h1, h2, h3 { font-family: var(--display); font-weight: 800; letter-spacing: -.035em; line-height: 1.04; word-spacing: .07em; text-wrap: balance; }
+h2 { font-size: clamp(2.1rem, 5vw, 3.7rem); }
+ul, ol { list-style: none; }
+.skip { position: absolute; left: -999px; }
+.skip:focus { left: 16px; top: 12px; z-index: 9; background: #fff; color: var(--teal); padding: 10px 14px; }
+.when-live { display: none; }
+.launched .when-live { display: revert; }
+.launched .when-soon { display: none; }
+
+.btn { display: inline-flex; align-items: center; justify-content: center; min-height: 54px; padding: 0 26px; border: 0; border-radius: 14px; font: 700 1.04rem/1 var(--display); letter-spacing: -.01em; text-decoration: none; cursor: pointer; }
+.btn-gold { background: var(--gold); color: var(--teal); }
+.btn-gold:hover { background: #FFC75E; }
+.btn-line { color: #fff; box-shadow: inset 0 0 0 2px rgba(255,255,255,.42); }
+.btn-line:hover { box-shadow: inset 0 0 0 2px #fff; }
+.btn-teal { background: var(--teal); color: #fff; }
+.btn-teal:hover { background: var(--teal-lift); }
+
+/* Opening screen */
+.hero { position: relative; background: var(--teal); color: #fff; }
+.top { position: relative; z-index: 2; display: flex; align-items: center; gap: 30px; padding: calc(18px + env(safe-area-inset-top)) var(--side) 0; }
+.logo { display: inline-flex; align-items: center; gap: 9px; font: 700 1.6rem/1 var(--display); letter-spacing: -.03em; color: #fff; text-decoration: none; margin-right: auto; }
+.logo svg { width: 16px; height: 30px; }
+.top nav { display: flex; gap: 28px; }
+.top nav a { min-height: 44px; display: inline-flex; align-items: center; font-weight: 600; text-decoration: none; }
+.top nav a:hover { text-decoration: underline; text-underline-offset: 5px; text-decoration-thickness: 2px; }
+.hero-copy { position: relative; z-index: 2; padding: 44px var(--side) 40px; }
+.hero h1 { font-size: clamp(2.85rem, 6.6vw, 5.7rem); line-height: .98; letter-spacing: -.045em; max-width: 9.5em; }
+.hero-copy > p { font-size: clamp(1.08rem, 1.6vw, 1.32rem); line-height: 1.45; max-width: 31em; margin-top: 20px; color: #DCEAEA; }
+.hero-copy .launch-date { color: var(--gold); font-weight: 700; margin-top: 12px; }
+.launched .hero-copy .launch-date { display: none; }
+.acts { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 28px; }
+.where { margin-top: 28px; max-width: 520px; background: #fff; border-radius: 18px; padding: 7px; }
+.launched .where { display: flex; }
+.where input { flex: 1; min-width: 0; border: 0; background: none; padding: 0 16px; font: 500 1.05rem Inter, system-ui, sans-serif; color: var(--ink); border-radius: 12px; }
+.where input::placeholder { color: #587077; opacity: 1; }
+.where:focus-within { box-shadow: 0 0 0 3px var(--gold); }
+.where input:focus-visible { outline: 0; }
+.stores { display: none; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+html[data-apps] .stores { display: flex; }
+.store { display: none; align-items: center; gap: 11px; min-height: 54px; padding: 0 20px 0 16px; border-radius: 14px; background: #000; color: #fff; text-decoration: none; font: 700 1.02rem/1.1 var(--display); }
+html[data-apps~="android"] .store.android, html[data-apps~="ios"] .store.ios { display: inline-flex; }
+.store svg { width: 23px; height: 23px; flex: none; }
+.store:hover { background: #1b1b1b; }
+.hero-pic { height: clamp(440px, 86vw, 760px); overflow: hidden; }
+.hero-pic img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 56%; }
+@media (min-width: 900px) {
+  .hero { min-height: min(860px, 100svh); display: flex; flex-direction: column; }
+  .hero-copy { flex: 1; display: flex; flex-direction: column; justify-content: center; width: 63%; padding-right: 40px; padding-bottom: 72px; }
+  .hero-pic { position: absolute; inset: 0 0 0 auto; width: 42%; height: auto; }
+  .hero-pic img { object-position: 50% 70%; }
+  .hero-pic::after { content: ''; position: absolute; inset: 0 0 auto; height: 170px; background: linear-gradient(rgba(4,34,39,.86), rgba(4,34,39,.6) 45%, transparent); }
+  .where { width: 520px; }
+}
+
+/* Price first */
+.price { padding: clamp(68px, 9vw, 128px) var(--side) 0; display: grid; gap: 40px; }
+p { text-wrap: pretty; }
+.lead { font-size: 1.14rem; color: var(--ink-2); max-width: 33em; margin-top: 18px; }
+.offer { margin-top: 26px; padding-left: 18px; border-left: 5px solid var(--gold); max-width: 30em; }
+.offer strong { font: 800 1.22rem/1.3 var(--display); letter-spacing: -.02em; display: block; }
+.offer-over .offer { display: none; }
+.phone { margin: 0; justify-self: center; width: min(78vw, 330px); }
+.phone .glass { border: 9px solid var(--teal); border-bottom: 0; border-radius: 44px 44px 0 0; overflow: hidden; background: #fff; }
+.price .phone .glass { border-bottom: 9px solid var(--teal); border-radius: 44px; }
+.phone img { width: 100%; height: auto; }
+.phone figcaption { font-size: .88rem; color: var(--ink-2); margin-top: 12px; }
+@media (min-width: 900px) {
+  .price { grid-template-columns: 1.25fr 1fr; align-items: center; }
+  .price .phone { justify-self: end; width: 350px; }
+}
+.services { padding: clamp(40px, 6vw, 76px) var(--side) clamp(68px, 9vw, 128px); }
+.services h2 { font-size: clamp(1.7rem, 3.2vw, 2.4rem); }
+.services ul { margin-top: 18px; display: grid; }
+.services li { display: grid; grid-template-columns: 104px 1fr; gap: 18px; align-items: center; padding: 12px 0; border-top: 1px solid #D5E1E2; }
+.services img { width: 104px; height: 69px; }
+.services h3 { font-size: 1.3rem; letter-spacing: -.025em; }
+.services p { color: var(--ink-2); margin-top: 3px; }
+@media (min-width: 760px) { .services ul { grid-template-columns: 1fr 1fr; column-gap: 56px; } .services li { grid-template-columns: 132px 1fr; padding: 18px 0; } .services img { width: 132px; height: 88px; } }
+
+/* The plate */
+.safe { background: var(--teal); color: #fff; padding: clamp(68px, 9vw, 120px) var(--side) 0; overflow: hidden; }
+.plate { position: relative; margin: 34px 0 0; background: var(--gold); color: var(--teal); border-radius: clamp(14px, 2.4vw, 32px); padding: clamp(18px, 3.6vw, 48px) 0; text-align: center; font: 800 clamp(3.5rem, 17vw, 14rem)/.95 var(--display); letter-spacing: -.02em; white-space: nowrap; }
+.plate::before { content: ''; position: absolute; inset: clamp(6px, 1vw, 13px); border: clamp(3px, .45vw, 6px) solid var(--teal); border-radius: clamp(9px, 1.7vw, 22px); }
+.plate i { position: absolute; top: 50%; width: clamp(8px, 1.3vw, 18px); aspect-ratio: 1; margin-top: calc(clamp(8px, 1.3vw, 18px) / -2); border-radius: 50%; background: var(--teal); }
+.plate i:first-of-type { left: clamp(15px, 2.6vw, 36px); } .plate i:last-of-type { right: clamp(15px, 2.6vw, 36px); }
+.safe-grid { display: grid; gap: 48px; margin-top: clamp(36px, 5vw, 68px); }
+.steps { display: grid; gap: 30px; align-content: start; }
+.steps h3 { font-size: clamp(1.45rem, 2.4vw, 1.9rem); color: var(--gold); }
+.steps p { margin-top: 8px; max-width: 34em; color: #DCEAEA; font-size: 1.08rem; }
+.safe .phone .glass { border-color: #021F24; }
+.safe .phone .glass { height: 440px; }
+@media (min-width: 900px) { .safe-grid { grid-template-columns: 1.25fr 1fr; } .steps { padding-bottom: 104px; gap: 38px; } .safe .phone { justify-self: end; width: 350px; align-self: end; } .safe .phone .glass { height: 560px; } }
+
+/* Drivers */
+.drive { background: var(--gold); color: var(--teal); display: grid; }
+.drive-copy { padding: clamp(64px, 9vw, 124px) var(--side); }
+.drive h2 { font-size: clamp(2.5rem, 5.4vw, 4.4rem); max-width: 9em; }
+.drive p { font-size: 1.12rem; max-width: 31em; margin-top: 18px; }
+.split { margin: 32px 0 34px; max-width: 540px; }
+.split > span { font-weight: 600; }
+.split div { display: flex; height: 76px; margin-top: 10px; border-radius: 14px; overflow: hidden; background: #fff; }
+.split b { background: var(--teal); color: #fff; flex: 0 0 var(--keep, 92%); display: flex; align-items: center; padding-left: 20px; font: 800 1.35rem/1 var(--display); letter-spacing: -.02em; }
+.split small { display: block; margin-top: 9px; font-size: .95rem; text-align: right; }
+.drive-pic { min-height: 420px; position: relative; }
+.drive-pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 66%; }
+@media (min-width: 900px) { .drive { grid-template-columns: 1fr 1.25fr; } .drive-pic { order: -1; } .drive-copy { padding-left: clamp(40px, 6vw, 88px); padding-right: var(--side); } }
+
+/* Business and shops */
+.work { padding: clamp(64px, 8vw, 112px) var(--side); display: grid; gap: 44px; }
+.work h2 { font-size: clamp(1.75rem, 3vw, 2.5rem); }
+.work p { color: var(--ink-2); margin: 12px 0 14px; max-width: 32em; }
+.work a { font-weight: 700; min-height: 44px; display: inline-flex; align-items: center; text-underline-offset: 5px; text-decoration-thickness: 2px; text-decoration-color: var(--gold); }
+@media (min-width: 760px) { .work { grid-template-columns: 1fr 1fr; gap: 72px; } }
+
+footer { background: var(--teal); color: #DCEAEA; padding: 52px var(--side) calc(44px + env(safe-area-inset-bottom)); }
+footer ul { display: flex; flex-wrap: wrap; gap: 4px 28px; margin: 24px 0 22px; }
+footer li a { min-height: 44px; display: inline-flex; align-items: center; color: #fff; text-decoration: none; font-weight: 600; }
+footer li a:hover { text-decoration: underline; text-underline-offset: 5px; }
+footer p { font-size: .92rem; }
+@media (max-width: 620px) { .top { gap: 18px; } .top nav { gap: 18px; } .top nav .wide { display: none; } .acts .btn { flex: 1 1 100%; } .store { flex: 1; justify-content: center; padding: 0 10px; } .where .btn { padding: 0 18px; } }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div class="hero">
+  <header class="top">
+    <a class="logo" href="/" aria-label="Flytte home"><svg viewBox="0 0 76.82 145.05" aria-hidden="true" fill="#F2B544"><path d="M76.82 0V21.29C76.82 27.37 73.58 32.99 68.31 36.03L26.95 59.91C23.05 62.16 7.5 68.5 0 86.42V57.23C0 49.27 4.25 41.9 11.15 37.92L26.95 28.8Z"/><path d="M68.7 52.48V72.14C68.7 79.23 64.92 85.78 58.78 89.33L38.18 101.22C31.23 105.24 26.95 112.65 26.95 120.68V145.05H0V116.04C0 101.26 7.89 87.6 20.69 80.2L26.95 76.59Z"/></svg>flytte</a>
+    <nav aria-label="Main"><a class="wide" href="#safety">Safety</a><a href="/driver">Drive</a><a class="wide" href="#business">Business</a><a href="/rider">Sign in</a></nav>
+  </header>
+  <div class="hero-copy">
+    <h1>Kampala, know the price before you ride.</h1>
+    <p>Bodas, cars and parcel delivery. You see what it costs, then you decide.</p>
+    <p class="launch-date">We launch on Tuesday 6 April 2027.</p>
+    <div class="acts when-soon"><a class="btn btn-gold" href="/rider">Create your account</a><a class="btn btn-line" href="/driver">Drive with Flytte</a></div>
+    <form class="where when-live" id="where" action="/rider"><input id="dest" aria-label="Where are you going?" placeholder="Where are you going?" autocomplete="off"><button class="btn btn-gold">See prices</button></form>
+    <div class="stores">
+      <a class="store android" href="https://play.google.com/store/apps/details?id=co.flytte.rider"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#fff" d="M5 2.6v18.8c0 .8.9 1.3 1.6.9l15.1-9.4c.7-.4.7-1.4 0-1.8L6.6 1.7C5.9 1.3 5 1.8 5 2.6z"/></svg>Google Play</a>
+      <a class="store ios" id="iosLink" href="https://apps.apple.com/"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 20.5h16"/></svg>App Store</a>
+    </div>
+  </div>
+  <div class="hero-pic"><img src="/site/ride.jpg" srcset="/site/ride-small.jpg 720w, /site/ride.jpg 1068w" sizes="(min-width: 900px) 42vw, 100vw" width="1068" height="1900" alt="A Flytte boda carrying a passenger through Kampala in the evening, both wearing helmets" fetchpriority="high"></div>
+</div>
+
+<main id="main">
+  <section class="price">
+    <div>
+      <h2>The price comes first</h2>
+      <p class="lead">Choose where you’re going and compare every ride side by side. The price is on the button, before you press it. No bargaining at the roadside.</p>
+      <p class="lead">Pay with cash, MTN or Airtel Mobile Money, Visa or Mastercard.</p>
+      <div class="offer" id="offer"><strong>New riders get <span id="offPct">50%</span> off their first ride</strong>Up to UGX <span id="offMax">3,000</span>. Ends 30 April 2027.</div>
+    </div>
+    <figure class="phone"><div class="glass"><img src="/site/choose.jpg" width="628" height="1400" loading="lazy" alt="The Flytte app comparing prices for a boda, a car and a Comfort car to Acacia Mall"></div><figcaption>An example trip, with the new rider offer.</figcaption></figure>
+  </section>
+
+  <section class="services" aria-labelledby="svc">
+    <h2 id="svc">Ride it, send it, or have it bought for you</h2>
+    <ul>
+      <li><img src="/img/vehicles/boda.svg" alt="" loading="lazy"><div><h3>Boda</h3><p>The quick way through traffic, for one.</p></div></li>
+      <li><img src="/img/vehicles/car.svg" alt="" loading="lazy"><div><h3>Car</h3><p>Everyday rides for up to four.</p></div></li>
+      <li><img src="/img/vehicles/comfort.svg" alt="" loading="lazy"><div><h3>Comfort</h3><p>A nicer car when it matters.</p></div></li>
+      <li><img src="/img/vehicles/airport.svg" alt="" loading="lazy"><div><h3>Airport</h3><p>Entebbe and other long trips.</p></div></li>
+      <li><img src="/img/vehicles/parcel.svg" alt="" loading="lazy"><div><h3>Parcel</h3><p>Handed over with a delivery code.</p></div></li>
+      <li><img src="/img/vehicles/errand.svg" alt="" loading="lazy"><div><h3>Errand</h3><p>We buy it and bring it to you.</p></div></li>
+    </ul>
+  </section>
+
+  <section class="safe" id="safety">
+    <h2>Check the plate. Then get on.</h2>
+    <div class="plate" role="img" aria-label="Example number plate, UBR 901D"><i></i><span aria-hidden="true">UBR 901D</span><i></i></div>
+    <div class="safe-grid">
+      <ol class="steps">
+        <li><h3>Match the plate</h3><p>The app shows your driver’s name, vehicle and plate. If the plate doesn’t match, don’t ride.</p></li>
+        <li><h3>Give your trip PIN</h3><p>Four numbers that only you can see. The trip can’t start until your driver has them.</p></li>
+        <li><h3>Send your trip link</h3><p>Family can follow you on the map until you arrive. They don’t need the app.</p></li>
+        <li><h3>Get help fast</h3><p>The SOS button sends your location to the Flytte team and lets you call the police on 999.</p></li>
+      </ol>
+      <figure class="phone"><div class="glass"><img src="/site/follow.jpg" width="628" height="1400" loading="lazy" alt="The page family members see, following Sarah’s trip on a map of Kampala"></div></figure>
+    </div>
+  </section>
+
+  <section class="drive" id="drive">
+    <div class="drive-copy">
+      <h2>Drivers keep <span id="keep">92%</span> of every trip</h2>
+      <p>You see where the trip is going and what it pays before you accept. Boda or car, you choose your hours.</p>
+      <div class="split" id="split"><span>On a UGX 10,000 trip</span><div><b>UGX <span id="mine" style="margin-left:.28em">9,200</span>&nbsp;is yours</b></div><small>UGX <span id="ours">800</span> goes to Flytte</small></div>
+      <a class="btn btn-teal" href="/driver">Sign up to drive</a>
+    </div>
+    <div class="drive-pic"><img src="/site/driver.jpg" width="956" height="1700" loading="lazy" alt="A Flytte boda rider in a branded vest and helmet"></div>
+  </section>
+
+  <section class="work" id="business">
+    <div><h2>Flytte for Business</h2><p>Your team rides on the company account. You set each person’s budget and get one monthly statement.</p><a href="/business">Set up a company account</a></div>
+    <div><h2>Flytte for Shops</h2><p>Send orders across Kampala, or share your own order link with customers on WhatsApp.</p><a href="/shops">Set up your shop</a></div>
+  </section>
+</main>
+
+<footer>
+  <a class="logo" href="/" aria-label="Flytte home"><svg viewBox="0 0 76.82 145.05" aria-hidden="true" fill="#F2B544"><path d="M76.82 0V21.29C76.82 27.37 73.58 32.99 68.31 36.03L26.95 59.91C23.05 62.16 7.5 68.5 0 86.42V57.23C0 49.27 4.25 41.9 11.15 37.92L26.95 28.8Z"/><path d="M68.7 52.48V72.14C68.7 79.23 64.92 85.78 58.78 89.33L38.18 101.22C31.23 105.24 26.95 112.65 26.95 120.68V145.05H0V116.04C0 101.26 7.89 87.6 20.69 80.2L26.95 76.59Z"/></svg>flytte</a>
+  <ul><li><a href="/rider">Ride</a></li><li><a href="/driver">Drive</a></li><li><a href="/company">Company</a></li><li><a href="/support">Support</a></li><li><a href="/terms">Terms</a></li><li><a href="/privacy">Privacy</a></li><li><a href="https://www.instagram.com/flytteug/" rel="noopener">Instagram</a></li></ul>
+  <p>Flytte Technologies Limited, Kampala, Uganda</p>
+</footer>
+<script>
+// The rider app picks the destination up from here (flytte_q).
+document.getElementById('where').onsubmit = function (e) {
+  e.preventDefault();
+  var q = document.getElementById('dest').value.trim();
+  try { if (q) sessionStorage.setItem('flytte_q', q); } catch (x) {}
+  location.href = '/rider';
+};
+// Commission and offer come from the live settings, so this page never promises more than the app gives.
+fetch('/api/config').then(function (r) { return r.json(); }).then(function (c) {
+  var $ = function (id) { return document.getElementById(id); }, n = function (x) { return Number(x).toLocaleString('en-US'); };
+  if (Number.isFinite(c.commissionPct)) {
+    var keep = 100 - c.commissionPct;
+    $('keep').textContent = keep + '%'; $('mine').textContent = n(keep * 100); $('ours').textContent = n(c.commissionPct * 100);
+    $('split').style.setProperty('--keep', keep + '%');
+  }
+  var f = c.growth && c.growth.firstRide;
+  if (f && f.enabled) { $('offPct').textContent = f.percent + '%'; $('offMax').textContent = n(f.max); } else if (f) $('offer').hidden = true;
+  var ios = c.apps && c.apps.store && c.apps.store.rider && c.apps.store.rider.ios;
+  if (ios) $('iosLink').href = ios;
+}).catch(function () {});
+</script>
+</body>
+</html>

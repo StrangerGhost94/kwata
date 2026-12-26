@@ -101,7 +101,6 @@ app.get(['/.well-known/apple-app-site-association', '/apple-app-site-association
 // API answers are personal: never stored by a browser or a proxy (Cloudflare) unless a route says so.
 app.use('/api', (req, res, next) => { res.setHeader('Cache-Control', 'no-store'); next(); });
 app.use('/api', require('./src/routes'));
-// The rider app *is* the home page, like a native app. Marketing page lives at /about.
 // Every deploy gets its own version stamp on our scripts and styles, so a phone can never
 // mix a new file with an old cached one (that caused "snapTo is not a function").
 const fs = require('fs');
@@ -116,7 +115,27 @@ const page = (f) => (req, res) => {
   res.setHeader('Cache-Control', 'no-cache');
   res.type('html').send(html);
 };
-app.get(['/', '/rider'], page('rider.html'));
+// flytte.co/ is the front page for new visitors and the rider app for everyone already using it:
+// signed-in riders (the flytte_app cookie, src/auth.js), the installed icon (?source=pwa), invite links (?ref=), payment returns, and
+// Business/Shops links. Other tags (?fbclid=, ?utm_...) still get the front page. home.html repeats
+// this check on the phone, for a copy that arrives another way. /home always shows the front page.
+const riderPage = page('rider.html'), homePage = page('home.html');
+const APP_LINKS = ['source', 'ref', 'open', 'payment', 'service', 'debug'];
+app.get('/rider', riderPage);
+app.get('/', (req, res) => {
+  res.vary('Cookie');
+  if (/(?:^|;\s*)flytte_app=1/.test(req.headers.cookie || '') || APP_LINKS.some((k) => k in req.query)) return riderPage(req, res);
+  res.setHeader('X-Flytte-Page', 'home');   // the service worker doesn't save this one as the app
+  homePage(req, res);
+});
+app.get(['/home', '/home.html'], (req, res) => { res.setHeader('X-Robots-Tag', 'noindex'); homePage(req, res); });
+// For search engines: what may be listed, and the pages worth listing.
+const siteUrl = (req) => (process.env.PUBLIC_URL || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '');
+app.get('/robots.txt', (req, res) => res.type('text/plain').send(`User-agent: *\nAllow: /\n\nSitemap: ${siteUrl(req)}/sitemap.xml\n`));
+app.get('/sitemap.xml', (req, res) => {
+  const urls = ['/', '/driver', '/company', '/support', '/terms', '/privacy'].map((u) => `  <url><loc>${siteUrl(req)}${u}</loc></url>`).join('\n');
+  res.type('application/xml').send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`);
+});
 app.get('/driver', page('driver.html'));
 // Test build: the installed app draws under the clock (like Uber and Apple Maps) instead of below
 // a white strip. iOS reads the status-bar style only when the app is added to the Home Screen, so
@@ -187,7 +206,7 @@ app.use('/vendor/maplibre-leaflet', express.static(path.join(__dirname, 'node_mo
 app.use(['/js', '/css'], (req, res, next) => { res.locals.versioned = req.query.v === BUILD; next(); });
 app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'], setHeaders: (res, p) => {
   if (/\.(js|css)$/.test(p)) res.setHeader('Cache-Control', res.locals.versioned ? 'public, max-age=31536000, immutable' : 'no-cache');
-  else if (/\/(img|icons)\//.test(p)) res.setHeader('Cache-Control', 'public, max-age=604800');
+  else if (/\/(img|icons|site)\//.test(p)) res.setHeader('Cache-Control', 'public, max-age=604800');
 } }));
 
 app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));

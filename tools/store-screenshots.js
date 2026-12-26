@@ -53,11 +53,11 @@ async function signIn(phone) { await call('/auth/otp/send', { phone }); return c
 
       // ---------- rider ----------
       let p = await context('rider', null);
-      await p.goto(BASE + '/'); await p.waitForSelector('.auth2', { timeout: 20000 }); await sleep(3500);
+      await p.goto(BASE + '/rider'); await p.waitForSelector('.auth2', { timeout: 20000 }); await sleep(3500);
       await shot(p, 'rider', 1, 'sign-in');
       await p.context().close();
       p = await context('rider', rider);
-      await p.goto(BASE + '/'); await p.waitForSelector('#whereBtn', { timeout: 20000 }); await sleep(3500);
+      await p.goto(BASE + '/rider'); await p.waitForSelector('#whereBtn', { timeout: 20000 }); await sleep(3500);
       await shot(p, 'rider', 2, 'home');
       await p.click('#whereBtn'); await p.waitForSelector('#qDrop'); await sleep(700);
       await p.fill('#qDrop', 'Acacia Mall'); await sleep(1800);

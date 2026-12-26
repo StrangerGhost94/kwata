@@ -29,7 +29,7 @@ const api = async (path, body, token) => {
     // Simulate "permission denied" the way phones report it.
     navigator.geolocation.getCurrentPosition = (ok, fail) => setTimeout(() => fail({ code: 1, message: 'denied' }), 50);
   }, JSON.stringify(user));
-  await p.goto(BASE + '/');
+  await p.goto(BASE + '/rider');
   await p.waitForSelector('.loc-card', { timeout: 15000 });
   ok(/couldn’t find your location/i.test(await p.textContent('.loc-card')), 'location denied: home explains it instead of guessing');
   ok(await p.evaluate(() => !document.querySelector('.pick-set')), 'no pickup is set automatically');
@@ -88,7 +88,7 @@ const api = async (path, body, token) => {
   // ---- 5. Sign-in: phone number first, no Google button
   const c2 = await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const p2 = await c2.newPage(); p2.on('pageerror', (e) => errors.push(e.message));
-  await p2.goto(BASE + '/'); await p2.waitForSelector('.phone-first #ph', { timeout: 15000 });
+  await p2.goto(BASE + '/rider'); await p2.waitForSelector('.phone-first #ph', { timeout: 15000 });
   ok(!(await p2.$('.onboard, #go, #li')) && /Continue/.test(await p2.textContent('.phone-first button[type=submit]')), 'a first-time rider opens straight on the phone screen (no Get Started / Log In page)');
   ok(!(await p2.$('[data-google]')) && !(await p2.$('.phone-first #pw')), 'sign-in starts with just the phone number (no Google, no password yet)');
   await p2.fill('#ph', '12345'); await p2.click('button[type=submit]');
@@ -114,7 +114,7 @@ const api = async (path, body, token) => {
   const p2b = await c2b.newPage(); p2b.on('pageerror', (e) => errors.push(e.message));
   await p2b.addInitScript(() => { localStorage.setItem('flytte_onboarded', '1'); });
   let code2 = null; p2b.on('response', async (r) => { if (r.url().endsWith('/api/auth/otp/send')) { try { code2 = (await r.json()).demoCode; } catch {} } });
-  await p2b.goto(BASE + '/'); await p2b.waitForSelector('.phone-first #ph', { timeout: 15000 });
+  await p2b.goto(BASE + '/rider'); await p2b.waitForSelector('.phone-first #ph', { timeout: 15000 });
   await p2b.fill('#ph', '0759' + String(Date.now()).slice(-6)); await p2b.click('button[type=submit]');
   await p2b.click('.ch-sheet [data-ch=sms]');
   await p2b.waitForSelector('#otp'); ok(/by SMS/.test(await p2b.textContent('.lead')), 'SMS chosen: the code screen says SMS'); for (let i = 0; i < 20 && !code2; i++) await p2b.waitForTimeout(100);
@@ -129,7 +129,7 @@ const api = async (path, body, token) => {
   const c2c = await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const p2c = await c2c.newPage(); p2c.on('pageerror', (e) => errors.push(e.message));
   await p2c.addInitScript(() => { localStorage.setItem('flytte_onboarded', '1'); });
-  await p2c.goto(BASE + '/'); await p2c.waitForSelector('.phone-first #ph', { timeout: 15000 });
+  await p2c.goto(BASE + '/rider'); await p2c.waitForSelector('.phone-first #ph', { timeout: 15000 });
   ok((await p2c.$$eval('.cc-pick option', (o) => o.map((x) => x.value))).join() === 'UG,KE,TZ,RW', 'country picker offers Uganda, Kenya, Tanzania and Rwanda');
   await p2c.selectOption('.cc-pick', 'KE');
   ok(/\+254/.test(await p2c.textContent('.cc-show')) && await p2c.getAttribute('#ph', 'placeholder') === '712 345 678', 'choosing Kenya shows +254 and a Kenyan example');
@@ -150,7 +150,7 @@ const api = async (path, body, token) => {
   const p3 = await c3.newPage(); p3.on('pageerror', (e) => errors.push(e.message));
   await p3.addInitScript((s) => { localStorage.setItem('flytte_rider', s); localStorage.setItem('flytte_onboarded', '1'); localStorage.setItem('flytte_loc_asked', '1');
     navigator.geolocation.getCurrentPosition = (ok, fail) => setTimeout(() => fail({ code: 1 }), 50); }, JSON.stringify(user));
-  await p3.goto(BASE + '/'); await p3.waitForSelector('#whereBtn', { timeout: 20000 });
+  await p3.goto(BASE + '/rider'); await p3.waitForSelector('#whereBtn', { timeout: 20000 });
   await p3.evaluate(() => navigator.serviceWorker.ready); await p3.waitForTimeout(800);
   await p3.reload(); await p3.waitForSelector('#whereBtn', { timeout: 20000 }); // first controlled load fills the cache
   const fromNet = [];

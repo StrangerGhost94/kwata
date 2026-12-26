@@ -120,7 +120,7 @@ module.exports = function mount(r, { wrap, bad, limit, clean, baseUrl, point }) 
       // Not on Flytte yet: they join this account as soon as they sign up with this number.
       await db.query(`INSERT INTO company_invites(company_id, phone, role, monthly_budget, invited_by) VALUES ($1,$2,$3,$4,$5)
         ON CONFLICT (company_id, phone) DO UPDATE SET role = EXCLUDED.role, monthly_budget = EXCLUDED.monthly_budget`, [c.id, phone, role, budget, req.user.id]);
-      return res.json({ ok: true, invited: true, phone, link: `${baseUrl(req)}/`, text: `${req.user.name.split(' ')[0]} added you to ${c.name} on Flytte, so your work rides are paid by the company. Get the app and sign up with this number: ${baseUrl(req)}` });
+      return res.json({ ok: true, invited: true, phone, link: `${baseUrl(req)}/rider`, text: `${req.user.name.split(' ')[0]} added you to ${c.name} on Flytte, so your work rides are paid by the company. Get the app and sign up with this number: ${baseUrl(req)}/rider` });
     }
     await db.query(`INSERT INTO company_members(company_id, user_id, role, monthly_budget) VALUES ($1,$2,$3,$4)
       ON CONFLICT (company_id, user_id) DO UPDATE SET active = TRUE, role = EXCLUDED.role, monthly_budget = EXCLUDED.monthly_budget`, [c.id, u.id, role, budget]);

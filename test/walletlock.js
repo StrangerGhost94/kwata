@@ -85,7 +85,7 @@ const ok = (c, m) => { console.log(c ? '✓' : '✗', m); if (!c) failed++; };
   await cdp.send('WebAuthn.enable');
   const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } });
   await p.addInitScript((s) => { localStorage.setItem('flytte_rider', s); localStorage.setItem('flytte_install_dismissed_rider', '1'); localStorage.setItem('flytte_opened', String(Date.now())); localStorage.setItem('flytte_onboarded', '1'); localStorage.setItem('flytte_loc_asked', '1'); }, JSON.stringify(rider));
-  await p.goto(BASE + '/'); await p.waitForSelector('#whereBtn', { timeout: 20000 }); await p.waitForTimeout(1200);
+  await p.goto(BASE + '/rider'); await p.waitForSelector('#whereBtn', { timeout: 20000 }); await p.waitForTimeout(1200);
 
   const viaPin = p.evaluate(() => K.walletLock.unlock({ amount: 2500 }));
   await p.waitForSelector('.unlock .keypad', { timeout: 8000 });
@@ -148,7 +148,7 @@ const ok = (c, m) => { console.log(c ? '✓' : '✗', m); if (!c) failed++; };
   const c2 = await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, geolocation: { latitude: 0.3136, longitude: 32.5811 }, permissions: ['geolocation'] });
   const p2 = await c2.newPage(); p2.on('pageerror', (e) => errs.push(e.message));
   await p2.addInitScript((s) => { localStorage.setItem('flytte_rider', s); localStorage.setItem('flytte_opened', String(Date.now())); localStorage.setItem('flytte_onboarded', '1'); localStorage.setItem('flytte_loc_asked', '1'); }, JSON.stringify(rider2));
-  await p2.goto(BASE + '/'); await p2.waitForSelector('#whereBtn', { timeout: 20000 }); await p2.waitForTimeout(1000);
+  await p2.goto(BASE + '/rider'); await p2.waitForSelector('#whereBtn', { timeout: 20000 }); await p2.waitForTimeout(1000);
   const firstPass = p2.evaluate(() => K.walletLock.unlock({ amount: 4000 }));
   await p2.waitForSelector('.unlock .keypad', { timeout: 8000 });
   ok(/Create your Wallet PIN/.test(await p2.textContent('.unlock')), 'with no PIN yet, paying opens “Create your Wallet PIN”');
