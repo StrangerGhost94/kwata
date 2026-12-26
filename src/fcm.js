@@ -57,6 +57,9 @@ async function remove(userId, token) {
   if (token) await db.query('DELETE FROM native_push_tokens WHERE user_id = $1 AND token = $2', [userId, String(token)]);
   else await db.query('DELETE FROM native_push_tokens WHERE user_id = $1', [userId]);
 }
+async function whoHas(ids) {
+  return (await db.query('SELECT DISTINCT user_id FROM native_push_tokens WHERE user_id = ANY($1::int[])', [ids])).rows.map((r) => r.user_id);
+}
 async function has(userId) {
   return !!(await db.one('SELECT 1 AS x FROM native_push_tokens WHERE user_id = $1 LIMIT 1', [userId]));
 }
@@ -67,15 +70,16 @@ function message(token, platform, payload, { ttl, urgency }) {
   const data = {};
   for (const [k, v] of Object.entries(payload)) if (v != null) data[k] = typeof v === 'string' ? v : JSON.stringify(v);
   const offer = payload.type === 'offer';
+  const call = payload.type === 'call';   // rings like a ride request, but only for the trip in hand
   const high = urgency === 'high';
   const msg = { token, data, notification: { title: String(payload.title || 'Flytte'), body: String(payload.body || '') } };
   if (platform === 'android') {
     msg.android = { priority: high ? 'HIGH' : 'NORMAL', ttl: `${Math.max(0, Math.round(ttl))}s`,
-      notification: { channel_id: offer ? 'ride_requests' : 'trip_updates', tag: payload.tag || undefined, sound: 'default', default_vibrate_timings: true } };
+      notification: { channel_id: offer || (call && payload.app === 'driver') ? 'ride_requests' : 'trip_updates', tag: payload.tag || undefined, sound: 'default', default_vibrate_timings: true } };
   } else {
     msg.apns = {
       headers: { 'apns-priority': high ? '10' : '5', 'apns-expiration': String(Math.floor(Date.now() / 1000) + Math.round(ttl)), ...(payload.tag ? { 'apns-collapse-id': String(payload.tag).slice(0, 64) } : {}) },
-      payload: { aps: { sound: 'default', 'thread-id': payload.tag || 'flytte', ...(offer ? { 'interruption-level': 'time-sensitive' } : {}) } },
+      payload: { aps: { sound: 'default', 'thread-id': payload.tag || 'flytte', ...(offer || call ? { 'interruption-level': 'time-sensitive' } : {}) } },
     };
   }
   return { message: msg };
@@ -119,4 +123,4 @@ async function sendLiveActivity(userId, activityToken, aps) {
   } catch (e) { console.error('live activity push failed', e.message); return false; }
 }
 
-module.exports = { configured, register, remove, has, send, message, sendLiveActivity };
+module.exports = { configured, register, remove, has, whoHas, send, message, sendLiveActivity };

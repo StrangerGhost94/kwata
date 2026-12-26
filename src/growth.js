@@ -34,28 +34,31 @@ async function firstRideEligible(userId) {
 
 // Works out the best single discount for a fare. A promo code beats the first-ride offer
 // only if it is bigger. Returns { discount, label, code } or { error }.
-async function discountFor(userId, service, fare, code) {
+// Pricing several ride types at once: pass the same `memo` each time, and what is true for the rider
+// (first ride? on a pass? this code?) is looked up once, not once per ride type.
+async function discountFor(userId, service, fare, code, memo = {}) {
+  const once = (key, get) => (memo[key] = memo[key] || get());
   const s = await getSettings();
   let best = { discount: 0, label: null, code: null };
   const fr = s.growth.firstRide;
-  const first = fr.enabled && fr.percent > 0 && await firstRideEligible(userId);
+  const first = fr.enabled && fr.percent > 0 && await once('first', () => firstRideEligible(userId));
   if (first) best = { discount: round100(Math.min(fr.max, (fare * fr.percent) / 100)), label: `First ride: ${fr.percent}% off`, code: null };
   // Flytte Pass: a percentage off every ride, up to a cap.
-  if (s.pass.enabled && s.pass.percent > 0 && await require('./pass').active(userId)) {
+  if (s.pass.enabled && s.pass.percent > 0 && await once('pass', () => require('./pass').active(userId))) {
     const d = round100(Math.min(s.pass.maxDiscount, (fare * s.pass.percent) / 100));
     if (d > best.discount) best = { discount: d, label: `Flytte Pass: ${s.pass.percent}% off`, code: null, pass: true };
   }
 
   if (code) {
     const c = String(code).trim().toUpperCase();
-    const p = await db.one('SELECT * FROM promos WHERE code = $1', [c]);
+    const p = await once('promo', () => db.one('SELECT * FROM promos WHERE code = $1', [c]));
     const fail = (m) => (best.discount ? { ...best, promoError: m } : { error: m, ...best });
     if (!p || !p.active) return fail('That promo code isn’t valid.');
     if (p.expires_at && new Date(p.expires_at) < new Date()) return fail('That promo code has expired.');
     if (p.services && !p.services.split(',').includes(service)) return fail('That code doesn’t work for this ride type.');
-    if (p.first_ride_only && !first && !(await firstRideEligible(userId))) return fail('That code is for first rides only.');
+    if (p.first_ride_only && !first && !(await once('first', () => firstRideEligible(userId)))) return fail('That code is for first rides only.');
     if (fare < p.min_fare) return fail(`That code needs a fare of at least UGX ${p.min_fare.toLocaleString()}.`);
-    const used = await db.one(`SELECT COUNT(*)::int AS all_uses, COUNT(*) FILTER (WHERE rider_id = $2)::int AS mine FROM trips WHERE promo_code = $1 AND status IN ${LIVE}`, [c, userId]);
+    const used = await once('used', () => db.one(`SELECT COUNT(*)::int AS all_uses, COUNT(*) FILTER (WHERE rider_id = $2)::int AS mine FROM trips WHERE promo_code = $1 AND status IN ${LIVE}`, [c, userId]));
     if (p.max_uses && used.all_uses >= p.max_uses) return fail('That promo code has been fully used.');
     if (used.mine >= p.per_user) return fail('You’ve already used that promo code.');
     let d = p.kind === 'flat' ? p.value : (fare * p.value) / 100;

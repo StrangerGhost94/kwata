@@ -174,20 +174,20 @@ footer a:not(.logo):hover { text-decoration: underline; text-underline-offset: 5
 @media (max-width: 620px) { .top nav { display: none; } .store { flex: 1; justify-content: center; padding: 0 8px; } .where .btn { padding: 0 18px; } }
 @media (max-width: 374px) { .store { gap: 8px; padding: 0 4px; font-size: .92rem; white-space: nowrap; } .store svg { width: 22px; height: 22px; } }
 /* The offer to install the web app. It never takes over the page, and steps aside while someone types. */
-.get { position: fixed; z-index: 8; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); display: grid; grid-template-columns: 52px 1fr; gap: 4px 14px; align-items: start; padding: 18px; border-radius: 22px; background: #fff; color: var(--ink); box-shadow: 0 18px 50px rgba(4, 32, 36, .38); }
+.get { position: fixed; z-index: 8; left: 10px; right: 10px; bottom: calc(10px + env(safe-area-inset-bottom)); display: flex; gap: 10px; align-items: center; padding: 8px 4px 8px 10px; border-radius: 16px; background: #fff; color: var(--ink); box-shadow: 0 10px 34px rgba(7, 59, 66, .24); }
 .get[hidden], body:has(#dest:focus) .get { display: none; }
-.get img { width: 52px; height: 52px; border-radius: 13px; }
-.get h2 { font-size: 1.2rem; letter-spacing: -.02em; }
-.get p { color: var(--ink-2); font-size: .95rem; line-height: 1.45; margin-top: 4px; }
-.get p svg { display: inline; width: 19px; height: 19px; vertical-align: -3px; color: var(--teal); }
+.get img { width: 38px; height: 38px; border-radius: 10px; flex: none; }
+.get-t { flex: 1; min-width: 0; }
+.get h2 { font-size: .98rem; line-height: 1.25; letter-spacing: -.01em; }
+.get p { color: var(--ink-2); font-size: .85rem; line-height: 1.3; }
+.get p svg { display: inline; width: 16px; height: 16px; vertical-align: -3px; color: var(--teal); }
 .get p b { color: var(--ink); }
-.get-do { grid-column: 1 / -1; display: flex; gap: 10px; margin-top: 12px; }
-.get-do .btn { flex: 1; min-height: 48px; }
-.get-do .btn[hidden] { display: none; }
-.get-no { background: var(--mist); color: var(--teal); }
-.get-no:hover { background: #D6E4E4; }
-@media (max-width: 374px) { .get { grid-template-columns: 1fr; padding: 14px 16px; } .get img { display: none; } }
-@media (min-width: 620px) { .get { left: auto; right: 24px; bottom: 24px; width: 390px; } }
+.get .btn { flex: none; min-height: 44px; padding: 0 18px; font-size: .95rem; }
+.get .btn[hidden] { display: none; }
+.get-no { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border: 0; background: none; color: var(--ink-2); cursor: pointer; border-radius: 12px; }
+.get-no:hover { color: var(--ink); }
+.get-no svg { width: 18px; height: 18px; }
+@media (min-width: 620px) { .get { left: auto; right: 20px; bottom: 20px; width: 350px; } }
 @media (prefers-reduced-motion: no-preference) { .get { animation: get-in .35s cubic-bezier(.2, .8, .3, 1); } @keyframes get-in { from { transform: translateY(calc(100% + 30px)); } } }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
 </style>
@@ -268,11 +268,12 @@ footer a:not(.logo):hover { text-decoration: underline; text-underline-offset: 5
   <p class="legal">© 2026 Flytte Technologies Limited, Kampala, Uganda</p>
 </footer>
 <aside class="get" id="get" aria-labelledby="getTitle" hidden>
-  <img src="/icons/flytte-icon-192.png?v=5" width="52" height="52" alt="">
-  <div><h2 id="getTitle">Install Flytte</h2>
-    <p id="getAny">It opens like any other app. No app store needed.</p>
-    <p id="getIos" hidden>Tap <b>Share</b> <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3m-4 4 4-4 4 4M7 11H5v10h14V11h-2"/></svg> in your browser, then <b>Add to Home Screen</b>. If you can’t see Share, tap the three dots first.</p></div>
-  <div class="get-do"><button class="btn get-no" id="getNo" type="button">Not now</button><button class="btn btn-teal" id="getYes" type="button">Install</button></div>
+  <img src="/icons/flytte-icon-192.png?v=5" width="38" height="38" alt="">
+  <div class="get-t"><h2 id="getTitle">Install Flytte</h2>
+    <p id="getAny">Opens like any other app</p>
+    <p id="getIos" hidden>Tap <b>Share</b> <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3m-4 4 4-4 4 4M7 11H5v10h14V11h-2"/></svg>, then <b>Add to Home Screen</b></p></div>
+  <button class="btn btn-teal" id="getYes" type="button">Install</button>
+  <button class="get-no" id="getNo" type="button" aria-label="Not now"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
 </aside>
 <script>
 // Offer the web app to people who don't have it. Chrome, Edge and Samsung Internet say when it can be
@@ -289,7 +290,7 @@ footer a:not(.logo):hover { text-decoration: underline; text-underline-offset: 5
   function show() { setTimeout(function () { $('get').hidden = false; }, 1500); }
   $('getNo').onclick = function () { hide(7); };
   if (has || inside || inStore || Date.now() < later) return;
-  if (ios) { $('getAny').hidden = true; $('getIos').hidden = false; $('getYes').hidden = true; $('getNo').textContent = 'OK'; return show(); }
+  if (ios) { $('getAny').hidden = true; $('getIos').hidden = false; $('getYes').hidden = true; return show(); }
   addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); if (!ask) show(); ask = e; });
   addEventListener('appinstalled', function () { hide(365); });
   $('getYes').onclick = function () { if (!ask) return; var e = ask; hide(); e.prompt(); e.userChoice.then(function (r) { hide(r.outcome === 'accepted' ? 365 : 7); }); };

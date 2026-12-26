@@ -117,7 +117,7 @@
     sock.on('trip:update', onTrip);
     sock.on('driver:location', (p) => { if (S.trip && p.tripId === S.trip.id) moveDriver(p); });
     sock.on('toast', (m) => { if (m.arrived && S.view === 'trip' && S.trip && S.trip.id === m.tripId) return; K.toast(m.text); });
-    sock.on('chat:message', onChat);
+    talk.listen(sock);
     // "Tell me when a driver is free": someone is. Offer to ask again straight away.
     sock.on('driver:free', ({ tripId, service }) => {
       if (S.view === 'none' && S.trip && S.trip.id === tripId) { S.trip.waiting = false; S.trip.freeNow = true; K.hapticNotify('SUCCESS'); chime(); vNone(); return; }
@@ -1326,7 +1326,7 @@
     clearNearby();
     const mins = tripMins();
     const pct = t.status === 'arrived' ? 100 : phaseKm && d.location ? Math.max(5, Math.min(100, 100 - (K.km(d.location, t.status === 'in_progress' ? t.drop : t.pickup) / phaseKm) * 100)) : 8;
-    const callBtn = (cls) => d.phone ? `<a class="${cls}" href="tel:${K.esc(d.phone)}" aria-label="Call">${K.ic('phone')}${cls === 'act' ? ' Call' : ''}</a>` : '';
+    const callBtn = (cls) => `<button class="${cls}" data-call aria-label="Call ${K.esc(K.first(d.name))}">${K.ic('phone')}${cls === 'act' ? ' Call' : ''}</button>`;
     if (t.status === 'in_progress') {
       sheet.innerHTML = `
         <div class="grabber"></div>
@@ -1362,7 +1362,8 @@
         <div class="eta-line"><span id="etaTxt">${t.service === 'errand' ? (t.errand && t.errand.goodsTotal != null ? 'Items bought · on the way soon' : arrived ? 'Shopping now' : mins ? `At the shop in ${mins} min` : 'Going to the shop') : arrived ? `Meet ${K.esc(K.first(d.name))} now` : mins ? `Arriving in ${mins} min` : 'On the way'}</span><span class="small muted" style="font-weight:600">${t.service === 'parcel' ? 'Parcel pickup' : t.service === 'errand' ? 'Shop' : 'Pickup'}</span></div>
         <div class="bar"><i id="etaBar" style="width:${pct}%"></i></div>
         ${arrived && S.config.drivers && t.service !== 'errand' ? `<p class="wait-note">${K.ic('clock', 'sm')}<span>Your ${who(t)} waits up to ${S.config.drivers.freeWaitMin} min for free.${S.config.drivers.noShowFee ? ` After that they can leave, and a ${K.ugx(S.config.drivers.noShowFee)} no-show fee is taken from your wallet if it has enough.` : ' After that they can leave.'}</span></p>` : ''}
-        <div class="act-row">${callBtn('act') || '<span></span>'}<button class="act" id="chatBtn">${K.ic('msg')} Message</button></div>
+        <div class="act-row">${callBtn('act')}<button class="act" id="chatBtn">${K.ic('msg')} Message</button></div>
+        ${canMovePickup(t) ? `<button class="act spot-act" id="spotBtn">${K.ic('pin')} Show ${K.esc(K.first(d.name))} your exact spot</button>` : ''}
         ${t.service === 'errand' ? '' : `<div class="pin-box"><span><b>${t.passenger ? `${K.esc(K.first(t.passenger.name))}’s trip PIN` : 'Your trip PIN'}</b><br><span class="small muted">${t.passenger ? 'Send it to them below' : `Tell your ${who(t)} to start`}</span></span>${pinDigits(t.pin)}</div>`}
         ${extrasHtml(t)}
         ${t.notes ? `<p class="note-line">${K.ic('msg', 'sm')}<span><small>Your pickup note</small>${K.esc(t.notes)}</span></p>` : ''}
@@ -1375,20 +1376,22 @@
         ${t.service === 'errand' && t.errand && t.errand.goodsTotal != null ? '' : `<button class="link-cancel" id="cancel">${t.service === 'errand' ? 'Cancel errand' : 'Cancel ride'}</button>`}`;
       const cx = K.$('#cancel'); if (cx) cx.onclick = cancelTrip;
     }
-    K.$('#chatBtn').onclick = openChat;
+    talk.bind(sheet);
+    const sb = K.$('#spotBtn'); if (sb) sb.onclick = openPickupSpot;
     bindExtras(t);
-    updateUnread();
+    talk.tripShown();
     // route for this phase
     const phase = t.status === 'in_progress' ? 'drop' : 'pickup';
     const target = phase === 'drop' ? t.drop : t.pickup;
-    if (routedPhase !== phase + t.id) {
-      routedPhase = phase + t.id;
+    const leg = `${phase}${t.id}:${target.lat},${target.lng}`;   // a moved pickup draws a new line
+    if (routedPhase !== leg) {
+      routedPhase = leg;
       clearRoute();
       const from = d.location || (phase === 'drop' ? t.pickup : null);
       phaseKm = from ? Math.max(0.2, K.km(from, target)) : null;
       labels.push(L.marker([target.lat, target.lng], { icon: K.divIcon(phase === 'drop' ? '<div class="pin-sq"></div>' : '<div class="pin-ci"></div>', [18, 18]) }).addTo(map));
       if (from) K.route(from, target).then((r) => {
-        if (routedPhase !== phase + t.id) return;
+        if (routedPhase !== leg) return;
         routeLayer = K.drawRoute(map, r.coords);
         fit(routeLayer.bounds());
       });
@@ -1738,7 +1741,8 @@
     else if (t.status === 'cancelled') { if (t.cancelledBy === 'rider') { reset(); return; } S.view = 'none'; K.toast(`Your ${who(t)} cancelled. Try again.`); }
     nightToast(t);
     if (prev !== t.status) {
-      if (t.status === 'accepted') { K.hapticNotify('SUCCESS', [120, 80, 120]); loadMessages(); }   // the banner and headline already say who's coming
+      if (t.status === 'accepted') { K.hapticNotify('SUCCESS', [120, 80, 120]); }
+      if (!prev || t.status === 'accepted') talk.load();   // the banner and headline already say who's coming
       if (t.status === 'arrived') { K.hapticNotify('WARNING', [120, 80, 120]); chime(); }
       if (t.status === 'completed') { S.note = ''; K.hapticNotify('SUCCESS'); }
     }
@@ -1790,49 +1794,58 @@
     };
   }
 
-  // ---------- chat ----------
-  async function loadMessages() {
-    if (!S.trip) return;
-    try { S.messages = await K.api(`/trips/${S.trip.id}/messages`); } catch { S.messages = S.messages || []; }   // offline: keep what we have
+  // ---------- calls, messages and exact spots with the driver (talk.js) ----------
+  const talk = K.Talk({
+    S, role: 'rider', sock: () => sock, app: () => root.querySelector('#app'),
+    other: () => { const d = S.trip.driver; return { name: d.name, phone: d.phone, line: d.plate || '', face: photo(d, 'avatar') }; },
+    quick: () => (S.trip.status === 'in_progress' ? ['Please slow down', 'Please stop here', 'Okay, thanks'] : ['I’m at the pickup spot', 'I’m coming, 2 minutes', 'Please call me', 'Okay, thanks']),
+    myPlace: () => S.gps,
+    // Before the ride starts the pickup itself moves, so the driver's directions follow. Otherwise it's a message.
+    spot: (send) => { if (canMovePickup(S.trip)) return openPickupSpot(); here((p) => send(p)); },
+    onSpot: (m) => { showSpot(m); },
+  });
+  let spotMarker = null;
+  function showSpot(m) {
+    if (spotMarker) spotMarker.remove();
+    spotMarker = L.marker([m.lat, m.lng], { icon: K.divIcon(`<div class="spot-pin">${K.ic('pin')}</div>`, [36, 36], [18, 34]) }).addTo(map);
+    map.setView([m.lat, m.lng], 17);
   }
-  function onChat(m) {
-    if (!S.trip || m.tripId !== S.trip.id) return;
-    if (!S.messages.find((x) => x.at === m.at && x.text === m.text)) S.messages.push(m);
-    if (S.chatOpen) drawChat();
-    else if (m.from !== 'rider') { S.unread++; updateUnread(); K.toast(`${m.name}: ${m.text}`); vibrate(); }
+  function here(done) {
+    if (!navigator.geolocation) return K.toast('Turn on location to send your exact spot.');
+    navigator.geolocation.getCurrentPosition((p) => done({ lat: p.coords.latitude, lng: p.coords.longitude }), () => { if (S.gps) done(S.gps); else K.toast('Turn on location to send your exact spot.'); }, { enableHighAccuracy: true, timeout: 8000, maximumAge: 5000 });
   }
-  function updateUnread() {
-    const b = K.$('#chatBtn'); if (!b) return;
-    const dot = b.querySelector('.dot');
-    if (S.unread && !dot) b.insertAdjacentHTML('beforeend', '<span class="dot"></span>');
-    if (!S.unread && dot) dot.remove();
-  }
-  function openChat() {
-    S.chatOpen = true; S.unread = 0; updateUnread();
-    loadMessages().then(() => { if (S.chatOpen) drawChat(); });   // anything that came while the phone was asleep
-    const d = S.trip.driver;
+  const canMovePickup = (t) => !!t && ['accepted', 'arrived'].includes(t.status) && t.service !== 'errand' && !t.school;
+  // The rider puts the pin exactly where they stand. The fare stays the same, so it moves up to 300 m.
+  function openPickupSpot() {
+    const t = S.trip, base = t.pickupBooked || t.pickup, name = K.first(t.driver.name);
     const page = document.createElement('div');
-    page.className = 'page push-in'; page.id = 'chatPage'; page.style.zIndex = 870;
-    page.style.paddingBottom = 'calc(12px + env(safe-area-inset-bottom))';
-    page.innerHTML = `<div class="page-inner chat">
-      <div class="page-head"><button class="btn icon-btn btn-ghost" data-x aria-label="Close chat">${K.ic('back')}</button>
-        ${photo(d, 'avatar')}<span class="grow"><b>${K.esc(d.name)}</b><br><span class="small muted">${K.esc(d.plate)}</span></span>
-        ${d.phone ? `<a class="round go" href="tel:${K.esc(d.phone)}" aria-label="Call">${K.ic('phone')}</a>` : ''}</div>
-      <div class="chat-log" id="log"></div>
-      <div class="quick">${['I’m on my way', 'I’m at the pickup spot', 'Please call me', 'Okay, thanks'].map((q) => `<button data-q="${q}">${q}</button>`).join('')}</div>
-      <form class="chat-input" id="cf"><input id="ci" placeholder="Message ${K.esc(K.first(d.name))}" autocomplete="off" aria-label="Message"><button class="btn btn-primary icon-btn" aria-label="Send">${K.ic('send')}</button></form></div>`;
+    page.className = 'page push-in spot-page'; page.id = 'spotPage'; page.style.zIndex = 880;
+    page.innerHTML = `<div class="spot-area"><div id="spotMap" aria-label="Map. Move it to put the pin on your exact spot"></div>
+        <div class="center-pin" aria-hidden="true">${K.logo(K.BRAND.teal, K.BRAND.gold, 46)}</div></div>
+      <button class="round spot-x" data-x aria-label="Close">${K.ic('back')}</button>
+      <div class="spot-sheet"><div class="row" style="justify-content:space-between"><h2>Where exactly are you?</h2><button class="round brand" data-me aria-label="Use my location">${K.ic('locate')}</button></div>
+        <p class="small muted" id="spotHint" role="status">Move the map to put the pin on your spot.</p>
+        <label for="spotNote">What will ${K.esc(name)} see there?</label>
+        <input id="spotNote" maxlength="140" autocomplete="off" placeholder="Blue gate opposite the Total station" value="${K.esc(t.notes || '')}">
+        <button class="btn btn-primary btn-block btn-lg" id="spotGo">Send to ${K.esc(name)}</button></div>`;
     root.querySelector('#app').appendChild(page);
-    const send = (text) => sock.emit('chat:send', { tripId: S.trip.id, text }, (r) => { if (!r.ok) K.toast(r.error || 'Message not sent'); });
-    K.$('[data-x]', page).onclick = () => { S.chatOpen = false; updateUnread(); K.pop(page); };
-    page.querySelectorAll('[data-q]').forEach((b) => b.onclick = () => send(b.dataset.q));
-    K.$('#cf', page).onsubmit = (e) => { e.preventDefault(); const v = K.$('#ci', page).value.trim(); if (v) { send(v); K.$('#ci', page).value = ''; } };
-    drawChat();
-  }
-  function drawChat() {
-    const log = K.$('#log'); if (!log) return;
-    log.innerHTML = S.messages.length ? S.messages.map((m) => `<div class="bubble ${m.from === 'rider' ? 'me' : ''}">${K.esc(m.text)}<span class="at">${new Date(m.at).toLocaleTimeString('en-UG', { hour: '2-digit', minute: '2-digit' })}</span></div>`).join('')
-      : `<p class="small muted" style="text-align:center;margin:auto">Messages are only visible to you and ${K.esc(K.first(S.trip.driver.name))} during this trip.</p>`;
-    log.scrollTop = log.scrollHeight;
+    const near = (p) => p && K.km(base, p) <= 0.3;
+    const m = K.map('spotMap', !t.passenger && near(S.gps) ? S.gps : t.pickup, 18);
+    L.circle([base.lat, base.lng], { radius: 300, color: '#0E6E73', weight: 1.5, fillOpacity: 0.05, interactive: false }).addTo(m);
+    let touched = false;
+    const go = K.$('#spotGo', page), hint = K.$('#spotHint', page);
+    const check = () => { const ok = near(m.getCenter()); go.disabled = !ok; hint.textContent = ok ? 'Move the map to put the pin on your spot. The fare stays the same.' : 'That’s more than 300 m from your booked pickup. Move back inside the circle.'; };
+    const me = (asked) => here((p) => { if (!document.contains(page) || (touched && !asked)) return; if (near(p)) m.setView([p.lat, p.lng], 18); else if (asked) K.toast('You’re more than 300 m from the booked pickup.'); });
+    m.on('dragstart', () => { touched = true; }); m.on('move', check); check();
+    if (!t.passenger) me(false);
+    K.$('[data-me]', page).onclick = () => me(true);
+    const close = () => { K.pop(page, () => m.remove()); };
+    K.$('[data-x]', page).onclick = close;
+    go.onclick = async () => {
+      const c = m.getCenter(); go.disabled = true;
+      try { await K.api(`/trips/${t.id}/pickup`, { lat: c.lat, lng: c.lng, note: K.$('#spotNote', page).value }); close(); K.toast(`${name} now has your exact spot`); }
+      catch (e) { K.toast(e.message); go.disabled = false; }
+    };
   }
 
   // ---------- safety ----------
@@ -1902,7 +1915,7 @@
     if (['errand', 'parcel'].includes(S.service)) S.service = (S.user && S.user.ridePrefs && S.user.ridePrefs.service) || 'boda';
     S.summary = null; applyPrefs();
     loadGrowth();
-    S.messages = []; S.unread = 0; routedPhase = null; phaseKm = null;
+    talk.reset(); if (spotMarker) { spotMarker.remove(); spotMarker = null; } routedPhase = null; phaseKm = null;
     if (driverMarker) { map.removeLayer(driverMarker); driverMarker = null; }
     clearRoute();
     K.api('/me').then((m) => { S.user = m.user; K.cache.set('me', m); }).catch(() => {});
@@ -1915,8 +1928,8 @@
 
   // ---------- growth: offers, upcoming rides, invite friends, rewards ----------
   async function loadGrowth() {
-    try { S.growth = await K.api('/me/growth'); patchHome('forYou'); } catch {}
-    try { S.pass = await K.api('/me/pass'); patchHome('forYou'); } catch {}
+    const [g, p] = await Promise.all([K.api('/me/growth').catch(() => null), K.api('/me/pass').catch(() => null)]);
+    if (g) S.growth = g; if (p) S.pass = p; if (g || p) patchHome('forYou');
   }
   async function loadUpcoming() { try { S.upcoming = await K.api('/trips/upcoming'); patchHome('up'); } catch {} }
   function cancelScheduled(id) {

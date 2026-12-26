@@ -39,8 +39,8 @@ const hhmm = (ms) => new Date(Date.now() + ms + 3 * 3600e3).toISOString().slice(
 
   const ps = io(BASE, { auth: { token: parent.token } }); await new Promise((r) => ps.on('connect', r));
   const toasts = []; ps.on('toast', (m) => toasts.push(m.text));
-  // Today's day and a time 40 minutes from now, so the morning run is booked straight away.
-  const dow = ((new Date(Date.now() + 3 * 3600e3).getUTCDay() + 6) % 7) + 1;
+  // The time 40 minutes from now and its day (tomorrow, late in the evening), so the morning run is booked straight away.
+  const dow = ((new Date(Date.now() + 40 * 60e3 + 3 * 3600e3).getUTCDay() + 6) % 7) + 1;
   const p = await api('/school/plans', { child: 'Amani', home, school, days: [dow], morning: hhmm(40 * 60e3), contactName: 'Teacher Grace', contactPhone: '0772' + rnd().slice(0, 6), payment: 'cash' }, parent.token);
   ok(p.id && /^\d{4}$/.test(p.handoverCode) && p.driver === null, 'the plan is set up with a handover code for the school');
   ok(p.next.length === 1 && p.next[0].leg === 'morning', 'the next ride is booked ahead');

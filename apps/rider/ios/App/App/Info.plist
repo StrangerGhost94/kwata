@@ -80,5 +80,7 @@
 	<string>Flytte uses Face ID to confirm it’s you before money leaves your Flytte Wallet, if you turn on the wallet lock.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Flytte uses the microphone when you call your driver in the app. Calls are never recorded.</string>
 </dict>
 </plist>

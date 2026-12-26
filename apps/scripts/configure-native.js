@@ -21,6 +21,7 @@ const APPS = {
     text: {
       NSLocationWhenInUseUsageDescription: 'Flytte uses your location to set your pickup point, show drivers near you and share your trip with people you choose.',
       NSCameraUsageDescription: 'Flytte uses the camera when you take a profile photo.',
+      NSMicrophoneUsageDescription: 'Flytte uses the microphone when you call your driver in the app. Calls are never recorded.',
       NSPhotoLibraryUsageDescription: 'Flytte opens your photos when you choose a profile photo.',
       NSFaceIDUsageDescription: 'Flytte uses Face ID to confirm it’s you before money leaves your Flytte Wallet, if you turn on the wallet lock.',
     },
@@ -32,6 +33,7 @@ const APPS = {
     text: {
       NSLocationWhenInUseUsageDescription: 'Flytte Driver uses your location to match you with riders nearby and guide you to pickups and destinations.',
       NSLocationAlwaysAndWhenInUseUsageDescription: 'While you’re online, Flytte Driver shares your location so riders see you coming and new requests reach you, even with the screen off. It stops when you go offline.',
+      NSMicrophoneUsageDescription: 'Flytte Driver uses the microphone when you call your customer in the app. Calls are never recorded.',
       NSCameraUsageDescription: 'Flytte Driver uses the camera to photograph your documents, your vehicle, your profile photo and errand receipts.',
       NSPhotoLibraryUsageDescription: 'Flytte Driver opens your photos when you upload a document or profile photo.',
     },
@@ -50,7 +52,7 @@ function android(app, cfg) {
   const mf = path.join(main, 'AndroidManifest.xml');
   const before = read(mf);
   let s = before;
-  const perms = ['ACCESS_COARSE_LOCATION', 'ACCESS_FINE_LOCATION', 'CAMERA', 'POST_NOTIFICATIONS', 'VIBRATE'];
+  const perms = ['ACCESS_COARSE_LOCATION', 'ACCESS_FINE_LOCATION', 'CAMERA', 'POST_NOTIFICATIONS', 'VIBRATE', 'RECORD_AUDIO', 'MODIFY_AUDIO_SETTINGS'];
   for (const p of perms) {
     if (!s.includes(`android.permission.${p}"`)) s = s.replace('</manifest>', `    <uses-permission android:name="android.permission.${p}" />\n</manifest>`);
   }
@@ -60,7 +62,7 @@ function android(app, cfg) {
     if (!s.includes('xmlns:tools=')) s = s.replace('<manifest xmlns:android="http://schemas.android.com/apk/res/android"', '<manifest xmlns:android="http://schemas.android.com/apk/res/android"\n    xmlns:tools="http://schemas.android.com/tools"');
     s = s.replace('</manifest>', '    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" tools:node="remove" />\n</manifest>');
   }
-  for (const f of ['android.hardware.location.gps', 'android.hardware.camera']) {
+  for (const f of ['android.hardware.location.gps', 'android.hardware.camera', 'android.hardware.microphone']) {
     if (!s.includes(`"${f}"`)) s = s.replace('</manifest>', `    <uses-feature android:name="${f}" android:required="false" />\n</manifest>`);
   }
   // Portrait, like the web app's manifest.

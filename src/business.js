@@ -27,36 +27,35 @@ async function slugFor(name) {
   return `${base}-${crypto.randomBytes(3).toString('hex')}`;
 }
 
-async function spentThisMonth(companyId, userId) {
-  const r = await db.one(`SELECT COALESCE(SUM(fare - discount), 0)::int AS n FROM trips
-    WHERE company_id = $1 AND rider_id = $2 AND payment_method = 'business' AND status IN ('requested','accepted','arrived','in_progress','completed','scheduled') AND created_at >= $3`, [companyId, userId, monthStart()]);
-  return r.n;
+const spentThisMonth = async (companyId, userId) => (await monthlySpend([companyId], userId)).get(`${companyId}:${userId}`) || 0;
+// The same for whole accounts at once: Map of "company:person" -> spent this month. userId: only that person.
+async function monthlySpend(companyIds, userId = null) {
+  const { rows } = await db.query(`SELECT company_id, rider_id, SUM(fare - discount)::int AS n FROM trips
+    WHERE company_id = ANY($1::int[]) AND ($2::int IS NULL OR rider_id = $2) AND payment_method = 'business' AND status IN ('requested','accepted','arrived','in_progress','completed','scheduled') AND created_at >= $3 GROUP BY company_id, rider_id`, [companyIds, userId, monthStart()]);
+  return new Map(rows.map((r) => [`${r.company_id}:${r.rider_id}`, r.n]));
 }
 
 // Every company this person belongs to, with their own budget and what they've used this month.
 async function myCompanies(userId) {
   const { rows } = await db.query(`SELECT c.*, m.role, m.monthly_budget FROM company_members m JOIN companies c ON c.id = m.company_id
     WHERE m.user_id = $1 AND m.active AND c.status = 'active' ORDER BY c.id`, [userId]);
-  const out = [];
-  for (const c of rows) {
-    out.push({ id: c.id, kind: c.kind, name: c.name, slug: c.slug, role: c.role, budget: c.monthly_budget, spent: await spentThisMonth(c.id, userId),
-      allowedServices: allowedList(c), requireReason: !!c.require_reason, funded: await available(c) > 0,
-      shop: c.shop_lat ? { address: c.shop_address, lat: c.shop_lat, lng: c.shop_lng } : null });
-  }
-  return out;
+  if (!rows.length) return [];
+  const ids = rows.map((c) => c.id), [spent, open] = await Promise.all([monthlySpend(ids, userId), openTotals(ids)]);
+  return rows.map((c) => ({ id: c.id, kind: c.kind, name: c.name, slug: c.slug, role: c.role, budget: c.monthly_budget, spent: spent.get(`${c.id}:${userId}`) || 0,
+      allowedServices: allowedList(c), requireReason: !!c.require_reason, funded: canSpend(c, open.get(c.id)) > 0,
+      shop: c.shop_lat ? { address: c.shop_address, lat: c.shop_lat, lng: c.shop_lng } : null }));
 }
 
 const SVC_NAME = { boda: 'Boda', car: 'Car', comfort: 'Comfort', parcel: 'Parcel', airport: 'Airport', errand: 'Errand' };
 const allowedList = (c) => (c.allowed_services ? String(c.allowed_services).split(',').filter(Boolean) : null);
 // Money still to come out for business trips booked but not finished.
-async function openTotal(companyId) {
-  const r = await db.one(`SELECT COALESCE(SUM(fare - discount), 0)::int AS n FROM trips WHERE company_id = $1 AND payment_method = 'business' AND status IN ('requested','accepted','arrived','in_progress','scheduled')`, [companyId]);
-  return r.n;
+async function openTotals(companyIds) {
+  const { rows } = await db.query(`SELECT company_id, SUM(fare - discount)::int AS n FROM trips WHERE company_id = ANY($1::int[]) AND payment_method = 'business' AND status IN ('requested','accepted','arrived','in_progress','scheduled') GROUP BY company_id`, [companyIds]);
+  return new Map(rows.map((r) => [r.company_id, r.n]));
 }
 // What the account can still spend: wallet plus unused credit, less trips already booked.
-async function available(c) {
-  return (c.wallet_balance || 0) + Math.max(0, (c.credit_limit || 0) - (c.balance_due || 0)) - await openTotal(c.id);
-}
+const canSpend = (c, open) => (c.wallet_balance || 0) + Math.max(0, (c.credit_limit || 0) - (c.balance_due || 0)) - (open || 0);
+const available = async (c) => canSpend(c, (await openTotals([c.id])).get(c.id));
 
 // May this person charge `amount` to the company now? Returns { company } or { error }.
 async function canCharge(userId, companyId, amount, service) {
@@ -141,11 +140,9 @@ async function notifyLow(c, refused) {
 
 // Someone invited by phone has just signed up: put them on the account(s).
 async function claimInvites(userId, phone) {
-  const { rows } = await db.query('DELETE FROM company_invites WHERE phone = $1 RETURNING *', [phone]);
-  for (const i of rows) {
-    await db.query(`INSERT INTO company_members(company_id, user_id, role, monthly_budget) VALUES ($1,$2,$3,$4) ON CONFLICT (company_id, user_id) DO UPDATE SET active = TRUE`, [i.company_id, userId, i.role, i.monthly_budget]);
-  }
-  return rows.length;
+  return (await db.query(`WITH mine AS (DELETE FROM company_invites WHERE phone = $1 RETURNING *)
+    INSERT INTO company_members(company_id, user_id, role, monthly_budget) SELECT company_id, $2::int, role, monthly_budget FROM mine
+    ON CONFLICT (company_id, user_id) DO UPDATE SET active = TRUE RETURNING company_id`, [phone, userId])).rows.length;
 }
 
 // Staff removed or the account paused: their booked (scheduled) work rides are called off.
@@ -169,4 +166,4 @@ async function trips(companyId, from, to) {
   return rows;
 }
 
-module.exports = { monthStart, slugFor, myCompanies, canCharge, chargeTrip, chargeFee, applyPayment, adminOf, trips, spentThisMonth, available, allowedList, notifyLow, claimInvites, cancelScheduled, SVC_NAME };
+module.exports = { monthStart, slugFor, myCompanies, canCharge, chargeTrip, chargeFee, applyPayment, adminOf, trips, monthlySpend, spentThisMonth, available, allowedList, notifyLow, claimInvites, cancelScheduled, SVC_NAME };

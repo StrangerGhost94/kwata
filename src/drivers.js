@@ -44,6 +44,10 @@ async function subscribe(userId, sub) {
 async function unsubscribe(userId, endpoint) {
   await db.query('DELETE FROM push_subscriptions WHERE user_id = $1 AND endpoint = $2', [userId, String(endpoint || '')]);
 }
+async function whoHasPush(ids) {
+  const web = (await db.query('SELECT DISTINCT user_id FROM push_subscriptions WHERE user_id = ANY($1::int[])', [ids])).rows.map((r) => r.user_id);
+  return new Set([...web, ...(fcm.configured() ? await fcm.whoHas(ids) : [])]);
+}
 async function hasPush(userId) {
   return !!(await db.one('SELECT 1 AS x FROM push_subscriptions WHERE user_id = $1 LIMIT 1', [userId])) || (fcm.configured() && await fcm.has(userId));
 }
@@ -110,26 +114,31 @@ function periodOf(kind, now = Date.now()) {
   return { key: 'W' + new Date(start + KLA).toISOString().slice(0, 10), start: new Date(start), end: new Date(start + 7 * 86400e3) };
 }
 
+const liveBonuses = (s) => s.bonuses.filter((x) => x.active && x.reward > 0).map((b) => ({ b, p: periodOf(b.period) }));
+// Trips finished today and this week, in one query. q: db, or the open transaction.
+async function periodTrips(q, driverId) {
+  const day = periodOf('day'), week = periodOf('week');
+  const c = await q.one("SELECT COUNT(*) FILTER (WHERE completed_at >= $2 AND completed_at < $3)::int AS day, COUNT(*) FILTER (WHERE completed_at >= $4 AND completed_at < $5)::int AS week FROM trips WHERE driver_id = $1 AND status = 'completed' AND completed_at >= $4",
+    [driverId, day.start, day.end, week.start, week.end]);
+  return (kind) => (kind === 'day' ? c.day : c.week);
+}
+
 async function bonusProgress(driverId) {
-  const s = await getSettings();
-  const out = [];
-  for (const b of s.bonuses.filter((x) => x.active && x.reward > 0)) {
-    const p = periodOf(b.period);
-    const c = await db.one("SELECT COUNT(*)::int AS n FROM trips WHERE driver_id = $1 AND status = 'completed' AND completed_at >= $2 AND completed_at < $3", [driverId, p.start, p.end]);
-    const paid = await db.one('SELECT 1 AS x FROM bonus_payouts WHERE driver_id = $1 AND bonus_id = $2 AND period_key = $3', [driverId, b.id, p.key]);
-    out.push({ id: b.id, title: b.title, trips: b.trips, reward: b.reward, period: b.period, done: Math.min(c.n, b.trips), paid: !!paid, endsAt: p.end });
-  }
-  return out;
+  const list = liveBonuses(await getSettings());
+  if (!list.length) return [];
+  const [done, { rows }] = await Promise.all([periodTrips(db, driverId),
+    db.query('SELECT bonus_id, period_key FROM bonus_payouts WHERE driver_id = $1 AND period_key = ANY($2)', [driverId, [...new Set(list.map((x) => x.p.key))]])]);
+  const got = new Set(rows.map((r) => `${r.bonus_id}|${r.period_key}`));
+  return list.map(({ b, p }) => ({ id: b.id, title: b.title, trips: b.trips, reward: b.reward, period: b.period, done: Math.min(done(b.period), b.trips), paid: got.has(`${b.id}|${p.key}`), endsAt: p.end }));
 }
 
 // Called inside the completion transaction. Pays any bonus whose target was just reached.
 async function payBonuses(t, driverId) {
-  const s = await getSettings();
-  const paid = [];
-  for (const b of s.bonuses.filter((x) => x.active && x.reward > 0)) {
-    const p = periodOf(b.period);
-    const c = await t.one("SELECT COUNT(*)::int AS n FROM trips WHERE driver_id = $1 AND status = 'completed' AND completed_at >= $2 AND completed_at < $3", [driverId, p.start, p.end]);
-    if (c.n < b.trips) continue;
+  const list = liveBonuses(await getSettings()), paid = [];
+  if (!list.length) return paid;
+  const done = await periodTrips(t, driverId);
+  for (const { b, p } of list) {
+    if (done(b.period) < b.trips) continue;
     const row = await t.one('INSERT INTO bonus_payouts(driver_id, bonus_id, period_key, amount) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING amount', [driverId, b.id, p.key, b.reward]);
     if (!row) continue; // already paid this period
     await t.query('UPDATE drivers SET earnings_balance = earnings_balance + $1 WHERE user_id = $2', [b.reward, driverId]);
@@ -163,4 +172,4 @@ function debtLimit(s, d) {
 }
 const isNewDriver = (s, d) => { const c = s.drivers || {}; return !!(c.newDays > 0 && d.approved_at && Date.now() - new Date(d.approved_at).getTime() < c.newDays * 86400e3); };
 
-module.exports = { debtLimit, isNewDriver, vapidKeys, subscribe, unsubscribe, hasPush, push, logEvent, stats, bonusProgress, payBonuses, periodOf, docAlerts, EXPIRING_KINDS };
+module.exports = { debtLimit, isNewDriver, vapidKeys, subscribe, unsubscribe, hasPush, whoHasPush, push, logEvent, stats, bonusProgress, payBonuses, periodOf, docAlerts, EXPIRING_KINDS };
