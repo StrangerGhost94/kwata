@@ -483,14 +483,15 @@ function init(server) {
       if (!token) { socket.data.user = null; return next(); } // public trackers
       const p = auth.verify(token);
       if (!p) return next(new Error('unauthorized'));
-      const u = await db.one('SELECT id, role, name, blocked FROM users WHERE id = $1', [p.id]);
+      const u = await db.one('SELECT id, role, name, blocked, signed_out_before FROM users WHERE id = $1', [p.id]);
       if (!u || u.blocked) return next(new Error('unauthorized'));
       // Staff: only a current sign-in made with the authenticator code (see auth.requireAuth).
       if (u.role === 'admin') {
         if (!require('./adminhost').staffAllowed(socket.handshake)) return next(new Error('unauthorized'));
         const ss = p.st && p.sid ? await db.one('SELECT revoked FROM sessions WHERE id = $1 AND user_id = $2', [p.sid, u.id]) : null;
         if (!ss || ss.revoked) return next(new Error('unauthorized'));
-      }
+      } else if (await auth.ended(p, u)) return next(new Error('unauthorized'));
+      socket.data.sid = p.sid || null;
       socket.data.user = u;
       next();
     } catch (e) { console.error('socket auth:', e.message); next(new Error('unavailable')); }
@@ -774,6 +775,11 @@ function driverState(driverId) {
 function markPush(driverId, on) { const d = drivers.get(driverId); if (d) d.push = !!on; }
 function updateDriverVehicle(driverId, plate) { const d = drivers.get(driverId); if (d) d.plate = plate; }
 
+// Close a person's live connections (a phone that was signed out). which(sid): only some of their phones.
+function dropPhones(userId, which = () => true) {
+  if (!io) return;
+  for (const s of io.sockets.sockets.values()) if (s.data.user && s.data.user.id === userId && which(s.data.sid)) s.disconnect(true);
+}
 function forceOffline(driverId) {
   const d = drivers.get(driverId);
   if (d) { d.online = false; d.home = null; saveDriver(driverId, true); }
@@ -782,7 +788,7 @@ function forceOffline(driverId) {
 
 module.exports = { SEARCH_SECS, setWoman, setSchool, nightShareAlert,
   init, broadcast, messages, restoreDrivers, resumeSearches, tellWaiting, riderAway, dispatch, clearOffer, setDriverFree, respond, botDriver, moveDriver, driverLocation, loadTrip, loadTrips, view, notify, joinTripRoom,
-  liveDrivers, nearbyDrivers, updateDriverServices, forceOffline, setHome, driverState, markPush, updateDriverVehicle, ACTIVE,
+  liveDrivers, nearbyDrivers, updateDriverServices, forceOffline, dropPhones, setHome, driverState, markPush, updateDriverVehicle, ACTIVE,
   driversSnapshot: () => [...drivers.values()],
   get io() { return io; },
 };

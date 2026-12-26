@@ -118,6 +118,9 @@ const next = (s, ev, ms = 8000) => new Promise((r, j) => { const t = setTimeout(
   await api(`/trips/${trip.id}/arrived`, {}, driver.token); await api(`/trips/${trip.id}/start`, { pin: trip.pin }, driver.token);
   ok((await call(`/trips/${trip.id}/pickup`, { lat: 0.3137, lng: 32.5811 }, rider.token)).status === 400, 'once the ride starts the pickup is fixed');
   await api(`/trips/${trip.id}/complete`, {}, driver.token); ok((await done).why === 'trip_over' && !(await rs.emitWithAck('call:start', { tripId: trip.id })).ok, 'calls stop when the trip is over');
+  // Tapping Call or Message in the instant a trip ends (it is already gone from the screen's memory).
+  const late = await b.newPage(); await late.goto(BASE + '/driver'); await late.waitForFunction(() => window.K && K.Talk);
+  ok(await late.evaluate(() => ['driver', 'rider'].every((role) => { try { const S = { trip: null, messages: [] }, t = K.Talk({ S, role, sock: () => null, app: () => document.body, other: () => ({ name: S.trip[role === 'driver' ? 'rider' : 'driver'].name }), quick: () => [], redraw() {} }); t.call(); t.open(); S.trip = { id: 1, rider: null, driver: null }; t.call(); t.open(); return !document.querySelector('#chatPage'); } catch { return false; } })), 'tapping Call or Message just as the trip ends does nothing, instead of breaking the screen');
   ok(!errors.length, 'no page errors ' + errors.join(' | '));
   await b.close(); for (const s of [rs, xs, ds2]) s.close(); relay.close();
   console.log(failed ? `\n${failed} CALL CHECK(S) FAILED` : '\nALL CALL CHECKS PASSED'); process.exit(failed ? 1 : 0);

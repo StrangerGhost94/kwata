@@ -32,6 +32,12 @@ const r = express.Router();
 r.use((req, res, next) => (req.path.startsWith('/admin/') ? staff.auditTrail(req, res, next) : next()));
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 const bad = (res, msg, code = 400) => res.status(code).json({ error: msg });
+// A number that can be a row in the database: 1 and up, no fractions. Anything else is null (nothing has that id).
+const whole = (v) => { const n = Number(v); return v !== '' && typeof v !== 'boolean' && Number.isInteger(n) && n > 0 && n <= 2147483647 ? n : null; };
+for (const name of ['id', 'uid', 'rid', 'tripId']) {
+  r.param(name, (req, res, next, v) => (whole(v) || req.path.startsWith('/me/sessions/') ? next() : bad(res, 'Not found.', 404)));   // session ids are letters
+}
+const duplicate = (e) => !!e && e.code === '23505';   // the database refused a second row with the same phone, code…
 // "1.0.0 (a1b2c3d)": the release plus the deploy it came from, shown at the bottom of Account.
 const APP_VERSION = require('../package.json').version + ((process.env.RAILWAY_GIT_COMMIT_SHA || '') ? ` (${process.env.RAILWAY_GIT_COMMIT_SHA.slice(0, 7)})` : '');
 // Links we send out (texts, emails, invites). On a live server never built from the request's Host header,
@@ -142,6 +148,19 @@ r.get('/track/:token', wrap(async (req, res) => {
 }));
 
 // ---------- Auth ----------
+// End someone's sign-ins: all of them, only one, or all but this phone (keep). Those phones stop working
+// at once: no more live trip news, no more lock-screen alerts, and a driver with no phone left goes offline.
+async function endSessions(user, { only = null, keep = null } = {}) {
+  const pick = only ? 'id = $2' : 'id <> $2', arg = only || keep || '';
+  await db.query(`UPDATE sessions SET revoked = TRUE WHERE user_id = $1 AND ${pick}`, [user.id, arg]);
+  if (!only) await db.query('UPDATE users SET signed_out_before = NOW() WHERE id = $1', [user.id]);   // older sign-ins without a session id too
+  for (const t of ['push_subscriptions', 'native_push_tokens']) await db.query(`DELETE FROM ${t} WHERE user_id = $1 AND ${only ? 'sid = $2' : 'sid IS DISTINCT FROM $2'}`, [user.id, arg]);
+  if (user.role === 'driver') {
+    rt.markPush(user.id, await dtools.hasPush(user.id));
+    if (!(await db.one('SELECT id FROM sessions WHERE user_id = $1 AND NOT revoked LIMIT 1', [user.id]))) rt.forceOffline(user.id);
+  }
+  rt.dropPhones(user.id, (sid) => (only ? sid === only : !keep || sid !== keep));
+}
 // Builds a user (and driver profile) from a form. Returns { error } or { user }.
 async function createAccount(body, role, { approved = false } = {}) {
   const { name, phone, password, email } = body || {};
@@ -180,7 +199,8 @@ async function createAccount(body, role, { approved = false } = {}) {
       [u.id, driverInfo.vehicleType, driverInfo.services, driverInfo.plate, driverInfo.vehicleMake, driverInfo.vehicleColor, driverInfo.licenseNo, driverInfo.momo, approved ? 'approved' : 'pending', driverInfo.woman]);
     }
     return u;
-  });
+  }).catch((e) => { if (duplicate(e)) return null; throw e; });   // two taps on “Create account” at the same moment
+  if (!user) return { error: 'This phone number already has an account.' };
   if (role === 'rider') await require('./business').claimInvites(user.id, user.phone).catch((e) => console.error('invites', e.message));
   return { user };
 }
@@ -330,6 +350,7 @@ r.post('/me/password', auth.requireAuth(), wrap(async (req, res) => {
   const pwBad = auth.passwordProblem(next);
   if (pwBad) return bad(res, 'New p' + pwBad.slice(1));
   await db.query('UPDATE users SET password_hash = $1 WHERE id = $2', [await bcrypt.hash(String(next), 10), req.user.id]);
+  if (req.sid) await endSessions(req.user, { keep: req.sid });   // whoever knew the old password is signed out
   res.json({ ok: true });
 }));
 
@@ -372,13 +393,15 @@ r.post('/me/email', auth.requireAuth('rider'), limit(10, 10 * 60e3), wrap(async 
 r.post('/me/email/verify', auth.requireAuth('rider'), limit(20, 10 * 60e3), wrap(async (req, res) => {
   const code = String((req.body || {}).code || '').replace(/\D/g, '');
   if (code.length !== 6) return bad(res, 'Enter the 6-digit code.');
-  const row = await db.one('SELECT * FROM email_codes WHERE user_id = $1', [req.user.id]);
-  if (!row || Date.now() > Number(row.expires_at)) return bad(res, 'That code has expired. Ask for a new one.');
-  if (row.attempts >= OTP_TRIES) return bad(res, 'Too many wrong tries. Ask for a new code.');
+  // Counted before it's checked, so many guesses at the same moment still get only five tries.
+  const row = await db.one('UPDATE email_codes SET attempts = attempts + 1 WHERE user_id = $1 AND attempts < $2 AND expires_at >= $3 RETURNING *', [req.user.id, OTP_TRIES, Date.now()]);
+  if (!row) {
+    const x = await db.one('SELECT attempts, expires_at FROM email_codes WHERE user_id = $1', [req.user.id]);
+    return bad(res, x && x.attempts >= OTP_TRIES && Date.now() <= Number(x.expires_at) ? 'Too many wrong tries. Ask for a new code.' : 'That code has expired. Ask for a new one.');
+  }
   const a = Buffer.from(auth.hashCode('email:' + row.email, code)), b = Buffer.from(row.code_hash);
   if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
-    await db.query('UPDATE email_codes SET attempts = attempts + 1 WHERE user_id = $1', [req.user.id]);
-    return bad(res, row.attempts + 1 >= OTP_TRIES ? 'Too many wrong tries. Ask for a new code.' : 'That code isn’t right. Check the email and try again.');
+    return bad(res, row.attempts >= OTP_TRIES ? 'Too many wrong tries. Ask for a new code.' : 'That code isn’t right. Check the email and try again.');
   }
   const used = await db.one('DELETE FROM email_codes WHERE user_id = $1 AND expires_at = $2 RETURNING user_id', [req.user.id, row.expires_at]);
   if (!used) return bad(res, 'That code has expired. Ask for a new one.');
@@ -452,7 +475,7 @@ const OTP_DAILY_MAX = Math.max(1, Number(process.env.OTP_DAILY_MAX) || 1000);
 let otpCapWarned = 0;
 r.post('/auth/otp/send', limit(10, 10 * 60e3), wrap(async (req, res) => {
   const CH = { sms: [sms, 'SMS'], whatsapp: [wa, 'WhatsApp'], telegram: [tg, 'Telegram'] };
-  const channel = CH[(req.body || {}).channel] ? req.body.channel : 'sms';
+  const channel = ['whatsapp', 'telegram'].includes((req.body || {}).channel) ? req.body.channel : 'sms';
   // App Store / Google Play review accounts sign in with a fixed code; no message is sent (src/review.js).
   const rp = auth.normalizePhone((req.body || {}).phone);
   if (review.isReviewPhone(rp)) {
@@ -496,13 +519,15 @@ r.post('/auth/otp/send', limit(10, 10 * 60e3), wrap(async (req, res) => {
 }));
 // Checks a one-time code for a phone. Returns an error message, or null when it's right (and uses it up).
 async function checkCode(p, code) {
-  const row = await db.one('SELECT * FROM otp_codes WHERE phone = $1', [p]);
-  if (!row || Date.now() > Number(row.expires_at)) return 'That code has expired. Ask for a new one.';
-  if (row.attempts >= OTP_TRIES) return 'Too many wrong tries. Ask for a new code.';
+  // Counted before it's checked, so many guesses at the same moment still get only five tries.
+  const row = await db.one('UPDATE otp_codes SET attempts = attempts + 1 WHERE phone = $1 AND attempts < $2 AND expires_at >= $3 RETURNING *', [p, OTP_TRIES, Date.now()]);
+  if (!row) {
+    const x = await db.one('SELECT attempts, expires_at FROM otp_codes WHERE phone = $1', [p]);
+    return x && x.attempts >= OTP_TRIES && Date.now() <= Number(x.expires_at) ? 'Too many wrong tries. Ask for a new code.' : 'That code has expired. Ask for a new one.';
+  }
   const a = Buffer.from(auth.hashCode(p, code)), b = Buffer.from(row.code_hash);
   if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
-    await db.query('UPDATE otp_codes SET attempts = attempts + 1 WHERE phone = $1', [p]);
-    return row.attempts + 1 >= OTP_TRIES ? 'Too many wrong tries. Ask for a new code.' : 'That code isn’t right. Check the message and try again.';
+    return row.attempts >= OTP_TRIES ? 'Too many wrong tries. Ask for a new code.' : 'That code isn’t right. Check the message and try again.';
   }
   // Keep the row (with an expired code) so the resend limits still count. One step, so two requests
   // sent at the same moment can't both use the same code.
@@ -535,9 +560,10 @@ r.post('/auth/login', limit(15, 10 * 60e3), wrap(async (req, res) => {
   const p = auth.normalizePhone(phone);
   const f = p && loginFails.get(p);
   if (f && Date.now() - f.first < 15 * 60e3 && f.n >= 10 * LIMIT_SCALE) return bad(res, 'Too many wrong passwords for this number. Wait 15 minutes, or sign in with a code.', 429);
+  // Counted before it's checked (and taken back when it's right), so guesses sent at the same moment all count.
+  if (p) { const x = f && Date.now() - f.first < 15 * 60e3 ? f : { first: Date.now(), n: 0 }; x.n++; loginFails.set(p, x); }
   const u = p && await db.one('SELECT * FROM users WHERE phone = $1', [p]);
   if (!u || !(await bcrypt.compare(String(password || ''), u.password_hash))) {
-    if (p) { const x = f && Date.now() - f.first < 15 * 60e3 ? f : { first: Date.now(), n: 0 }; x.n++; loginFails.set(p, x); }
     if (u && auth.isStaff(u)) staff.audit({ user: u, action: 'Wrong password', ip: req.ip });
     return bad(res, 'Wrong phone number or password.', 401);
   }
@@ -553,10 +579,9 @@ r.post('/auth/login', limit(15, 10 * 60e3), wrap(async (req, res) => {
       return res.json({ setup: true, ticket: staffTicket(u, 'staff_setup') });
     }
     const code = String((req.body || {}).code || '').trim();
-    if (!code) return res.json({ needCode: true });
+    if (!code) { const x = loginFails.get(p); if (x && x.n > 0) x.n--; return res.json({ needCode: true }); }
     const how = await staff.checkCode(u, code);
     if (!how) {
-      const x = loginFails.get(p) && Date.now() - loginFails.get(p).first < 15 * 60e3 ? loginFails.get(p) : { first: Date.now(), n: 0 }; x.n++; loginFails.set(p, x);
       staff.audit({ user: u, action: 'Wrong authenticator code', ip: req.ip });
       return bad(res, 'That code didn’t work. Use the newest 6-digit code from your authenticator app, or a backup code.', 401);
     }
@@ -636,20 +661,23 @@ r.post('/auth/resume', limit(30, 10 * 60e3), wrap(async (req, res) => {
   const u = p && !p.purpose && await db.one('SELECT * FROM users WHERE id = $1', [p.id]);
   // Staff sessions are never brought back from the cookie: they sign in again with their code.
   const roleOk = u && (app === 'rider' ? u.role === 'rider' : app === 'driver' ? u.role === 'driver' : false);
-  if (!u || u.deleted_at || u.blocked || !roleOk) { if (tok) auth.clearSessionCookie(req, res, app); return res.json({ session: null }); }
-  res.json({ session: { token: auth.issue(req, res, u), user: auth.publicUser(u) } });
+  if (!u || u.deleted_at || u.blocked || !roleOk || await auth.ended(p, u)) { if (tok) auth.clearSessionCookie(req, res, app); return res.json({ session: null }); }
+  res.json({ session: { token: auth.reissue(req, res, u, p.sid), user: auth.publicUser(u) } });
 }));
 
 // Log out: forget the cookie copy too, so the app doesn't sign back in by itself.
 r.post('/auth/logout', wrap(async (req, res) => {
-  auth.clearSessionCookie(req, res, String((req.body || {}).app || 'rider'));
-  // Staff: end the session on the server too.
-  const h = req.headers.authorization || '', p = auth.verify(h.startsWith('Bearer ') ? h.slice(7) : '');
-  if (p && p.st && p.sid) await db.query('UPDATE sessions SET revoked = TRUE WHERE id = $1 AND user_id = $2', [p.sid, p.id]);
+  const app = String((req.body || {}).app || 'rider');
+  auth.clearSessionCookie(req, res, app);
+  // End the sign-in on the server too, from the token or (older app versions send no token) the cookie copy.
+  const h = req.headers.authorization || '', p = auth.verify(h.startsWith('Bearer ') ? h.slice(7) : auth.readCookie(req, auth.cookieName(app)));
+  const u = p && p.sid && await db.one('SELECT id, role FROM users WHERE id = $1', [p.id]);
+  if (u) await endSessions(u, { only: p.sid });
   res.json({ ok: true });
 }));
 
 r.get('/me', auth.requireAuth(), wrap(async (req, res) => {
+  req.user.photo = (await db.one('SELECT photo FROM users WHERE id = $1', [req.user.id])).photo;
   const out = { user: auth.isStaff(req.user) ? staffUser(req.user) : auth.publicUser(req.user) };
   if (auth.isStaff(req.user)) out.backupLeft = staff.backupLeft(req.user);
   if (req.user.role === 'driver') {
@@ -675,12 +703,25 @@ r.post('/me/delete', auth.requireAuth('rider', 'driver'), limit(5, 10 * 60e3), w
     const w = await db.one("SELECT id FROM withdrawals WHERE driver_id = $1 AND status IN ('pending','sending') LIMIT 1", [u.id]).catch(() => null);
     if (w) return bad(res, 'Wait until your cash-out is paid, then try again.', 409);
   }
+  if (u.role === 'rider') {
+    const due = await unpaidTrip(u.id);
+    if (due) return bad(res, `Pay UGX ${(due.fare - (due.discount || 0) + (due.goods_total || 0)).toLocaleString()} for your last trip first.`, 409);
+  }
+  // Company accounts this person runs alone: with staff, money or a bill, someone must take over first. An empty one closes.
+  const { rows: alone } = await db.query(`SELECT c.id, c.name, c.wallet_balance, c.balance_due,
+      (SELECT COUNT(*)::int FROM company_members x WHERE x.company_id = c.id AND x.active AND x.user_id <> $1) AS others
+    FROM company_members m JOIN companies c ON c.id = m.company_id WHERE m.user_id = $1 AND m.active AND m.role = 'admin'
+      AND NOT EXISTS (SELECT 1 FROM company_members x WHERE x.company_id = c.id AND x.active AND x.role = 'admin' AND x.user_id <> $1)`, [u.id]);
+  const staffed = alone.find((c) => c.others), money = alone.find((c) => c.wallet_balance > 0 || c.balance_due > 0);
+  if (staffed) return bad(res, `You’re the only admin of ${staffed.name}. Make someone else an admin first.`, 409);
+  if (money) return bad(res, money.balance_due > 0 ? `${money.name} owes UGX ${money.balance_due.toLocaleString()}. Pay it first, then delete your account.` : `${money.name} has UGX ${money.wallet_balance.toLocaleString()} in its company wallet. Contact Flytte support first.`, 409);
   if (u.wallet_balance > 0 && !forfeit) return res.status(409).json({ error: `Your Flytte Wallet has UGX ${u.wallet_balance.toLocaleString()}. It will be lost if you delete your account.`, code: 'WALLET' });
   const scrub = crypto.randomBytes(6).toString('hex');
   const oldPhone = u.phone;
   await db.tx(async (t) => {
     await t.query(`UPDATE users SET name = 'Deleted account', phone = $2, email = NULL, password_hash = $3, emergency_contact = NULL,
-      saved_places = NULL, pay_phone = NULL, pay_pref = NULL, referral_code = NULL, wallet_balance = 0, points = 0, blocked = TRUE, deleted_at = NOW() WHERE id = $1`,
+      saved_places = NULL, pay_phone = NULL, pay_pref = NULL, referral_code = NULL, wallet_balance = 0, points = 0, blocked = TRUE,
+      photo = NULL, night_share = NULL, ride_prefs = NULL, email_verified = FALSE, wallet_pin_hash = NULL, wallet_lock = FALSE, signed_out_before = NOW(), deleted_at = NOW() WHERE id = $1`,
       [u.id, `deleted:${u.id}:${scrub}`, await bcrypt.hash(crypto.randomBytes(24).toString('hex'), 10)]);
     if (u.role === 'driver') {
       await t.query(`UPDATE drivers SET status = 'deleted', license_no = NULL, momo_number = NULL, home_lat = NULL, home_lng = NULL, home_address = NULL WHERE user_id = $1`, [u.id]);
@@ -693,51 +734,70 @@ r.post('/me/delete', auth.requireAuth('rider', 'driver'), limit(5, 10 * 60e3), w
     await t.query('DELETE FROM wallet_devices WHERE user_id = $1', [u.id]);
     await t.query('DELETE FROM passkeys WHERE user_id = $1', [u.id]);
     await t.query('DELETE FROM otp_codes WHERE phone = $1', [oldPhone]);
+    await t.query('DELETE FROM email_codes WHERE user_id = $1', [u.id]);
+    await t.query('DELETE FROM place_riders WHERE rider_id = $1', [u.id]);
+    await t.query('UPDATE sessions SET revoked = TRUE WHERE user_id = $1', [u.id]);
+    // Rides booked for later (school runs too) don't go ahead, and nothing on past trips names anyone.
+    await t.query("UPDATE trips SET status = 'cancelled', cancelled_by = 'rider', cancel_reason = 'Account deleted' WHERE rider_id = $1 AND status = 'scheduled'", [u.id]);
+    await t.query('DELETE FROM ride_plans WHERE parent_id = $1', [u.id]);
+    await t.query(`UPDATE trips SET passenger = NULL, notes = NULL, parcel = CASE WHEN parcel IS NULL THEN NULL ELSE '{"recipientName":"Removed","recipientPhone":"","item":"Parcel"}' END WHERE rider_id = $1`, [u.id]);
+    await t.query('UPDATE company_members SET active = FALSE WHERE user_id = $1', [u.id]);
+    for (const c of alone) await t.query("UPDATE companies SET status = 'closed', email = NULL, phone = NULL WHERE id = $1", [c.id]);
   });
   if (u.role === 'driver') { try { rt.forceOffline(u.id); } catch {} }
+  rt.dropPhones(u.id);
   res.json({ ok: true });
 }));
 
+// Everything is checked first and saved together, so a refused change saves nothing.
 r.patch('/me', auth.requireAuth(), wrap(async (req, res) => {
   const { name, email, emergencyContact, savedPlaces, payPref, payPhone, photo, ridePrefs, nightShare } = req.body || {};
+  const set = {};
   // Profile photo: a small JPEG the app resizes first; only the rider sees it, in their own account.
   if (photo !== undefined) {
     if (photo !== null && !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(String(photo))) return bad(res, 'Choose a photo (JPG or PNG).');
-    if (photo && photo.length > 120000) return bad(res, 'That photo is too large. Try another one.');
-    await db.query('UPDATE users SET photo = $1 WHERE id = $2', [photo, req.user.id]);
+    if (photo && String(photo).length > 120000) return bad(res, 'That photo is too large. Try another one.');
+    set.photo = photo === null ? null : String(photo);
   }
   // Ride preferences used on every booking.
   if (ridePrefs !== undefined) {
     const p = ridePrefs || {};
     const s = await getSettings();
-    const out = {
-      service: typeof p.service === 'string' && s.services[p.service] ? p.service : null,
+    set.ride_prefs = JSON.stringify({
+      service: typeof p.service === 'string' && Object.hasOwn(s.services, p.service) ? p.service : null,
       womanDriver: p.womanDriver === true,
       note: clean(p.note, 120) || null,
-    };
-    await db.query('UPDATE users SET ride_prefs = $1 WHERE id = $2', [JSON.stringify(out), req.user.id]);
+    });
+  }
+  // The emergency contact; an emptied box removes it.
+  if (emergencyContact !== undefined) {
+    const ec = String(emergencyContact || '').trim();
+    set.emergency_contact = ec ? auth.normalizePhone(ec, auth.ccOf(req.user.phone)) : null;
+    if (ec && !set.emergency_contact) return bad(res, 'Enter a valid phone number for your emergency contact.');
+    if (!ec && req.user.night_share) set.night_share = JSON.stringify({ on: false, from: auth.publicUser(req.user).nightShare.from });   // nobody left to text
   }
   // Night-time trip sharing: the emergency contact gets the live link by SMS for trips that start late.
   if (nightShare !== undefined) {
     const n = nightShare || {};
-    const from = /^([01]\d|2[0-3]):[0-5]\d$/.test(String(n.from)) ? n.from : '21:00';
-    if (n.on && !(emergencyContact || req.user.emergency_contact)) return bad(res, 'Add an emergency contact first.');
-    await db.query('UPDATE users SET night_share = $1 WHERE id = $2', [JSON.stringify({ on: !!n.on, from }), req.user.id]);
+    const from = /^([01]\d|2[0-3]):[0-5]\d$/.test(String(n.from)) ? String(n.from) : '21:00';
+    if (n.on && !(set.emergency_contact === undefined ? req.user.emergency_contact : set.emergency_contact)) return bad(res, 'Add an emergency contact first.');
+    set.night_share = JSON.stringify({ on: !!n.on, from });
   }
   if (payPref !== undefined) {
     if (!['mtn', 'airtel', 'card', 'cash', 'wallet', 'business'].includes(payPref)) return bad(res, 'Choose a payment method.');
-    await db.query('UPDATE users SET pay_pref = $1 WHERE id = $2', [payPref, req.user.id]);
+    set.pay_pref = payPref;
   }
   if (payPhone !== undefined) {
     const pp = auth.normalizePhone(payPhone, auth.ccOf(req.user.phone));
     if (!pp) return bad(res, 'Enter a valid Mobile Money number.');
     if (!/^\+2567[0145678]\d{7}$/.test(pp)) return bad(res, 'Enter an MTN (076, 077, 078) or Airtel (070, 074, 075) Uganda number.');
-    await db.query('UPDATE users SET pay_phone = $1 WHERE id = $2', [pp, req.user.id]);
+    set.pay_phone = pp;
   }
-  if (name !== undefined && clean(name, 80).length < 2) return bad(res, 'Enter your full name.');
-  if (email && !auth.validEmail(email)) return bad(res, 'Enter a valid email address.');
-  const ec = emergencyContact ? auth.normalizePhone(emergencyContact, auth.ccOf(req.user.phone)) : null;
-  if (emergencyContact && !ec) return bad(res, 'Enter a valid phone number for your emergency contact.');
+  if (name !== undefined) {
+    set.name = clean(name, 80);
+    if (set.name.length < 2) return bad(res, 'Enter your full name.');
+  }
+  if (email && !auth.validEmail(email)) return bad(res, 'Enter a valid email address.');   // email changes go through /me/email (confirmed with a code)
   if (savedPlaces && typeof savedPlaces === 'object') {
     let current = {};
     try { current = JSON.parse(req.user.saved_places || '{}'); } catch {}
@@ -756,11 +816,10 @@ r.patch('/me', auth.requireAuth(), wrap(async (req, res) => {
       }
       current[key] = pt;
     }
-    await db.query('UPDATE users SET saved_places = $1 WHERE id = $2', [JSON.stringify(current), req.user.id]);
+    set.saved_places = JSON.stringify(current);
   }
-  const u = await db.one(
-    'UPDATE users SET name = COALESCE($1, name), emergency_contact = COALESCE($2, emergency_contact) WHERE id = $3 RETURNING *',
-    [name ? clean(name, 80) : null, ec, req.user.id]);   // email changes go through /me/email (confirmed with a code)
+  const cols = Object.keys(set);   // names from this function only, never from the request
+  const u = cols.length ? await db.one(`UPDATE users SET ${cols.map((c, i) => `${c} = $${i + 2}`).join(', ')} WHERE id = $1 RETURNING *`, [req.user.id, ...cols.map((c) => set[c])]) : await db.one('SELECT * FROM users WHERE id = $1', [req.user.id]);
   res.json({ user: auth.publicUser(u) });
 }));
 
@@ -776,7 +835,9 @@ r.post('/me/phone', auth.requireAuth(), limit(10, 10 * 60e3), wrap(async (req, r
   if (code.length !== 6) return bad(res, 'Enter the 6-digit code.');
   const wrong = await checkCode(p, code);
   if (wrong) return bad(res, wrong);
-  const u = await db.one('UPDATE users SET phone = $1, pay_phone = CASE WHEN pay_phone = phone OR pay_phone IS NULL THEN $1 ELSE pay_phone END WHERE id = $2 RETURNING *', [p, req.user.id]);
+  const u = await db.one('UPDATE users SET phone = $1, pay_phone = CASE WHEN pay_phone = phone OR pay_phone IS NULL THEN $1 ELSE pay_phone END WHERE id = $2 RETURNING *', [p, req.user.id])
+    .catch((e) => { if (duplicate(e)) return null; throw e; });
+  if (!u) return bad(res, 'That number already has a Flytte account.');
   res.json({ user: auth.publicUser(u) });
 }));
 
@@ -787,13 +848,13 @@ r.get('/me/sessions', auth.requireAuth(), wrap(async (req, res) => {
 }));
 r.post('/me/sessions/:id/revoke', auth.requireAuth(), wrap(async (req, res) => {
   if (req.params.id === req.sid) return bad(res, 'To sign out of this phone, use Log out.');
-  const s = await db.one('UPDATE sessions SET revoked = TRUE WHERE id = $1 AND user_id = $2 RETURNING id', [String(req.params.id), req.user.id]);
+  const s = await db.one('SELECT id FROM sessions WHERE id = $1 AND user_id = $2 AND NOT revoked', [String(req.params.id), req.user.id]);
   if (!s) return bad(res, 'That device is already signed out.', 404);
+  await endSessions(req.user, { only: s.id });
   res.json({ ok: true });
 }));
 r.post('/me/sessions/revoke-others', auth.requireAuth(), wrap(async (req, res) => {
-  await db.query('UPDATE sessions SET revoked = TRUE WHERE user_id = $1 AND id <> $2', [req.user.id, req.sid || '']);
-  await db.query('UPDATE users SET signed_out_before = NOW() WHERE id = $1', [req.user.id]);   // older sign-ins without a session id too
+  await endSessions(req.user, { keep: req.sid });
   // This phone keeps going: an older sign-in gets a fresh one with a session id.
   const token = req.sid ? null : auth.issue(req, res, req.user);
   res.json({ ok: true, token });
@@ -871,7 +932,7 @@ r.post('/fare/estimate', auth.requireAuth(), wrap(async (req, res) => {
   }
   // Discounts (first ride or promo code). Flytte pays them; the driver still earns on the full fare.
   const code = req.body.promoCode ? String(req.body.promoCode).toUpperCase().replace(/[^A-Z0-9]/g, '') || null : null;
-  const memo = {};
+  const memo = { pass: Promise.resolve(myPass) };   // already looked up
   for (const o of q.options) {
     const d = await growth.discountFor(req.user.id, o.id, o.fare, code, memo);
     o.discount = d.discount || 0; o.payable = o.fare - o.discount; o.promoLabel = d.label || null; o.promoCode = d.code || null;
@@ -987,6 +1048,7 @@ async function bookTrip(req, res) {
   else {
     const q = await quote(pickup, drop, distanceKm, durationMin, stops);
     const o = q.options.find((x) => x.id === service);
+    if (!o) return bad(res, 'That ride type is not available.');   // switched off this very moment
     if (o.tooFar) return bad(res, tooFarText(q, o));
     km = q.distanceKm; min = o.durationMin; fare = scheduledFor || myPass ? o.regularFare : o.fare; // scheduled rides and Flytte Pass never surge
     if (myPass && !scheduledFor) surgeSaved = o.fare - o.regularFare;
@@ -1834,6 +1896,18 @@ r.post('/payments/webhook', wrap(async (req, res) => {
 }));
 
 // ---------- Driver money ----------
+// When riders book most (all of Flytte, last 4 weeks): the same for every driver, so worked out at most every 10 minutes.
+let busy = { at: 0, rows: null };
+function busyHours() {
+  if (!busy.rows || Date.now() - busy.at > 10 * 60e3) {
+    const rows = db.query(`SELECT EXTRACT(HOUR FROM created_at AT TIME ZONE 'Africa/Kampala')::int AS h, COUNT(*)::int AS n
+      FROM trips WHERE created_at > NOW() - INTERVAL '28 days' AND status IN ('completed','no_drivers','cancelled','in_progress','accepted','arrived','requested')
+      GROUP BY 1 ORDER BY n DESC LIMIT 3`).then((x) => x.rows);
+    busy = { at: Date.now(), rows };
+    rows.catch(() => { busy = { at: 0, rows: null }; });   // ask again next time
+  }
+  return busy.rows;
+}
 r.get('/driver/earnings', auth.requireAuth('driver'), wrap(async (req, res) => {
   const d = await db.one('SELECT earnings_balance, momo_number FROM drivers WHERE user_id = $1', [req.user.id]);
   const today = await db.one(`SELECT COUNT(*)::int AS trips, COALESCE(SUM(fare - commission),0)::int AS net
@@ -1859,9 +1933,7 @@ r.get('/driver/earnings', auth.requireAuth('driver'), wrap(async (req, res) => {
   // Weekly summary: this week against the one before, and when riders book most (all of Flytte, last 4 weeks).
   const prevWeek = await db.one(`SELECT COUNT(*)::int AS trips, COALESCE(SUM(fare - commission),0)::int AS net
     FROM trips WHERE driver_id = $1 AND status = 'completed' AND completed_at > NOW() - INTERVAL '14 days' AND completed_at <= NOW() - INTERVAL '7 days'`, [req.user.id]);
-  const { rows: hours } = await db.query(`SELECT EXTRACT(HOUR FROM created_at AT TIME ZONE 'Africa/Kampala')::int AS h, COUNT(*)::int AS n
-    FROM trips WHERE created_at > NOW() - INTERVAL '28 days' AND status IN ('completed','no_drivers','cancelled','in_progress','accepted','arrived','requested')
-    GROUP BY 1 ORDER BY n DESC LIMIT 3`);
+  const hours = await busyHours();
   const summary = { prevWeek, busyHours: hours.map((x) => ({ hour: x.h, trips: x.n })).sort((a, z) => a.hour - z.hour), avgTrip: week.trips ? Math.round(week.net / week.trips) : 0 };
   res.json({ summary, balance: d.earnings_balance, momoNumber: d.momo_number, today, week, days, cashWeek: mix.cash, commissionWeek: mix.commission, allTrips: all.trips, transactions: tx, withdrawals: wd, cashoutFee: await (async () => { const s = await getSettings(); const q = await payouts.quote(db, req.user.id, 0, s.cashoutFee); return { pct: q.pct, fixed: q.fixed, freeLeft: q.freeLeft, freePerWeek: s.cashoutFee.freePerWeek }; })() });
 }));
@@ -1957,7 +2029,7 @@ r.post('/driver/pay-debt', auth.requireAuth('driver'), wrap(async (req, res) => 
 // Ride alerts on a locked phone (Web Push).
 r.get('/push/key', wrap(async (req, res) => res.json({ key: (await dtools.vapidKeys()).pub })));
 r.post('/push/subscribe', auth.requireAuth(), wrap(async (req, res) => {
-  if (!(await dtools.subscribe(req.user.id, (req.body || {}).subscription))) return bad(res, 'That subscription couldn’t be saved.');
+  if (!(await dtools.subscribe(req.user.id, (req.body || {}).subscription, req.sid))) return bad(res, 'That subscription couldn’t be saved.');
   rt.markPush(req.user.id, true);
   res.json({ ok: true });
 }));
@@ -1974,7 +2046,7 @@ r.post('/push/test', auth.requireAuth('rider', 'driver'), limit(6, 10 * 60e3, (r
 // The store apps register their Firebase token instead (src/fcm.js).
 r.post('/push/native', auth.requireAuth(), limit(30, 10 * 60e3, (req) => 'user:' + req.user.id), wrap(async (req, res) => {
   const { token, platform, app } = req.body || {};
-  if (!(await fcm.register(req.user.id, token, platform, app))) return bad(res, 'That device couldn’t be registered for alerts.');
+  if (!(await fcm.register(req.user.id, token, platform, app, req.sid))) return bad(res, 'That device couldn’t be registered for alerts.');
   rt.markPush(req.user.id, true);
   res.json({ ok: true, sending: fcm.configured() });
 }));
@@ -2229,8 +2301,9 @@ r.get('/admin/drivers/:id/documents', admin, staff.need('drivers.docs'), wrap(as
 r.post('/admin/users/:id/password', admin, staff.need('users.password'), wrap(async (req, res) => {
   const pw = String((req.body || {}).password || '');
   if (auth.passwordProblem(pw)) return bad(res, auth.passwordProblem(pw));
-  const u = await db.one("UPDATE users SET password_hash = $1 WHERE id = $2 AND role <> 'admin' RETURNING id", [await bcrypt.hash(pw, 10), Number(req.params.id)]);
+  const u = await db.one("UPDATE users SET password_hash = $1 WHERE id = $2 AND role <> 'admin' RETURNING id, role", [await bcrypt.hash(pw, 10), Number(req.params.id)]);
   if (!u) return bad(res, 'User not found.', 404);
+  await endSessions(u);   // they sign in again with the new password; anyone else is out
   res.json({ ok: true });
 }));
 
@@ -2280,8 +2353,9 @@ r.get('/admin/riders', admin, staff.need('riders.view'), wrap(async (req, res) =
 }));
 
 r.post('/admin/users/:id/block', admin, staff.need('riders.block'), wrap(async (req, res) => {
-  await db.query("UPDATE users SET blocked = $1 WHERE id = $2 AND role <> 'admin'", [!!req.body.blocked, Number(req.params.id)]);
-  if (req.body.blocked) rt.forceOffline(Number(req.params.id));
+  const u = await db.one("UPDATE users SET blocked = $1 WHERE id = $2 AND role <> 'admin' AND deleted_at IS NULL RETURNING id", [!!req.body.blocked, Number(req.params.id)]);
+  if (!u) return bad(res, 'Account not found.', 404);
+  if (req.body.blocked) { rt.forceOffline(u.id); rt.dropPhones(u.id); }
   res.json({ ok: true });
 }));
 
@@ -2339,10 +2413,13 @@ r.post('/admin/promos', admin, staff.need('settings'), wrap(async (req, res) => 
   if (!(value > 0) || (kind === 'percent' && value > 100)) return bad(res, kind === 'percent' ? 'Enter a percentage from 1 to 100.' : 'Enter the amount off in UGX.');
   const num = (v) => (v === '' || v == null ? null : Math.max(0, Math.round(Number(v)) || 0));
   if (await db.one('SELECT code FROM promos WHERE code = $1', [code])) return bad(res, 'That code already exists.');
-  await db.query(`INSERT INTO promos(code, kind, value, max_discount, min_fare, max_uses, per_user, first_ride_only, services, expires_at, note)
-    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+  const expires = b.expiresAt ? new Date(b.expiresAt) : null;
+  if (expires && !(expires.getTime() > 0 && expires.getUTCFullYear() < 2100)) return bad(res, 'Choose the last day of the code.');
+  const made = await db.query(`INSERT INTO promos(code, kind, value, max_discount, min_fare, max_uses, per_user, first_ride_only, services, expires_at, note)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT (code) DO NOTHING RETURNING code`,
   [code, kind, value, num(b.maxDiscount), num(b.minFare) || 0, num(b.maxUses), Math.max(1, num(b.perUser) || 1), !!b.firstRideOnly,
-    Array.isArray(b.services) && b.services.length ? b.services.join(',') : null, b.expiresAt ? new Date(b.expiresAt) : null, b.note ? String(b.note).slice(0, 120) : null]);
+    Array.isArray(b.services) && b.services.length ? b.services.join(',') : null, expires, b.note ? String(b.note).slice(0, 120) : null]);
+  if (!made.rows.length) return bad(res, 'That code already exists.');
   res.json({ ok: true, code });
 }));
 r.post('/admin/promos/:code/active', admin, staff.need('settings'), wrap(async (req, res) => {
@@ -2499,8 +2576,8 @@ r.post('/admin/staff/:id/invite', admin, staff.need('staff'), wrap(async (req, r
 // The audit log: newest first, 100 at a time. ?staff=<id> &q=<words> &before=<id>
 r.get('/admin/audit', admin, staff.need('staff'), wrap(async (req, res) => {
   const params = [], where = [];
-  if (req.query.staff) { params.push(Number(req.query.staff)); where.push(`staff_id = $${params.length}`); }
-  if (req.query.before) { params.push(Number(req.query.before)); where.push(`id < $${params.length}`); }
+  if (whole(req.query.staff)) { params.push(whole(req.query.staff)); where.push(`staff_id = $${params.length}`); }
+  if (whole(req.query.before)) { params.push(whole(req.query.before)); where.push(`id < $${params.length}`); }
   const q = clean(req.query.q, 60);
   if (q) { params.push('%' + likeSafe(q) + '%'); where.push(`(action ILIKE $${params.length} OR target ILIKE $${params.length} OR detail ILIKE $${params.length} OR staff_name ILIKE $${params.length})`); }
   const { rows } = await db.query(`SELECT * FROM admin_audit ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY id DESC LIMIT 100`, params);
@@ -2579,11 +2656,9 @@ r.post('/admin/users/:id/profile', admin, staff.need('users.manage'), wrap(async
 // Sign someone out of every phone (e.g. a lost or stolen phone).
 r.post('/admin/users/:id/signout', admin, staff.need('users.manage'), wrap(async (req, res) => {
   const id = Number(req.params.id);
-  const u = await db.one("UPDATE users SET signed_out_before = NOW() WHERE id = $1 AND role <> 'admin' RETURNING id, role", [id]);
+  const u = await db.one("SELECT id, role FROM users WHERE id = $1 AND role <> 'admin'", [id]);
   if (!u) return bad(res, 'Account not found.', 404);
-  await db.query('UPDATE sessions SET revoked = TRUE WHERE user_id = $1', [id]);
-  if (u.role === 'driver') rt.forceOffline(id);
-  if (rt.io) rt.io.in(`user:${id}`).disconnectSockets(true);
+  await endSessions(u);
   res.json({ ok: true });
 }));
 
@@ -2751,6 +2826,6 @@ r.get('/admin/export/:kind', admin, staff.need('view'), wrap(async (req, res) =>
 }));
 
 // Flytte for Business, Flytte for Shops and school runs have their own files.
-require('./bizroutes')(r, { wrap, bad, limit, clean, baseUrl, point, walletLocked });
+require('./bizroutes')(r, { wrap, bad, limit, clean, baseUrl, point, walletLocked, whole });
 
 module.exports = r;

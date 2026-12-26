@@ -490,15 +490,19 @@
       K.toast(b.dataset.rain === '' ? 'Using live weather' : b.dataset.rain === '0' ? 'Rain boost off' : 'Rain boost on'); live();
     });
     K.$('#save').onclick = async () => {
+      // An emptied or impossible box is pointed out, never saved as 0.
+      const wrong = [...main.querySelectorAll('input[type=number]')].find((i) => !i.value.trim() || !i.checkValidity() && !i.validity.stepMismatch);
+      if (wrong) { wrong.focus(); K.toast(wrong.value.trim() ? wrong.max ? `That number must be between ${wrong.min || 0} and ${wrong.max}.` : `That number must be ${wrong.min || 0} or more.` : 'Fill in this box first.'); return; }
+      const num = (x) => +(typeof x === 'string' ? K.$(x) : x).value;
       const services = {};
       main.querySelectorAll('tr[data-id]').forEach((tr) => {
         const o = {};
-        tr.querySelectorAll('[data-f]').forEach((i) => { o[i.dataset.f] = i.type === 'checkbox' ? i.checked : i.type === 'text' ? i.value : +i.value; });
+        tr.querySelectorAll('[data-f]').forEach((i) => { o[i.dataset.f] = i.type === 'checkbox' ? i.checked : i.type === 'text' ? i.value : num(i); });
         services[tr.dataset.id] = o;
       });
-      await K.api('/admin/settings', { services, commissionPct: +K.$('#cp').value, dispatchRadiusKm: +K.$('#rad').value, offerTimeoutSec: +K.$('#to').value, minWithdrawal: +K.$('#mw').value, cashoutFee: { pct: +K.$('#cfp').value, fixed: +K.$('#cff').value, freePerWeek: +K.$('#cfw').value }, stopFee: +K.$('#sf').value, errand: { shopFee: +K.$('#ef').value, maxBudget: +K.$('#eb').value },
-        pass: { price: +K.$('#pp').value, percent: +K.$('#ppc').value, maxDiscount: +K.$('#ppm').value, enabled: K.$('#ppe').value === '1' }, business: { creditLimit: +K.$('#bcl').value }, supportPhone: K.$('#sp').value,
-        dynamic: { enabled: K.$('#dyn').checked, weather: K.$('#wx').checked, sensitivity: +K.$('#sens').value, maxBoda: +K.$('#mb').value, maxCar: +K.$('#mc').value } }, 'PUT');
+      await K.api('/admin/settings', { services, commissionPct: num('#cp'), dispatchRadiusKm: num('#rad'), offerTimeoutSec: num('#to'), minWithdrawal: num('#mw'), cashoutFee: { pct: num('#cfp'), fixed: num('#cff'), freePerWeek: num('#cfw') }, stopFee: num('#sf'), errand: { shopFee: num('#ef'), maxBudget: num('#eb') },
+        pass: { price: num('#pp'), percent: num('#ppc'), maxDiscount: num('#ppm'), enabled: K.$('#ppe').value === '1' }, business: { creditLimit: num('#bcl') }, supportPhone: K.$('#sp').value,
+        dynamic: { enabled: K.$('#dyn').checked, weather: K.$('#wx').checked, sensitivity: num('#sens'), maxBoda: num('#mb'), maxCar: num('#mc') } }, 'PUT');
       K.toast('Pricing saved. New requests use it right away.');
     };
   }

@@ -34,7 +34,7 @@ function deviceName(ua = '') {
 const cookieName = (role) => 'fs_' + (['rider', 'driver', 'admin'].includes(role) ? role : 'rider');
 function readCookie(req, name) {
   const m = String(req.headers.cookie || '').split(/;\s*/).find((c) => c.startsWith(name + '='));
-  return m ? decodeURIComponent(m.slice(name.length + 1)) : null;
+  try { return m ? decodeURIComponent(m.slice(name.length + 1)) : null; } catch { return null; }   // a damaged cookie
 }
 function setSessionCookie(req, res, user, token) {
   const secure = (req.headers['x-forwarded-proto'] || req.protocol) === 'https';
@@ -50,6 +50,17 @@ function clearSessionCookie(req, res, role) {
 function issue(req, res, user) {
   const sid = require('crypto').randomBytes(12).toString('base64url');
   db.query('INSERT INTO sessions(id, user_id, device) VALUES ($1,$2,$3)', [sid, user.id, deviceName(String(req.headers['user-agent'] || ''))]).catch(() => {});
+  const token = sign(user, sid); setSessionCookie(req, res, user, token); return token;
+}
+
+// Has this sign-in been ended (log out, "sign out other phones", or by the Flytte team)?
+async function ended(payload, user) {
+  if (payload.sid) { const s = await db.one('SELECT revoked FROM sessions WHERE id = $1', [payload.sid]); return !!(s && s.revoked); }
+  return !!(user.signed_out_before && payload.iat * 1000 < new Date(user.signed_out_before).getTime());   // older sign-ins without a session id
+}
+// The same sign-in again (its saved copy was lost on the phone), not a second one in the list of phones.
+function reissue(req, res, user, sid) {
+  if (!sid) return issue(req, res, user);
   const token = sign(user, sid); setSessionCookie(req, res, user, token); return token;
 }
 
@@ -124,7 +135,7 @@ function requireAuth(...roles) {
     const payload = verify(h.startsWith('Bearer ') ? h.slice(7) : '');
     // code SESSION tells the app the sign-in itself is no longer valid (only then does it sign out).
     if (!payload || payload.purpose) return res.status(401).json({ error: 'Please sign in again.', code: 'SESSION' });
-    const user = await db.one('SELECT * FROM users WHERE id = $1', [payload.id]);
+    const user = await db.one(`SELECT ${db.userCols} FROM users WHERE id = $1`, [payload.id]);   // without the photo: /me adds it
     if (!user || user.deleted_at) return res.status(401).json({ error: 'Account not found.', code: 'SESSION' });
     // Staff: only a sign-in made with the authenticator code, still within its session, counts.
     if (isStaff(user)) {
@@ -185,4 +196,4 @@ function publicUser(u) {
   };
 }
 
-module.exports = { verifyPurpose, passwordProblem, validEmail, issueStaff, isStaff, STAFF_HOURS, STAFF_IDLE_MIN, deviceName, sign, issue, readCookie, cookieName, clearSessionCookie, verify, requireAuth, normalizePhone, ccOf, COUNTRIES, publicUser, signPhone, verifyPhone, hashCode, signWalletPass, verifyWalletPass };
+module.exports = { verifyPurpose, passwordProblem, validEmail, issueStaff, isStaff, STAFF_HOURS, STAFF_IDLE_MIN, deviceName, sign, issue, ended, reissue, readCookie, cookieName, clearSessionCookie, verify, requireAuth, normalizePhone, ccOf, COUNTRIES, publicUser, signPhone, verifyPhone, hashCode, signWalletPass, verifyWalletPass };

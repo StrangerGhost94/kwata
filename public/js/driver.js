@@ -222,7 +222,7 @@
       await loadChanges();
       if (c.kind === 'photo' && c.status === 'approved') { const r = await K.api('/driver/photo').catch(() => null); if (r) { S.photoData = r.url; S.hasPhoto = !!r.url; topbar(); } }
       if (c.kind === 'vehicle' && c.status === 'approved') { const m0 = await K.api('/me').catch(() => null); if (m0) S.driver = m0.driver; }
-      if (S.tab === 'profile') openTab('profile');
+      if (S.tab === 'profile') redrawProfile();
     });
     sock.on('driver:home', (h) => { if (S.ov) S.ov.home = null; if (h && h.arrived) K.toast('You’re nearly home. Heading home is off.', 5000); if (!S.trip && S.tab === 'home') vHome(); });
     // Tell the server when the app is on screen, so requests also ring as alerts when it isn't.
@@ -1072,25 +1072,29 @@
     K.$('#print', page).onclick = () => window.print();
   }
 
+  function redrawProfile() { const pg = document.querySelector('.page[data-tabpage="profile"] .page-inner'); if (pg) drawProfile(pg); }
   function drawProfile(el) {
     const d = S.driver;
+    if (!S.ov && !el._asked) { el._asked = true; loadOverview().then(() => { if (S.ov && el.isConnected) drawProfile(el); }); }
     el.innerHTML = `
       <div class="page-title">Profile</div>
-      <div class="profile-head">
-        <span class="photo">${photoUrl() ? `<img src="${photoUrl()}" alt="Your profile photo">` : K.initials(S.user.name)}</span>
-        <span class="grow"><b style="font-size:1.2rem;display:block">${K.esc(S.user.name)}</b><span class="small muted">${K.esc(prettyPhone(S.user.phone))}</span><br>
-          <span class="verified">${K.ic('check', 'sm')} Verified driver</span></span></div>
-      <div class="card row" style="margin-bottom:8px"><span style="width:84px;height:52px;flex:none">${K.artFor(null, d.vehicleType)}</span>
-        <span class="grow"><b>${K.esc([d.vehicleColor, d.vehicleMake].filter(Boolean).join(' ') || (d.vehicleType === 'car' ? 'Car' : 'Boda boda'))}</b><br><span class="plate-chip">${K.esc(d.plate)}</span></span>
-        <span class="rating"><span class="star-ic">★</span><b>${S.user.rating || 'New'}</b></span></div>
-
+      <section class="pf-card">
+        <div class="pf-top">
+          <button class="pf-photo" data-a="photo" aria-label="Change your profile photo">${photoUrl() ? `<img src="${photoUrl()}" alt="">` : `<span aria-hidden="true">${K.initials(S.user.name)}</span>`}<i>${K.ic('camera', 'sm')}</i></button>
+          <div class="grow"><h2>${K.esc(K.tidy(S.user.name))}</h2><p>${K.esc(prettyPhone(S.user.phone))}</p>
+            <p class="pf-marks"><span class="pf-ok">${K.ic('check', 'sm')}Verified</span>${S.user.rating ? `<span><i class="pf-star" aria-hidden="true">★</i><b>${S.user.rating}</b> rating</span>` : '<span>No ratings yet</span>'}</p></div>
+        </div>
+        <div class="pf-veh"><span class="pf-art">${K.artFor(null, d.vehicleType)}</span><b class="grow">${K.esc(vehicleName(d))}</b><span class="plate-chip">${K.esc(d.plate)}</span></div>
+      </section>
       ${statsHtml()}
       <button class="menu-item" data-a="identity"><span class="ic">${K.ic('user')}</span><span class="grow">Photo & vehicle<br><span class="small muted">${identitySub()}</span></span>${K.ic('chev', 'sm')}</button>
       <button class="menu-item" data-a="trips"><span class="ic">${K.ic('receipt')}</span><span class="grow">Trip history</span>${K.ic('chev', 'sm')}</button>
-      <button class="menu-item" data-a="docs"><span class="ic">${K.ic('idcard')}</span><span class="grow">Documents<br><span class="small muted">${S.ov && S.ov.docs && S.ov.docs.length ? `<span style="color:var(--stop)">${S.ov.docs.length} need${S.ov.docs.length === 1 ? 's' : ''} attention</span>` : 'ID, driving permit, insurance, vehicle, photo'}</span></span>${K.ic('chev', 'sm')}</button>
-      <button class="menu-item" data-a="alerts" role="switch" aria-checked="${alertsShown()}" ${pushSupported() ? '' : 'disabled'}><span class="ic">${K.ic('bell')}</span><span class="grow">Ride alerts<br><span class="small muted">${alertsShown() ? 'On · requests ring when your phone is locked' : pushSupported() ? (Notification.permission === 'denied' ? 'Blocked · allow notifications for Flytte Driver in your phone settings' : 'Off · turn on to get requests when your phone is locked') : isIOS && !K.standalone() ? 'Add the app to your Home Screen to use them' : 'Not available in this browser'}</span></span>${pushSupported() ? `<span class="set-switch${alertsShown() ? ' on' : ''}" aria-hidden="true"><i></i></span>` : ''}</button>
-      <button class="menu-item" data-a="autonav" role="switch" aria-checked="${autoNav()}"><span class="ic">${K.ic('nav')}</span><span class="grow">Start navigation automatically<br><span class="small muted">${autoNav() ? 'Flytte directions open when you accept a trip' : 'Off · tap Navigate on a trip to open directions'}</span></span><span class="set-switch${autoNav() ? ' on' : ''}" aria-hidden="true"><i></i></span></button>
+      <button class="menu-item" data-a="docs"><span class="ic">${K.ic('idcard')}</span><span class="grow"><span class="pf-doc"><span>Documents</span>${docTag()}</span><span class="small muted">ID, permit, insurance</span></span>${K.ic('chev', 'sm')}</button>
+      <div class="menu-gap"></div>
+      <button class="menu-item" data-a="alerts" role="switch" aria-checked="${alertsShown()}" ${pushSupported() ? '' : 'disabled'}><span class="ic">${K.ic('bell')}</span><span class="grow">Ride alerts<br><span class="small muted">${pushSupported() ? (!alertsShown() && Notification.permission === 'denied' ? 'Blocked in your phone settings' : 'Ring when phone is locked') : isIOS && !K.standalone() ? 'Add the app to your Home Screen to use them' : 'Not available in this browser'}</span></span>${pushSupported() ? `<span class="set-switch${alertsShown() ? ' on' : ''}" aria-hidden="true"><i></i></span>` : ''}</button>
+      <button class="menu-item" data-a="autonav" role="switch" aria-checked="${autoNav()}"><span class="ic">${K.ic('nav')}</span><span class="grow">Automatic directions<br><span class="small muted">Open when you accept a trip</span></span><span class="set-switch${autoNav() ? ' on' : ''}" aria-hidden="true"><i></i></span></button>
       ${S.config.paymentsDemo || S.manual ? `<button class="menu-item" data-a="manual"><span class="ic">${K.ic('pin')}</span><span class="grow">${S.manual ? 'Use phone GPS' : 'Set position on map'}<br><span class="small muted">${S.manual ? 'Go back to your phone’s location' : 'For testing without GPS'}</span></span></button>` : ''}
+      <div class="menu-gap"></div>
       ${S.config.supportPhone ? `<a class="menu-item" href="tel:${K.esc(S.config.supportPhone.replace(/\s/g, ''))}"><span class="ic">${K.ic('help')}</span><span class="grow">Driver support<br><span class="small muted">Call ${K.esc(S.config.supportPhone)}</span></span>${K.ic('chev', 'sm')}</a>` : ''}
       <button class="menu-item" data-a="settings"><span class="ic">${K.ic('settings')}</span><span class="grow">Settings<br><span class="small muted">Appearance, language, privacy</span></span>${K.ic('chev', 'sm')}</button>
       <button class="menu-item" data-a="out" style="color:var(--stop)"><span class="ic" style="background:var(--stop-soft);color:var(--stop)">${K.ic('logout')}</span><span class="grow">Log out</span></button>
@@ -1100,6 +1104,8 @@
       trips: openTrips,
       docs: openDocs,
       identity: () => openIdentity(() => drawProfile(el)),
+      photo: () => newPhoto(() => { if (el.isConnected) drawProfile(el); }),
+      stats: statsHelp,
       alerts: async () => {
         if (pushBusy) return;
         // Decide from the state we already know: no waiting before the permission prompt (iOS needs it in the tap).
@@ -1123,7 +1129,21 @@
     const p = [c.photo, c.vehicle].filter(Boolean);
     if (p.some((x) => x.status === 'rejected')) return '<span style="color:var(--stop)">A change wasn’t approved</span>';
     if (p.some((x) => x.status === 'pending')) return '<span style="color:#8A5200">A change is being checked</span>';
-    return 'Profile photo, vehicle and number plate';
+    return S.driver.vehicleType === 'car' ? 'Profile photo, car & plate' : 'Profile photo, bike & plate';
+  }
+  const vehicleName = (d) => K.tidy([d.vehicleColor, d.vehicleMake].filter(Boolean).join(' ')) || (d.vehicleType === 'car' ? 'Car' : 'Boda boda');
+  // Where the documents stand, without opening them. "All valid" only when every one is in and in date.
+  function docTag() {
+    const al = S.ov && S.ov.docs, info = S.docs;
+    if (!al || !info || !info.kinds) return '';
+    const tag = (c, t) => `<span class="pf-tag ${c}">${t}</span>`;
+    const gone = al.filter((x) => x.expired).length, soon = al.filter((x) => !x.expired).length;
+    const missing = Object.keys(info.kinds).filter((k) => !info.uploaded[k]).length;
+    if (gone) return tag('bad', `${gone} expired`);
+    if (missing) return tag('warn', `${missing} missing`);
+    if (soon) return tag('warn', `${soon} expiring soon`);
+    if (info.expiring.some((k) => info.uploaded[k] && !(info.expires || {})[k])) return tag('warn', 'Add expiry date');
+    return tag('ok', 'All valid');
   }
 
   // Photo & vehicle: what riders see, and the only place to ask for changes (checked by the team).
@@ -1148,7 +1168,7 @@
         </div>
         <div class="id-card">
           <span class="id-veh">${K.artFor(null, d.vehicleType)}</span>
-          <b>${K.esc([d.vehicleColor, d.vehicleMake].filter(Boolean).join(' ') || (d.vehicleType === 'car' ? 'Car' : 'Boda boda'))}</b>
+          <b>${K.esc(vehicleName(d))}</b>
           <span class="plate-chip big">${K.esc(d.plate)}</span>
           ${changeNote('vehicle')}
           <button class="btn btn-outline btn-sm" data-i="vehicle">${K.ic('edit', 'sm')} Change vehicle or number plate</button>
@@ -1208,15 +1228,24 @@
     };
   }
 
+  // Acceptance and cancellation, each with what it is made of. Judged only once there are enough to be fair.
   function statsHtml() {
     const st = S.ov && S.ov.stats;
     if (!st) return '';
-    const pct = (v) => (v == null ? '–' : v + '%');
-    return `<div class="card stats-card"><div class="stats3">
-        <div><b>${pct(st.acceptanceRate)}</b><span>Acceptance</span></div>
-        <div><b>${pct(st.cancellationRate)}</b><span>Cancellation</span></div>
-        <div><b>${st.offers}</b><span>Requests</span></div></div>
-      <p class="tiny muted" style="margin:8px 0 0">Last ${st.days} days. Missed requests count as not accepted. No-shows don’t count as cancellations.</p></div>`;
+    const acc = st.offers < 10 ? null : st.acceptanceRate >= 75 ? ['ok', 'Good'] : ['warn', 'Low'];
+    const can = st.accepted < 5 ? null : st.cancellationRate <= 10 ? ['ok', 'Good'] : st.cancellationRate <= 20 ? ['warn', 'High'] : ['bad', 'Too high'];
+    const cell = (name, v, mark, made) => `<div class="pf-stat ${mark ? mark[0] : ''}"><span class="pf-name">${name}</span>
+        <span class="pf-num"><b>${v == null ? '–' : v + '%'}</b>${mark ? `<em>${mark[1]}</em>` : ''}</span>
+        <span class="pf-bar" aria-hidden="true"><i style="width:${Math.min(100, v || 0)}%"></i></span><small>${made}</small></div>`;
+    return `<section class="pf-card pf-stats"><div class="pf-sh"><h3>Last ${st.days} days</h3><button data-a="stats" aria-label="How these are worked out">${K.ic('info')}</button></div>
+      <div class="pf-two">${cell('Acceptance', st.acceptanceRate, acc, st.offers ? `${st.accepted} of ${st.offers} requests` : 'No requests yet')}
+      ${cell('Cancellation', st.cancellationRate, can, st.accepted ? `${st.cancelled} of ${st.accepted} trips` : 'No trips yet')}</div></section>`;
+  }
+  function statsHelp() {
+    K.modal(`<h2>How these are worked out</h2>
+      <div class="pf-help"><h3>Acceptance</h3><p>The requests you accepted, out of all the requests sent to you. A request you missed counts as not accepted. 75% or more is good.</p>
+      <h3>Cancellation</h3><p>The trips you cancelled after accepting them. If the rider doesn’t come, it doesn’t count. 10% or less is good.</p></div>
+      <button class="btn btn-primary btn-block btn-lg" data-close>Close</button>`);
   }
 
   // Documents: replace a photo or set the expiry date on the ones that run out.
@@ -1225,12 +1254,13 @@
     page.className = 'page push-in grouped nav-large'; page.style.zIndex = 870;
     page.innerHTML = `<div class="page-inner"><div class="page-head"><button class="btn icon-btn btn-ghost" data-x aria-label="Back">${K.ic('back')}</button><h2 aria-hidden="true">Documents</h2></div><h1 class="page-title">Documents</h1><div data-body>${K.skeleton('list', 4)}</div></div>`;
     root.querySelector('#app').appendChild(page);
-    K.$('[data-x]', page).onclick = () => K.pop(page, () => { loadOverview(); if (S.tab === 'profile') openTab('profile'); });
+    K.$('[data-x]', page).onclick = () => K.pop(page, async () => { await loadOverview(); redrawProfile(); });
     const body = K.$('[data-body]', page);
     const draw = async () => {
       let info;
       try { [info] = await Promise.all([K.api('/driver/documents'), loadChanges()]); }
       catch (e) { body.innerHTML = `<div class="state-box" role="alert"><b>Couldn’t load your documents</b><span>${K.esc(e.message)}</span></div>`; return; }
+      S.docs = info;
       const all = { ...info.kinds, ...info.optional };
       const alerts = Object.fromEntries(((S.ov && S.ov.docs) || []).map((d) => [d.kind, d]));
       body.innerHTML = `${Object.entries(all).map(([k, label]) => {

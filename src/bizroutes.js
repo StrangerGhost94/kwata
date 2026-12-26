@@ -9,7 +9,7 @@ const places = require('./places');
 const biz = require('./business');
 const { getSettings } = require('./pricing');
 
-module.exports = function mount(r, { wrap, bad, limit, clean, baseUrl, point }) {
+module.exports = function mount(r, { wrap, bad, limit, clean, baseUrl, point, whole }) {
   const prettyTime = (d) => new Date(d).toLocaleString('en-GB', { timeZone: 'Africa/Kampala', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   const admin = async (req, res) => {
     const c = await biz.adminOf(req.user.id, Number(req.params.id));
@@ -238,7 +238,7 @@ module.exports = function mount(r, { wrap, bad, limit, clean, baseUrl, point }) 
     if (!m) return bad(res, 'You’re not on this account.', 403);
     const b = req.body || {};
     const status = b.status === 'declined' ? 'declined' : 'sent';
-    const tripId = status === 'sent' ? Number(b.tripId) : null;
+    const tripId = status === 'sent' ? whole(b.tripId) : null;
     if (status === 'sent' && !(await db.one('SELECT id FROM trips WHERE id = $1 AND company_id = $2', [tripId, m.id]))) return bad(res, 'Book the delivery first.');
     const q = await db.one("UPDATE delivery_requests SET status = $1, trip_id = $2 WHERE id = $3 AND company_id = $4 AND status = 'new' RETURNING *", [status, tripId, Number(req.params.rid), m.id]);
     if (!q) return bad(res, 'Someone has already handled this request.');
@@ -309,7 +309,7 @@ module.exports = function mount(r, { wrap, bad, limit, clean, baseUrl, point }) 
     const home = point(b.home), sch = point(b.school);
     if (!home) return bad(res, 'Set where your child is picked up (home).');
     if (!sch) return bad(res, 'Choose the school.');
-    const days = [...new Set((Array.isArray(b.days) ? b.days : []).map(Number).filter((d) => d >= 1 && d <= 7))].sort();
+    const days = [...new Set((Array.isArray(b.days) ? b.days : []).map(Number).filter((d) => Number.isInteger(d) && d >= 1 && d <= 7))].sort();
     if (!days.length) return bad(res, 'Choose the school days.');
     const morning = b.morning ? String(b.morning) : null, afternoon = b.afternoon ? String(b.afternoon) : null;
     if (!morning && !afternoon) return bad(res, 'Set a time to school, from school, or both.');
@@ -336,9 +336,9 @@ module.exports = function mount(r, { wrap, bad, limit, clean, baseUrl, point }) 
     if (b.newDriver === true) await db.query('UPDATE ride_plans SET preferred_driver_id = NULL WHERE id = $1', [p.id]);   // the next run finds a new usual driver
     if (b.newCode === true) { await db.query('UPDATE ride_plans SET handover_code = $1 WHERE id = $2', [school.code(), p.id]); await cancelFuture(p.id); await school.scheduleDue(); }
     if (b.morning !== undefined || b.afternoon !== undefined || b.days !== undefined) {
-      const m = b.morning !== undefined ? (b.morning || null) : p.morning, a = b.afternoon !== undefined ? (b.afternoon || null) : p.afternoon;
+      const m = b.morning !== undefined ? (b.morning ? String(b.morning) : null) : p.morning, a = b.afternoon !== undefined ? (b.afternoon ? String(b.afternoon) : null) : p.afternoon;
       if ((m && !TIME.test(m)) || (a && !TIME.test(a)) || (!m && !a)) return bad(res, 'Times look like 07:00, and you need at least one.');
-      const days = b.days !== undefined ? [...new Set((b.days || []).map(Number).filter((d) => d >= 1 && d <= 7))].sort() : String(p.days).split(',');
+      const days = b.days !== undefined ? [...new Set((Array.isArray(b.days) ? b.days : []).map(Number).filter((d) => Number.isInteger(d) && d >= 1 && d <= 7))].sort() : String(p.days).split(',');
       if (!days.length) return bad(res, 'Choose the school days.');
       await db.query('UPDATE ride_plans SET morning = $1, afternoon = $2, days = $3 WHERE id = $4', [m, a, days.join(','), p.id]);
       await cancelFuture(p.id); await school.scheduleDue();
