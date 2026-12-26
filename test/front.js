@@ -37,7 +37,13 @@ const isHome = (x) => /know the price before you ride/.test(x.t), isApp = (x) =>
     const cfg = await (await fetch(BASE + '/api/config')).json();
     await visitor.waitForFunction((k) => document.getElementById('keep').textContent === k, 100 - cfg.commissionPct + '%');
     ok(true, 'the drivers’ share comes from the live commission');
-    ok(await visitor.evaluate(() => [...document.querySelectorAll('.store')].every((x) => !x.offsetParent)), 'no store buttons until the apps are live');
+    ok(await visitor.evaluate(() => { const s = [...document.querySelectorAll('.store')]; return s.length === 2 && s.every((x) => x.offsetParent && !x.href && /Coming soon/.test(x.textContent)); }), 'both store buttons say “Coming soon” and go nowhere until the apps are live');
+    ok(await visitor.evaluate(() => /^mailto:support@flytte\.co/.test(document.querySelector('#mailUs').href) && !document.querySelector('.hero a[href="/driver"], #drive a[href="/driver"]')), 'drivers are asked to contact Flytte directly');
+    const live = await ctx();
+    await live.goto(BASE + '/home?preview=launch'); await live.waitForSelector('[data-store="android"][href^="https://play.google.com/"]');
+    ok(/Get it on/.test(await live.textContent('[data-store="android"]')) && !(await live.$('[data-store="ios"][href]')), 'once live, a button opens its store; with no App Store page yet, that one still waits');
+    await live.fill('#dest', 'Acacia Mall'); await live.click('#where button'); await live.waitForSelector('.phone-first #ph', { timeout: 20000 });
+    ok(await live.evaluate(() => sessionStorage.getItem('flytte_q')) === 'Acacia Mall', 'the destination is kept while a new rider signs in');
     ok(await visitor.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'nothing runs off the side of a phone');
     await visitor.click('.top nav a[href="/rider"]'); await visitor.waitForSelector('.phone-first #ph', { timeout: 20000 });
     ok(true, 'Sign in opens the phone number screen');
