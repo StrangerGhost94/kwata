@@ -346,6 +346,7 @@ input::placeholder { color: var(--ink-3); }
 .pay-item b { display: block; font-size: .95rem; }
 .pay-item span { font-size: .8rem; color: var(--ink-2); }
 .pay-item .default-badge { color: #fff; font-size: .7rem; }
+.paylogo.card { padding: 0; margin: 0; border: 0; box-shadow: none; }
 .pay-item .paylogo, .pay-item .paylogo span { color: inherit; }
 .paylogo.mtn { color: #00294B !important; } .paylogo.airtel, .paylogo.card { color: #fff !important; }
 
@@ -2268,21 +2269,12 @@ html.theme-dark .fy-card.fy-errand { background: linear-gradient(140deg, #3A3110
 .momo-wait .spin { vertical-align: -2px; margin-right: 6px; }
 .momo-phone .momo-mark { width: 44px; height: 44px; display: block; border-radius: 12px; overflow: hidden; }
 .momo-phone .momo-mark svg { width: 100%; height: 100%; display: block; }
-.momo-num { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; font-size: .85rem; color: var(--ink-2); }
-.momo-num button { border: 0; background: none; color: var(--link, #0E6E73); font: inherit; font-weight: 700; cursor: pointer; padding: 6px 0; }
 .momo-btn { display: flex; align-items: center; justify-content: center; gap: 10px; }
 .momo-btn .paylogo { width: 28px; height: 28px; border-radius: 8px; }
 
-/* Pay with Mobile Money: network first, then the number */
-.momo-nets { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
 .momo-who { margin: 6px 0 0; display: flex; align-items: center; gap: 6px; color: var(--go); }
 .momo-who.error { color: var(--stop); min-height: 0; margin: 6px 0 0; }
 .momo-who svg { width: 16px; height: 16px; flex: none; }
-.momo-net { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 14px 8px; border-radius: 16px; border: 2px solid var(--line); background: var(--card); font: inherit; color: var(--ink); cursor: pointer; }
-.momo-net .paylogo { width: 44px; height: 44px; border-radius: 12px; }
-.momo-net b { font-size: .92rem; }
-.momo-net[aria-checked="true"] { border-color: var(--brand); background: var(--brand-soft); box-shadow: 0 0 0 3px rgba(14,110,115,.18); }
-#numHint.error { color: var(--stop); }
 
 /* =====================================================================
    Brand: Flytte logo concept 01
@@ -2501,3 +2493,34 @@ input.good:not(.pin-input) { background-image: url("data:image/svg+xml,%3Csvg xm
 @keyframes show-late { to { visibility: visible; } }
 .or-else { margin: 18px 0 2px; font-weight: 700; font-size: 1.05rem; }
 .payto .nowrap { white-space: nowrap; }
+
+/* ---------- Mobile Money: one number box, real network logos, clear steps ---------- */
+.pay-duo { display: inline-flex; flex: none; }
+.pay-duo > * + * { margin-left: 4px; }
+.pay-duo img { border-radius: 9px; display: block; }
+.pay-duo img[hidden] { display: none; } .pay-duo img[hidden] + img { margin-left: 0; }
+.set-row .pay-duo .paylogo { width: 30px; height: 30px; border-radius: 8px; }
+.momo-field { position: relative; }
+.momo-field .momo-tag { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); display: flex; pointer-events: none; }
+.momo-field .paylogo, .momo-field .pay-duo img { width: 32px; height: 32px; border-radius: 8px; }
+.momo-field input { padding-left: 90px; font-weight: 600; min-height: 56px; }
+.momo-field.one input { padding-left: 54px; }
+.momo-hint { margin: 6px 2px 0; }
+.momo-hint.error { color: var(--stop); font-weight: 600; min-height: 0; }
+.pay-safe { display: flex; gap: 8px; align-items: flex-start; margin: 12px 2px 0; font-size: .86rem; line-height: 1.4; color: var(--ink-2); }
+.pay-safe .i { flex: none; margin-top: 1px; }
+.pay-steps { list-style: none; margin: 0 0 14px; padding: 0; text-align: left; }
+.pay-steps li { position: relative; padding: 0 0 16px 36px; color: var(--ink-2); line-height: 1.45; }
+.pay-steps li:last-child { padding-bottom: 0; }
+.pay-steps li::before { content: ''; position: absolute; left: 2px; top: 1px; width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--line-2, #C9D2D3); background: var(--card, #fff); z-index: 1; }
+.pay-steps li:not(:last-child)::after { content: ''; position: absolute; left: 12px; top: 22px; bottom: -1px; width: 2px; background: var(--line); }
+.pay-steps li.ok::before { border-color: var(--go); background: var(--go) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E") center/13px no-repeat; }
+.pay-steps b { white-space: nowrap; }
+.pay-steps li.now { color: var(--ink); font-weight: 700; }
+.pay-steps li.now::before { border-color: var(--brand); border-width: 6px; box-sizing: border-box; width: 22px; height: 22px; }
+.mw-time, .pay-left { font-variant-numeric: tabular-nums; font-weight: 700; color: var(--ink); }
+.pay-result { width: 64px; height: 64px; margin: 8px auto 12px; border-radius: 50%; display: grid; place-items: center; background: var(--surface); color: var(--ink); }
+.pay-result .i { width: 30px; height: 30px; }
+.pay-result.ok { background: #E3F4EA; color: var(--go); } .pay-result.no { background: #FDECEA; color: var(--stop); }
+.cash-to { display: flex; align-items: center; gap: 10px; } .cash-to .paylogo { width: 28px; height: 28px; border-radius: 7px; }
+.payto .paylogo { width: 32px; height: 32px; border-radius: 8px; }

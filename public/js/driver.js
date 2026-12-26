@@ -922,7 +922,7 @@
       <div class="kv"><span>Flytte commission</span><b>−${K.ugx(e.commissionWeek)}</b></div>
       <div class="card cashout ${canCash ? 'ready' : ''}" style="margin-top:16px"><span class="small muted">${canCash ? 'Ready to cash out' : 'Balance you can cash out'}</span><div class="money">${K.ugx(e.balance)}</div>
         ${e.balance < 0 ? `<p class="small" style="margin:6px 0 0">Negative because commission on cash trips is taken here. It clears from your next Mobile Money or wallet trips${S.config.paymentsAvailable ? ', or pay it now' : ''}.</p>${S.config.paymentsAvailable ? '<button class="btn btn-dark btn-sm" id="payd" style="margin-top:8px">Pay commission by Mobile Money</button>' : ''}` : ''}
-        <label for="wamt">Cash out to ${K.esc(prettyPhone(e.momoNumber))}</label>
+        <label for="wamt" class="cash-to">${K.momoNet(e.momoNumber) ? K.momoTile(K.momoNet(e.momoNumber)) : ''}<span>Cash out to ${K.esc(prettyPhone(e.momoNumber))}</span></label>
         <div class="row"><input id="wamt" class="fill" type="text" inputmode="numeric" data-money autocomplete="off" value="${K.num(Math.max(0, e.balance))}"><button class="btn btn-primary" id="wd">Cash out</button></div>
         <p class="small" id="wfee" aria-live="polite" style="margin:8px 0 0"></p>
         <p class="error" id="err"></p></div>
@@ -931,7 +931,7 @@
       <div class="seg-tabs" id="tr"><button aria-pressed="true" data-d="1">Today</button><button aria-pressed="false" data-d="7">7 days</button><button aria-pressed="false" data-d="30">30 days</button></div>
       <div id="tlist">${K.skeleton('list', 2)}</div>
       <h3 style="margin-top:18px">Activity</h3>
-      ${e.transactions.length ? e.transactions.map((x) => `<div class="tx"><span>${K.esc(x.note || x.type)}<br><span class="tiny faint">${K.when(x.created_at)}</span></span><span class="${x.amount > 0 ? 'pos' : 'neg'}">${x.amount > 0 ? '+' : ''}${K.ugx(x.amount)}</span></div>`).join('') : '<p class="small muted">Complete your first trip to see earnings here.</p>'}`;
+      ${e.transactions.length ? e.transactions.map((x) => `<div class="tx"><span>${K.esc(K.txNote(x))}<br><span class="tiny faint">${K.when(x.created_at)}</span></span><span class="${x.amount > 0 ? 'pos' : 'neg'}">${x.amount > 0 ? '+' : ''}${K.ugx(x.amount)}</span></div>`).join('') : '<p class="small muted">Complete your first trip to see earnings here.</p>'}`;
     const range = (r) => {
       el.querySelectorAll('[data-r]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.r === r));
       const v = r === 'today' ? e.today : e.week;

@@ -225,7 +225,11 @@
       const t = S.trip; if (!t) return;
       try {
         const got = await K.api(`/trips/${t.id}/messages`);
-        if (S.trip && S.trip.id === t.id) { const waiting = (S.messages || []).filter((m) => m.wait && !got.some((g) => g.id === m.id)); S.messages = [...got, ...waiting]; }
+        if (S.trip && S.trip.id === t.id) {
+          // Keep what was sent or received while this list was on its way: the list doesn't have it yet.
+          const last = Math.max(0, ...got.map((g) => g.id)), extra = (S.messages || []).filter((m) => (m.wait || m.failed || m.id > last) && !got.some((g) => g.id === m.id));
+          S.messages = [...got, ...extra];
+        }
       } catch { S.messages = S.messages || []; }   // offline: keep what we have
       if (S.chatOpen) drawLog();
     }

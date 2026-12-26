@@ -24,8 +24,8 @@
 
   // ---------- payment preference ----------
   const PAY = {
-    mtn: { name: 'Mobile Money', logo: `<span class="paylogo momo">${K.momoLogo()}</span>`, method: 'momo' },
-    airtel: { name: 'Mobile Money', logo: `<span class="paylogo momo">${K.momoLogo()}</span>`, method: 'momo' },
+    mtn: { name: 'Mobile Money', logo: K.momoTile('mtn'), method: 'momo' },
+    airtel: { name: 'Mobile Money', logo: K.momoTile('airtel'), method: 'momo' },
     card: { name: 'Card', logo: `<span class="paylogo card">${K.ic('card', 'sm')}</span>`, method: 'card' },
     cash: { name: 'Cash', logo: `<span class="paylogo cash">${K.ic('cash', 'sm')}</span>`, method: 'cash' },
     wallet: { name: 'Flytte Wallet', logo: `<span class="paylogo wallet">${K.ic('wallet', 'sm')}</span>`, method: 'wallet' },
@@ -34,6 +34,7 @@
   // Mobile Money and card only work once online payments are switched on.
   const payOK = (k) => k === 'business' ? bizCompanies('business').length > 0 : k === 'card' ? !!(S.config && S.config.paymentsAvailable && S.config.cardPayments !== false) : !['mtn', 'airtel'].includes(k) || !!(S.config && S.config.paymentsAvailable);
   // Mobile Money is one choice: MTN or Airtel follows the number the prompt goes to.
+  const myMomo = () => (S.user && (S.user.payPhone || S.user.phone)) || '';
   const momoKey = () => K.momoNet(S.user && (S.user.payPhone || S.user.phone)) || (S.user && S.user.payPref === 'airtel' ? 'airtel' : 'mtn');
   const pref = () => { const p = S.user && S.user.payPref; if (!PAY[p] || !payOK(p)) return 'cash'; return ['mtn', 'airtel'].includes(p) ? momoKey() : p; };
   const payOfTrip = (t) => t.paymentMethod === 'momo' ? momoKey() : t.paymentMethod;
@@ -819,7 +820,7 @@
         <button class="pill-opt ${S.promoCode ? 'on' : ''}" id="promoBtn">${K.ic('tag', 'sm')}<span>${S.promoCode ? K.esc(S.promoCode) : 'Promo'}</span></button>
       </div>
       <button class="payrow" id="womanBtn" role="switch" aria-checked="${!!S.womanDriver}"><span class="paylogo note-ic">${K.ic('shield', 'sm')}</span><span class="grow">Woman driver<span class="tiny muted" style="display:block;font-weight:500">${S.womanDriver ? 'Only women drivers get your request' : 'Ask only women drivers'}</span></span><span class="set-switch${S.womanDriver ? ' on' : ''}" aria-hidden="true"><i></i></span></button>
-      <button class="payrow" id="payRow">${P.logo}<span class="grow">${P.name}${p === 'wallet' ? ` · ${K.ugx(S.user.walletBalance)}` : ''}${['mtn', 'airtel'].includes(p) ? '<span class="tiny muted" style="display:block;font-weight:500">MTN or Airtel, paid at the end</span>' : ''}</span>${K.ic('chev', 'sm')}</button>
+      <button class="payrow" id="payRow">${P.logo}<span class="grow">${['mtn', 'airtel'].includes(p) ? K.momoName(p) : P.name}${p === 'wallet' ? ` · ${K.ugx(S.user.walletBalance)}` : ''}${['mtn', 'airtel'].includes(p) ? '<span class="tiny muted" style="display:block;font-weight:500">${K.esc(K.prettyPhone(myMomo()))}, paid at the end</span>' : ''}</span>${K.ic('chev', 'sm')}</button>
       <div class="sheet-foot"><p class="tiny muted" style="margin:0;text-align:center">Upfront price · you pay what you see · <button class="link-btn tiny" id="whyPrice">How it’s priced</button></p><p class="error" id="err" style="margin:0 0 6px;min-height:0"></p>
       <button class="btn btn-primary btn-block btn-lg" id="request">${S.when ? 'Schedule' : 'Request'} ${K.esc(svcName(sel.id))} · ${K.ugx(payOf(sel))}</button></div>`;
     sheet.querySelectorAll('[data-s]').forEach((b) => b.onclick = () => {
@@ -1470,11 +1471,12 @@
     const err = (m) => `<p class="error" id="err" role="alert" style="margin:0 0 6px;min-height:0;text-align:center">${m ? K.esc(m) : ''}</p>`;
     if (st === 'sending' || st === 'waiting') {
       return `<div class="pay-wait" role="status"><div class="momo-phone" aria-hidden="true"><span class="momo-mark">${K.momoLogo(net)}</span><i></i></div>
-          <span><b>Approve on your phone</b><small>${st === 'waiting' ? `Enter your PIN on ${K.esc(K.prettyPhone(pp.phone))}` : 'Sending the request…'}</small></span></div>${err()}${st === 'waiting' ? other : ''}`;
+          <span class="grow"><b>Approve on your phone</b><small>${st === 'waiting' ? `Enter your PIN on ${K.esc(K.prettyPhone(pp.phone))}` : 'Sending the request…'}</small></span>${st === 'waiting' ? '<span class="pay-left" id="payLeft" role="timer" aria-label="Time left to approve"></span>' : ''}</div>
+        ${st === 'waiting' && K.momoUssd(net) ? `<p class="tiny muted wait-help" style="text-align:center;margin:6px 0 0">No prompt yet? Dial ${K.momoUssd(net)} and check your pending approvals.</p>` : ''}${err()}${st === 'waiting' ? other : ''}`;
     }
     if (!S.config.paymentsAvailable) return `${err()}<button class="btn btn-primary btn-block btn-lg" id="cashPaid">Pay in cash</button>`;
     return `${err(st === 'failed' ? pp.message : st === 'stale' ? 'We didn’t get your approval in time.' : '')}
-      <button class="btn btn-primary btn-block btn-lg" id="pay">${st === 'failed' ? 'Try again' : st === 'stale' ? 'Send the request again' : `Pay ${K.ugx(t.payable)} with ${P.name}`}</button>${other}`;
+      <button class="btn btn-primary btn-block btn-lg momo-btn" id="pay">${t.paymentMethod === 'momo' ? K.momoTile(net || momoKey()) : ''}<span>${st === 'failed' ? 'Try again' : st === 'stale' ? 'Send the request again' : `Pay ${K.ugx(t.payable)} with ${P.name}`}</span></button>${other}`;
   }
 
   function bindPay(t, needsPay) {
@@ -1494,7 +1496,14 @@
         payTick = setTimeout(ask, 5000);
       };
       payTick = setTimeout(ask, 5000);
-      payTimer = setTimeout(() => { if (here()) { S.trip.payPrompt = { ...pp, state: 'stale' }; render(); } }, pp.secs * 1000 + 500);
+      pp.endsAt = pp.endsAt || Date.now() + pp.secs * 1000;   // drawing the screen again doesn't restart the clock
+      const left = () => {
+        const el = K.$('#payLeft'); if (!el || !here()) return;
+        const s = Math.max(0, Math.ceil((pp.endsAt - Date.now()) / 1000)); el.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+        if (s) setTimeout(left, 1000);
+      };
+      left();
+      payTimer = setTimeout(() => { if (here()) { S.trip.payPrompt = { ...pp, state: 'stale' }; render(); } }, Math.max(0, pp.endsAt - Date.now()) + 500);
     } else if (pp && pp.state === 'sending') {
       payTimer = setTimeout(() => { if (here() && S.trip.payPrompt && S.trip.payPrompt.state === 'sending') { S.trip.payPrompt = null; render(); } }, 25000);
     }
@@ -1505,18 +1514,18 @@
       if (res === 'success' && here()) paid(null, 'Payment received');
     };
     const pay = K.$('#pay');
-    if (pay) pay.onclick = async () => { pay.disabled = true; try { await send(); } catch (e) { fail(e); } pay.disabled = false; };
+    if (pay) pay.onclick = async () => { const free = K.busy(pay, 'Sending the request…'); try { await send(); } catch (e) { fail(e); } if (pay.isConnected) free(); };
     const cash = async () => { await K.api(`/trips/${t.id}/pay-cash`, {}); paid('cash', `Pay your ${who(t)} ${K.ugx(t.payable)} in cash`); };
     const cp = K.$('#cashPaid');
     if (cp) cp.onclick = async () => { cp.disabled = true; try { await cash(); } catch (e) { cp.disabled = false; fail(e); } };
     const op = K.$('#otherPay');
     if (op) op.onclick = () => {
       const justNow = Date.now() - new Date(t.completedAt).getTime() < 30 * 60e3;   // later, only the driver can confirm cash
-      const row = (id, icon, name, sub) => `<button class="set-row" data-w="${id}">${K.ic(icon)}<span class="grow"><b>${name}</b>${sub ? `<small>${sub}</small>` : ''}</span>${K.ic('chev', 'sm')}</button>`;
+      const row = (id, icon, name, sub) => `<button class="set-row" data-w="${id}">${icon}<span class="grow"><b>${name}</b>${sub ? `<small>${sub}</small>` : ''}</span>${K.ic('chev', 'sm')}</button>`;
       const m = paySheet = K.modal(`<h2>Pay ${K.ugx(t.payable)}</h2><div class="set-card list">
-        ${t.paymentMethod === 'momo' ? row('num', 'momo', 'Another Mobile Money number') : ''}
-        ${S.user.walletBalance >= t.payable ? row('wallet', 'wallet', 'Flytte Wallet', `Balance ${K.ugx(S.user.walletBalance)}`) : ''}
-        ${justNow ? row('cash', 'cash', 'Cash') : ''}</div><button class="btn btn-block" data-close style="margin-top:12px">Close</button>`, { onClose: () => { if (paySheet === m) paySheet = null; } });
+        ${t.paymentMethod === 'momo' ? row('num', K.momoPair(), 'Another Mobile Money number', 'MTN or Airtel') : ''}
+        ${S.user.walletBalance >= t.payable ? row('wallet', PAY.wallet.logo, 'Flytte Wallet', `Balance ${K.ugx(S.user.walletBalance)}`) : ''}
+        ${justNow ? row('cash', PAY.cash.logo, 'Cash', 'Pay your rider or driver directly') : ''}</div><button class="btn btn-block" data-close style="margin-top:12px">Close</button>`, { onClose: () => { if (paySheet === m) paySheet = null; } });
       const on = (id, fn) => { const b = m.el.querySelector(`[data-w="${id}"]`); if (b) b.onclick = async () => { m.close(); try { await fn(); } catch (e) { fail(e); } }; };
       on('num', () => K.payMomo({ amount: t.payable, title: 'Pay for your trip', saved: null, send: async (x) => { await send(x); return null; } }));
       on('wallet', async () => {
@@ -2578,7 +2587,7 @@
     const m = K.modal(`<h2>Pay for Flytte Pass</h2><p class="money">${K.ugx(pc.price)}</p><p class="small muted">${pc.days} days of ${pc.percent}% off, normal prices at busy times and free cancellations.</p>
       <button class="btn btn-primary btn-block btn-lg" id="w" ${enough ? '' : 'disabled'}>${K.ic('wallet', 'sm')} Flytte Wallet · ${K.ugx(S.user.walletBalance)}</button>
       ${enough ? '' : '<p class="tiny muted" style="margin:6px 2px 0">Your wallet doesn’t have enough.</p>'}
-      ${S.config.paymentsAvailable ? '<button class="btn btn-block btn-lg" id="mm" style="margin-top:8px">MTN / Airtel Mobile Money</button>' : ''}
+      ${S.config.paymentsAvailable ? '<button class="btn btn-block btn-lg momo-btn" id="mm" style="margin-top:8px">${K.momoPair()}<span>Mobile Money</span></button>' : ''}
       <p class="error" id="err" role="alert"></p>`);
     const go = async (method, b) => {
       b.disabled = true;
@@ -2968,26 +2977,40 @@
     };
   }
 
+  // The number payment requests go to when a trip ends.
+  function changeMomo(after) {
+    const m = K.modal(`<h2>Mobile Money number</h2><p class="small muted">Payment requests go to this number when your trip ends.</p>${K.momoField('mmNum')}
+      <p class="error" id="err" role="alert"></p><button class="btn btn-primary btn-block btn-lg" id="sv">Save number</button>`);
+    const field = K.bindMomoField(m.el, 'mmNum', myMomo());
+    K.$('#sv', m.el).onclick = async () => {
+      const v = field.value(); if (!v) return;
+      const free = K.busy(K.$('#sv', m.el), 'Saving…');
+      try { S.user = (await K.api('/me', { payPhone: v.phone }, 'PATCH')).user; m.close(); K.toast('Mobile Money number saved'); after(); }
+      catch (e) { K.$('#err', m.el).textContent = e.message; free(); }
+    };
+  }
+
   // Screen 13: payment methods
   function openPayments({ onPick, onBack } = {}) {
     const sp = subPage('Payment methods', onBack);
     const draw = () => {
       const cur = pref();
-      const sub = { mtn: 'MTN or Airtel · you choose when you pay', airtel: 'MTN or Airtel · you choose when you pay', card: 'Visa or Mastercard, paid at the end', cash: 'Pay your rider or driver directly', wallet: 'Balance ' + K.ugx(S.user.walletBalance), business: (bizCompanies('business')[0] ? budgetText(bizCompanies('business')[0]) : '') };
+      const num = `${K.esc(K.prettyPhone(myMomo()))}, paid at the end`, sub = { mtn: num, airtel: num, card: 'Visa or Mastercard, paid at the end', cash: 'Pay your rider or driver directly', wallet: 'Balance ' + K.ugx(S.user.walletBalance), business: (bizCompanies('business')[0] ? budgetText(bizCompanies('business')[0]) : '') };
       const live = S.config.paymentsAvailable;
       sp.body.innerHTML = `<p class="small muted" style="margin:0 0 12px">Your default is used for every trip. Change it any time.</p>
         <div role="radiogroup" aria-label="Default payment method">
         ${Object.keys(PAY).filter((k) => (k !== 'business' || payOK(k)) && (!['mtn', 'airtel'].includes(k) || k === momoKey())).map((k) => payOK(k)
-          ? `<button class="pay-item ${k === cur ? 'on' : ''}" data-p="${k}" role="radio" aria-checked="${k === cur}">${PAY[k].logo}<span class="grow"><b>${PAY[k].name}</b><span>${sub[k]}</span></span>${k === cur ? '<span class="default-badge">Default</span>' : ''}</button>`
+          ? `<button class="pay-item ${k === cur ? 'on' : ''}" data-p="${k}" role="radio" aria-checked="${k === cur}">${PAY[k].logo}<span class="grow"><b>${['mtn', 'airtel'].includes(k) ? K.momoName(k) : PAY[k].name}</b><span>${sub[k]}</span></span>${k === cur ? '<span class="default-badge">Default</span>' : ''}</button>`
           : `<div class="pay-item off" role="radio" aria-checked="false" aria-disabled="true">${PAY[k].logo}<span class="grow"><b>${PAY[k].name}</b><span>Not available yet</span></span><span class="soon-badge">Coming soon</span></div>`).join('')}
         </div>
+        ${live ? `<div class="set-card list" style="margin-top:14px"><button class="set-row" id="momoCh">${K.momoPair()}<span class="grow"><b>Change Mobile Money number</b><small>MTN or Airtel</small></span>${K.ic('chev', 'sm')}</button></div>` : ''}
         ${live ? `<button class="btn btn-outline btn-block" id="top" style="margin-top:8px">${K.ic('plus', 'sm')} Add money to wallet</button>` : '<p class="small muted" style="margin-top:10px">Mobile Money and card payments are coming soon. For now, pay with cash or with wallet credit from rewards and invites.</p>'}
         ${S.config.paymentsDemo ? '<p class="tiny faint" style="margin-top:10px">Test mode: Mobile Money and card payments complete instantly without charging you.</p>' : ''}`;
       sp.body.querySelectorAll('[data-p]').forEach((b) => b.onclick = async () => {
         try { S.user = (await K.api('/me', { payPref: b.dataset.p }, 'PATCH')).user; } catch (e) { K.toast(e.message); return; }
         if (onPick) { sp.close(); onPick(); } else draw();
       });
-      if (live) K.$('#top', sp.page).onclick = () => openWallet(draw);
+      if (live) { K.$('#top', sp.page).onclick = () => openWallet(draw); K.$('#momoCh', sp.page).onclick = () => changeMomo(() => { draw(); if (S.view === 'choose') render(); }); }
     };
     draw();
   }
@@ -3070,8 +3093,7 @@
       ${live ? `<p class="small muted">Top up once with Mobile Money and pay for trips in one tap.</p>
       <div class="chips">${[10000, 20000, 50000, 100000].map((a) => `<button class="chip" data-amt="${a}">${K.ugx(a)}</button>`).join('')}</div>
       <label for="amt">Amount (UGX)</label><input id="amt" type="text" inputmode="numeric" data-money autocomplete="off" value="20,000">
-      <button class="btn btn-primary btn-block btn-lg momo-btn" data-m="momo" style="margin-top:12px"><span class="paylogo momo">${K.momoLogo()}</span><span>Top up with Mobile Money</span></button>
-      <p class="tiny muted" style="text-align:center;margin:6px 0 0">MTN MoMo or Airtel Money · you choose next</p>
+      <button class="btn btn-primary btn-block btn-lg momo-btn" data-m="momo" style="margin-top:12px">${K.momoPair()}<span>Top up with Mobile Money</span></button>
       ${S.config.cardPayments === false ? '' : `<button class="btn btn-block" data-m="card" style="margin-top:8px">${K.ic('card', 'sm')} Top up with a card</button>`}
       ${S.config.paymentsDemo ? '<p class="tiny faint" style="margin-top:8px">Test mode: top-ups are added instantly without charging you.</p>' : ''}` : '<p class="small muted">Wallet top-ups by Mobile Money and card are coming soon. Credit from Flytte Rewards and invites lands here, and you can use it to pay for trips.</p>'}
       <p class="error" id="err" role="alert"></p>
@@ -3083,7 +3105,7 @@
         <button class="set-row" id="lockRow" role="switch" aria-checked="${!!S.user.walletLock}"><span class="ic-lock">${K.ic('shield')}</span>
           <span class="grow"><b id="bioName">${K.esc(K.walletLock.bioName())}</b><small id="lockSub">${S.user.walletLock ? 'On · pay without typing your PIN on this phone' : 'Pay faster on this phone. Your PIN always works too.'}</small></span>
           <span class="set-switch${S.user.walletLock ? ' on' : ''}" aria-hidden="true"><i></i></span></button></div>
-      ${w.transactions.length ? `<h3>History</h3>${w.transactions.map((x) => `<div class="tx"><span>${K.esc(x.note || x.type)}<br><span class="tiny faint">${K.when(x.created_at)}</span></span><span class="${x.amount > 0 ? 'pos' : 'neg'}">${x.amount > 0 ? '+' : ''}${K.ugx(x.amount)}</span></div>`).join('')}` : ''}`;
+      ${w.transactions.length ? `<h3>History</h3>${w.transactions.map((x) => `<div class="tx"><span>${K.esc(K.txNote(x))}<br><span class="tiny faint">${K.when(x.created_at)}</span></span><span class="${x.amount > 0 ? 'pos' : 'neg'}">${x.amount > 0 ? '+' : ''}${K.ugx(x.amount)}</span></div>`).join('')}` : ''}`;
     m.el.querySelectorAll('[data-amt]').forEach((b) => b.onclick = () => { K.fill(K.$('#amt', m.el), b.dataset.amt); });
     const amtOk = K.live(m.el, { amt: K.rule.money({ min: 1000, max: 2000000 }) });
     bindWalletLock(m, after);
