@@ -216,7 +216,7 @@
       const pg = document.querySelector('.page[data-tabpage="earnings"] .page-inner');
       if (pg) drawEarnings(pg, true); else loadEarnings().catch(() => {});
     });
-    sock.on('chat:message', onChat);
+    talk.listen(sock);
     sock.on('driver:forced_offline', () => { S.online = false; render(); K.toast('You were taken offline by Flytte support.'); });
     sock.on('driver:status', () => location.reload());
     sock.on('driver:change', async (c) => {
@@ -247,9 +247,14 @@
     }
 
     startGps();
-    await Promise.all([loadEarnings(), loadOverview(), loadChanges()]);
-    const active = await K.api('/trips/active').catch(() => null);
-    if (active) onTrip(active); else render();
+    const work = Promise.all([K.api('/trips/active').catch(() => null), loadEarnings(), loadOverview(), loadChanges()]);
+    // Last time's earnings and tools straight away, unless a trip was under way: then wait and open on the trip.
+    const last = K.cache.get('home');
+    if (last && !last.trip) { S.earnings = last.earnings; S.ov = last.ov; render(); }
+    const [active] = await work;
+    const keep = () => K.cache.set('home', { trip: !!S.trip, earnings: S.earnings, ov: S.ov });
+    keep(); addEventListener('pagehide', keep); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') keep(); });
+    if (active) onTrip(active); else if (!S.trip && !S.offer && S.tab === 'home') render();
     // Home-screen shortcuts (store app): /driver?go=online and /driver?tab=earnings.
     const q = new URLSearchParams(location.search), go = q.get('go'), tab = q.get('tab');
     if (go || tab) history.replaceState(null, '', location.pathname);
@@ -532,7 +537,7 @@
     if (S.trip && t.id < S.trip.id) return;
     const isNew = !S.trip || S.trip.id !== t.id;
     S.trip = t; S.offer = null; clearInterval(offerTimer);
-    if (isNew) { S.messages = []; S.unread = 0; K.api(`/trips/${t.id}/messages`).then((m) => { S.messages = m; }).catch(() => {}); openTab('home'); }
+    if (isNew) { talk.reset(); if (spotMarker) { spotMarker.remove(); spotMarker = null; } talk.load(); openTab('home'); }
     if (t.status === 'completed') loadEarnings();
     render();
   }
@@ -635,8 +640,8 @@
       <div class="driver-card"><span class="photo">${K.initials(r.name)}</span>
         <span class="grow"><b style="display:block">${K.esc(r.name)}</b><span class="rating"><span class="star-ic">★</span><b>${r.rating || 'New'}</b>${r.trips ? ` (${r.trips} trips)` : ''}</span>
           <span class="small muted" style="display:block">${K.esc(K.SERVICE_LABEL[t.service])} · ${t.paymentMethod === 'cash' ? 'Cash' : K.PAY_LABEL[t.paymentMethod]}${t.bookedBy ? ` · booked by ${K.esc(K.first(t.bookedBy))}` : ''}</span></span>
-        ${r.phone ? `<a class="round go" href="tel:${K.esc(r.phone)}" aria-label="Call ${customer(t)}">${K.ic('phone')}</a>` : ''}
-        <button class="round brand" id="chatBtn" aria-label="Message ${customer(t)}">${K.ic('msg')}${S.unread ? '<span class="dot"></span>' : ''}</button></div>
+        <button class="round go" data-call aria-label="Call ${customer(t)}">${K.ic('phone')}</button>
+        <button class="round brand" id="chatBtn" aria-label="Message ${customer(t)}">${K.ic('msg')}</button></div>
       ${nextChip}
       ${parcel}
       ${t.errand ? errandCard(t) : ''}
@@ -701,7 +706,7 @@
       if (dc && dc.value.trim().length !== 4) { K.$('#err').textContent = 'Enter the 4-digit delivery code from the recipient.'; const a = K.$('#action'); a.reset && a.reset(); dc.focus(); return; }
       step('complete', dc ? { code: dc.value.trim() } : {});
     } });
-    K.$('#chatBtn').onclick = openChat;
+    talk.bind(sheet); talk.tripShown();
     K.$('#sos').onclick = safety;
     if (t.status === 'arrived' && t.service !== 'errand') {
       // Free waiting time, then the driver may leave and mark a no-show.
@@ -816,7 +821,7 @@
     K.$('#next').onclick = async () => {
       if (S.rating && !t.driverRated) await K.api(`/trips/${t.id}/rate`, { stars: S.rating }).catch((e) => K.toast(`Rating not saved: ${e.message}`, 4000));
       S.rating = 0; routedFor = null;
-      if (S.next) { S.trip = S.next; S.next = null; S.messages = []; S.unread = 0; K.api(`/trips/${S.trip.id}/messages`).then((m) => { S.messages = m; }).catch(() => {}); }
+      if (S.next) { S.trip = S.next; S.next = null; talk.reset(); if (spotMarker) { spotMarker.remove(); spotMarker = null; } talk.load(); }
       else S.trip = null;
       render(); if (!S.trip) loadOverview();
     };
@@ -854,40 +859,18 @@
     } catch {}
   }
 
-  // ---------- chat ----------
-  function onChat(m) {
-    if (!S.trip || m.tripId !== S.trip.id) return;
-    if (!S.messages.find((x) => x.at === m.at && x.text === m.text)) S.messages.push(m);
-    if (S.chatOpen) drawChat();
-    else if (m.from !== 'driver') { S.unread++; K.toast(`${m.name}: ${m.text}`); try { navigator.vibrate && navigator.vibrate(150); } catch {} if (S.trip.status !== 'completed') vTrip(); }
-  }
-  function openChat() {
-    S.chatOpen = true; S.unread = 0;
-    K.api(`/trips/${S.trip.id}/messages`).then((m) => { S.messages = m; if (S.chatOpen) drawChat(); }).catch(() => {});   // anything missed while the phone was asleep
-    const r = S.trip.rider;
-    const page = document.createElement('div');
-    page.className = 'page push-in'; page.style.zIndex = 870;
-    page.style.paddingBottom = 'calc(12px + env(safe-area-inset-bottom))';
-    page.innerHTML = `<div class="page-inner chat">
-      <div class="page-head"><button class="btn icon-btn btn-ghost" data-x aria-label="Close chat">${K.ic('back')}</button>
-        <span class="avatar">${K.initials(r.name)}</span><span class="grow"><b>${K.esc(r.name)}</b><br><span class="small muted">${customer(S.trip) === 'sender' ? 'Sender' : 'Customer'}</span></span>
-        ${r.phone ? `<a class="round go" href="tel:${K.esc(r.phone)}" aria-label="Call">${K.ic('phone')}</a>` : ''}</div>
-      <div class="chat-log" id="log"></div>
-      <div class="quick">${['I’m on my way', 'I’ve arrived', 'I’m in traffic, 5 minutes', 'Please come to the main road'].map((q) => `<button data-q="${q}">${q}</button>`).join('')}</div>
-      <form class="chat-input" id="cf"><input id="ci" placeholder="Message ${K.esc(K.first(r.name))}" autocomplete="off" aria-label="Message"><button class="btn btn-primary icon-btn" aria-label="Send">${K.ic('send')}</button></form></div>`;
-    root.querySelector('#app').appendChild(page);
-    const send = (text) => sock.emit('chat:send', { tripId: S.trip.id, text }, (res) => { if (!res.ok) K.toast(res.error || 'Message not sent'); });
-    K.$('[data-x]', page).onclick = () => { S.chatOpen = false; K.pop(page, () => { if (S.trip && S.trip.status !== 'completed') vTrip(); }); };
-    page.querySelectorAll('[data-q]').forEach((b) => b.onclick = () => send(b.dataset.q));
-    K.$('#cf', page).onsubmit = (e) => { e.preventDefault(); const v = K.$('#ci', page).value.trim(); if (v) { send(v); K.$('#ci', page).value = ''; } };
-    drawChat();
-  }
-  function drawChat() {
-    const log = K.$('#log'); if (!log) return;
-    log.innerHTML = S.messages.length ? S.messages.map((m) => `<div class="bubble ${m.from === 'driver' ? 'me' : ''}">${K.esc(m.text)}<span class="at">${new Date(m.at).toLocaleTimeString('en-UG', { hour: '2-digit', minute: '2-digit' })}</span></div>`).join('')
-      : '<p class="small muted" style="text-align:center;margin:auto">Messages are only visible during this trip.</p>';
-    log.scrollTop = log.scrollHeight;
-  }
+  // ---------- calls, messages and exact spots with the customer (talk.js) ----------
+  const talk = K.Talk({
+    S, role: 'driver', sock: () => sock, app: () => root.querySelector('#app'),
+    other: () => { const t = S.trip, r = t.rider; return { name: r.name, phone: r.phone, booker: t.bookedBy || null, line: t.bookedBy ? `Booked the ride for ${K.first(r.name)}` : customer(t) === 'sender' ? 'Sender' : 'Customer', face: `<span class="avatar">${K.initials(t.bookedBy || r.name)}</span>` }; },
+    quick: () => (S.trip.status === 'in_progress' ? ['We’re almost there', 'I’m in traffic', 'Okay'] : ['I’m on my way', 'I’ve arrived', 'I’m in traffic, 5 minutes', 'Please come to the main road', 'Send me your exact spot']),
+    myPlace: () => S.loc,
+    spot: (send) => { if (S.loc) send({ lat: S.loc.lat, lng: S.loc.lng, text: S.trip.status === 'arrived' ? 'I’m waiting here' : 'I’m exactly here' }); else K.toast('Waiting for your location…'); },
+    // Another map app takes the driver to the exact point (the pickup itself is already in our directions).
+    onSpot: (m) => { map.setView([m.lat, m.lng], 17); if (spotMarker) spotMarker.remove(); spotMarker = L.marker([m.lat, m.lng], { icon: K.divIcon(`<div class="spot-pin">${K.ic('pin')}</div>`, [36, 36], [18, 34]) }).addTo(map); },
+    redraw: () => { if (S.trip && S.trip.status !== 'completed') vTrip(); },
+  });
+  let spotMarker = null;
 
   // ---------- tabs: earnings & profile (screen 20) ----------
   function openTab(tab) {

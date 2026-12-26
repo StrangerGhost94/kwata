@@ -1625,13 +1625,13 @@ html.launch-dark .splash.out { transform: none; filter: none; transition: opacit
 .auth2.intro .auth-hero img { animation: none; transform: scale(1.02); }
 .auth2.intro .auth-logo { top: 26%; transform: translateY(-50%) scale(1.217); }
 .auth2.intro .auth-card { margin-top: 0; }
-.auth2.settle .auth-card { transition: margin-top 1.15s cubic-bezier(.65,0,.35,1); }
+.auth2.settle .auth-card { transition: margin-top .7s cubic-bezier(.65,0,.35,1); }
 .auth2.intro .auth-body > *, .auth2.intro .glass-back { opacity: 0; transform: translateY(16px); }
-.auth2.settle .auth-hero { transition: height 1.15s cubic-bezier(.65,0,.35,1), max-height 1.15s cubic-bezier(.65,0,.35,1); will-change: height; }
-.auth2.settle .auth-shade { transition: background 1.15s ease; }
-.auth2.settle .auth-logo { transition: top 1.15s cubic-bezier(.65,0,.35,1), transform 1.15s cubic-bezier(.65,0,.35,1); will-change: top, transform; }
+.auth2.settle .auth-hero { transition: height .7s cubic-bezier(.65,0,.35,1), max-height .7s cubic-bezier(.65,0,.35,1); will-change: height; }
+.auth2.settle .auth-shade { transition: background .7s ease; }
+.auth2.settle .auth-logo { transition: top .7s cubic-bezier(.65,0,.35,1), transform .7s cubic-bezier(.65,0,.35,1); will-change: top, transform; }
 
-.auth2.settle .auth-body > *, .auth2.settle .glass-back { transition: opacity .55s ease, transform .75s cubic-bezier(.22,1,.36,1); transition-delay: calc(.62s + var(--i, 0) * .07s); }
+.auth2.settle .auth-body > *, .auth2.settle .glass-back { transition: opacity .35s ease, transform .5s cubic-bezier(.22,1,.36,1); transition-delay: calc(.26s + var(--i, 0) * .035s); }
 @media (max-height: 720px) { html.launch-dark .sp-photo img, .auth-hero img { object-position: 50% 48%; } .auth2.intro .auth-logo { transform: translateY(-50%) scale(1.474); } }
 @media (prefers-reduced-motion: reduce) {
   html.launch-dark .sp-photo img, html.launch-dark .sp-mark .wm { animation: none; }
@@ -1651,7 +1651,7 @@ html.launch-dark .sp-mark .wm *, html.launch-dark .sp-mark .wm-k * { animation: 
 .ch-switch { line-height: 1.6; }
 .ch-switch .link-btn { white-space: nowrap; }
 
-.auth2.settle .auth-hero img { animation: none; transition: transform 1.15s cubic-bezier(.65,0,.35,1); }
+.auth2.settle .auth-hero img { animation: none; transition: transform .7s cubic-bezier(.65,0,.35,1); }
 .auth-body .fine.legal { margin-top: 8px; font-size: .78rem; color: var(--ink-3, #8E8E93); line-height: 1.45; }
 .auth-body .fine.legal a { color: var(--ink-2); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
 
@@ -1812,8 +1812,8 @@ html.theme-dark:not(.launch-dark) .sp-name span { color: var(--brand); }
 html.theme-dark:not(.launch-dark) .sp-tag { color: #8E8E93; }
 html.theme-dark:not(.launch-dark) .sp-load { background: rgba(255,255,255,.14); }
 /* Signed-in exit, unhurried: the logo eases away, then the screen dissolves into the app. */
-html:not(.launch-dark) .splash .sp-center { transition: opacity .28s ease, transform .45s cubic-bezier(.32,.72,0,1); }
-html:not(.launch-dark) .splash.out { transition: opacity .42s cubic-bezier(.4,0,.2,1) .14s, visibility 0s linear .6s; }
+html:not(.launch-dark) .splash .sp-center { transition: opacity .16s ease, transform .3s cubic-bezier(.32,.72,0,1); }
+html:not(.launch-dark) .splash.out { transition: opacity .26s cubic-bezier(.4,0,.2,1) .05s, visibility 0s linear .32s; }
 .splash.repeat .sp-load { display: none; }
 
 /* ---------- UX round: alerts, help, receipts, notes, arrival, searching, weekly summary ---------- */
@@ -2427,3 +2427,49 @@ html.theme-dark .key-bio { color: var(--brand); }
   .key, .pin-dots i { transition: none; }
 }
 html.theme-dark .key-alt { background: transparent; }
+
+/* ---------- Calls, messages and exact spots (talk.js) ---------- */
+.call-card, .msg-banner { position: fixed; z-index: 2000; left: 10px; right: 10px; top: calc(10px + env(safe-area-inset-top)); max-width: 440px; margin: 0 auto; background: #073B42; color: #fff; border-radius: 22px; box-shadow: 0 14px 40px rgba(4, 30, 34, .38); }
+.call-card { padding: 12px; }
+.cc-top { display: flex; align-items: center; gap: 12px; }
+.cc-top b, .msg-banner b { display: block; font-size: 1.02rem; line-height: 1.3; }
+.cc-st { display: block; font-size: .9rem; line-height: 1.35; color: #CFE3E3; }
+.cc-st:empty { display: none; }
+.cc-time { font-size: .95rem; font-variant-numeric: tabular-nums; color: #CFE3E3; }
+.cc-face { width: 46px; height: 46px; flex: none; border-radius: 50%; display: grid; place-items: center; background: #F2B544; color: #073B42; font-weight: 800; }
+.cc-b { width: 50px; height: 50px; flex: none; border-radius: 50%; border: 0; display: grid; place-items: center; cursor: pointer; background: rgba(255, 255, 255, .16); color: #fff; }
+.cc-b.on { background: #fff; color: #073B42; }
+.cc-b.end { background: #D4332A; }
+.cc-b.end .i { transform: rotate(135deg); }
+.cc-acts { display: flex; gap: 10px; margin-top: 12px; }
+.cc-wide { flex: 1; min-height: 52px; border: 0; border-radius: 15px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; font: inherit; font-weight: 700; text-decoration: none; cursor: pointer; }
+.cc-wide.yes { background: #F2B544; color: #073B42; }
+.cc-wide.no { background: rgba(255, 255, 255, .16); color: #fff; }
+.cc-note { margin: 8px 2px 0; font-size: .85rem; color: #CFE3E3; }
+.call-card :focus-visible, .msg-banner:focus-visible { outline: 3px solid #F2B544; outline-offset: 2px; }
+.msg-banner { display: flex; align-items: center; gap: 12px; width: calc(100% - 20px); padding: 10px 14px 10px 10px; border: 0; text-align: left; font: inherit; cursor: pointer; }
+.msg-banner .grow { min-width: 0; }
+.msg-banner .grow > span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: .94rem; line-height: 1.35; color: #E3EFEF; }
+.msg-banner .cc-face { width: 40px; height: 40px; }
+.mb-r { font-weight: 700; color: #F2B544; }
+#callCard ~ .msg-banner { top: calc(10px + var(--call-h, 0px) + env(safe-area-inset-top)); }
+.app > .topbar, .app > .page, .nav-top { translate: 0 var(--call-h, 0px); transition: translate .25s ease; }
+.app > .page { max-height: calc(100% - var(--call-h, 0px)); }
+@media (prefers-reduced-motion: no-preference) { .call-card, .msg-banner { animation: talk-in .28s cubic-bezier(.2, .8, .3, 1); } @keyframes talk-in { from { transform: translateY(-120%); } } }
+.dot.n { width: auto; min-width: 19px; height: 19px; padding: 0 5px; border-radius: 10px; color: #fff; font-size: .72rem; line-height: 19px; font-weight: 700; text-align: center; }
+.round .dot.n { top: -4px; right: -4px; line-height: 15px; }
+.spot-act { width: 100%; margin-top: 10px; }
+.chat-input .icon-btn { flex: none; width: 48px; }
+.chat-spot { background: var(--brand-soft); color: #0E6E73; }
+.chat-ev { align-self: center; display: flex; align-items: center; gap: 6px; margin: 4px 0; font-size: .86rem; color: var(--ink-2); }
+.chat-fail { align-self: flex-end; border: 0; background: none; color: var(--stop); font: inherit; font-size: .86rem; font-weight: 700; min-height: 36px; cursor: pointer; }
+.spot-t { display: flex; align-items: center; gap: 5px; font-weight: 700; margin-bottom: 2px; }
+.spot-b { display: block; width: 100%; min-height: 42px; margin-top: 8px; border: 0; border-radius: 12px; background: #F2B544; color: #073B42; font: inherit; font-weight: 700; cursor: pointer; }
+.spot-pin { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: #F2B544; color: #073B42; border: 3px solid #fff; box-shadow: 0 4px 12px rgba(0, 0, 0, .3); }
+.page.spot-page { padding: 0; display: flex; flex-direction: column; overflow: hidden; }
+.spot-area { flex: 1; min-height: 0; position: relative; }
+#spotMap { position: absolute; inset: 0; background: #ECEEF1; }
+.spot-x { position: absolute; z-index: 500; left: 14px; top: calc(14px + env(safe-area-inset-top)); background: var(--card); box-shadow: 0 4px 14px rgba(0, 0, 0, .16); }
+.spot-sheet { flex: none; padding: 16px 18px calc(16px + env(safe-area-inset-bottom)); background: var(--card); }
+.spot-sheet h2 { font-size: 1.2rem; }
+.spot-sheet .btn-lg { margin-top: 14px; }

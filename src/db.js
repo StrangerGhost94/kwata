@@ -591,6 +591,11 @@ async function migrate() {
     body TEXT NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   );
+  ALTER TABLE trip_messages ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'text';
+  ALTER TABLE trip_messages ADD COLUMN IF NOT EXISTS lat DOUBLE PRECISION;
+  ALTER TABLE trip_messages ADD COLUMN IF NOT EXISTS lng DOUBLE PRECISION;
+  ALTER TABLE trips ADD COLUMN IF NOT EXISTS pickup_orig_lat DOUBLE PRECISION;
+  ALTER TABLE trips ADD COLUMN IF NOT EXISTS pickup_orig_lng DOUBLE PRECISION;
   CREATE INDEX IF NOT EXISTS trip_messages_trip_idx ON trip_messages(trip_id, id);
   CREATE INDEX IF NOT EXISTS payments_user_idx ON payments(user_id, created_at)`;
   for (const s of statements.split(';').map((x) => x.trim()).filter(Boolean)) {

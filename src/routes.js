@@ -19,6 +19,7 @@ const places = require('./places');
 const pass = require('./pass');
 const biz = require('./business');
 const review = require('./review');
+const talk = require('./talk');
 const fcm = require('./fcm');
 const staff = require('./staff');
 const adminhost = require('./adminhost');
@@ -868,8 +869,9 @@ r.post('/fare/estimate', auth.requireAuth(), wrap(async (req, res) => {
   }
   // Discounts (first ride or promo code). Flytte pays them; the driver still earns on the full fare.
   const code = req.body.promoCode ? String(req.body.promoCode).trim().toUpperCase() : null;
+  const memo = {};
   for (const o of q.options) {
-    const d = await growth.discountFor(req.user.id, o.id, o.fare, code);
+    const d = await growth.discountFor(req.user.id, o.id, o.fare, code, memo);
     o.discount = d.discount || 0; o.payable = o.fare - o.discount; o.promoLabel = d.label || null; o.promoCode = d.code || null;
     if (d.error || d.promoError) q.promoError = q.promoError || d.error || d.promoError;
   }
@@ -1072,17 +1074,16 @@ r.get('/trips/active', auth.requireAuth(), wrap(async (req, res) => {
         ${driver ? 'driver_rating IS NULL' : "rider_rating IS NULL OR payment_status = 'pending'"}))
     ) ORDER BY ${driver ? "CASE status WHEN 'in_progress' THEN 0 WHEN 'arrived' THEN 1 WHEN 'accepted' THEN 2 ELSE 3 END, id" : 'id DESC'} LIMIT 2`, [req.user.id]);
   if (!rows.length) return res.json(null);
-  const out = rt.view(await rt.loadTrip(rows[0].id), driver ? 'driver' : 'rider');
-  if (driver && rows[1] && rows[0].status !== 'completed' && rows[1].status === 'accepted') out.next = rt.view(await rt.loadTrip(rows[1].id), 'driver');
+  const [t0, t1] = await rt.loadTrips(rows.map((x) => x.id));
+  const out = rt.view(t0, driver ? 'driver' : 'rider');
+  if (driver && rows[1] && rows[0].status !== 'completed' && rows[1].status === 'accepted') out.next = rt.view(t1, 'driver');
   res.json(out);
 }));
 
 r.get('/trips/history', auth.requireAuth(), wrap(async (req, res) => {
   const col = req.user.role === 'driver' ? 'driver_id' : 'rider_id';
   const { rows } = await db.query(`SELECT id FROM trips WHERE ${col} = $1 ${req.user.role === 'driver' ? '' : 'AND NOT merchant'} ORDER BY id DESC LIMIT 30`, [req.user.id]);
-  const out = [];
-  for (const row of rows) out.push(rt.view(await rt.loadTrip(row.id), req.user.role === 'driver' ? 'driver' : 'rider'));
-  res.json(out);
+  res.json((await rt.loadTrips(rows.map((x) => x.id))).map((t) => rt.view(t, req.user.role === 'driver' ? 'driver' : 'rider')));
 }));
 
 async function ownTrip(req, res, role) {
@@ -1185,6 +1186,14 @@ r.get('/trips/:id/messages', auth.requireAuth('rider', 'driver'), wrap(async (re
   const t = await ownTrip(req, res, req.user.role);
   if (!t) return;
   res.json(await rt.messages(t.id));
+}));
+
+// After a driver accepted: the rider moves the pickup to exactly where they stand (src/talk.js).
+r.post('/trips/:id/pickup', auth.requireAuth('rider'), wrap(async (req, res) => {
+  const t = await ownTrip(req, res, 'rider');
+  if (!t) return;
+  try { await talk.movePickup(t, req.user.id, req.body || {}); } catch (e) { if (e.status === 400) return bad(res, e.message); throw e; }
+  res.json({ ok: true });
 }));
 
 r.post('/trips/:id/sos', auth.requireAuth('rider', 'driver'), wrap(async (req, res) => {
@@ -1551,9 +1560,7 @@ r.post('/trips/:id/tip', auth.requireAuth('rider'), wrap(async (req, res) => {
 // ---------- Scheduled rides ----------
 r.get('/trips/upcoming', auth.requireAuth('rider'), wrap(async (req, res) => {
   const { rows } = await db.query("SELECT id FROM trips WHERE rider_id = $1 AND status = 'scheduled' ORDER BY scheduled_for", [req.user.id]);
-  const out = [];
-  for (const row of rows) out.push(rt.view(await rt.loadTrip(row.id), 'rider'));
-  res.json(out);
+  res.json((await rt.loadTrips(rows.map((x) => x.id))).map((t) => rt.view(t, 'rider')));
 }));
 
 // ---------- Invite friends & Flytte Rewards ----------
@@ -2042,9 +2049,7 @@ r.get('/admin/performance', admin, staff.need('performance'), wrap(async (req, r
 
 r.get('/admin/live', admin, staff.need('view'), wrap(async (req, res) => {
   const { rows } = await db.query("SELECT id FROM trips WHERE status IN ('requested','accepted','arrived','in_progress') ORDER BY id DESC LIMIT 100");
-  const trips = [];
-  for (const row of rows) trips.push(rt.view(await rt.loadTrip(row.id), 'admin'));
-  res.json({ drivers: rt.liveDrivers(), trips });
+  res.json({ drivers: rt.liveDrivers(), trips: (await rt.loadTrips(rows.map((x) => x.id))).map((t) => rt.view(t, 'admin')) });
 }));
 
 r.get('/admin/drivers', admin, staff.need('drivers.view'), wrap(async (req, res) => {
@@ -2077,10 +2082,10 @@ r.get('/admin/changes', admin, staff.need('drivers.docs'), wrap(async (req, res)
     FROM driver_changes c JOIN users u ON u.id = c.driver_id JOIN drivers d ON d.user_id = c.driver_id
     WHERE c.status = 'pending' ORDER BY c.id`);
   const out = [];
+  const { rows: docs } = await db.query("SELECT user_id, kind, mime, data FROM driver_docs WHERE user_id = ANY($1::int[]) AND kind IN ('photo','national_id','license','vehicle')", [[...new Set(rows.map((x) => x.driver_id))]]);
   for (const r0 of rows) {
     const data = JSON.parse(r0.data);
-    const { rows: docs } = await db.query("SELECT kind, mime, data FROM driver_docs WHERE user_id = $1 AND kind IN ('photo','national_id','license','vehicle')", [r0.driver_id]);
-    const doc = Object.fromEntries(docs.map((x) => [x.kind, `data:${x.mime};base64,${x.data}`]));
+    const doc = Object.fromEntries(docs.filter((x) => x.user_id === r0.driver_id).map((x) => [x.kind, `data:${x.mime};base64,${x.data}`]));
     out.push({
       id: r0.id, kind: r0.kind, at: r0.created_at,
       driver: { id: r0.driver_id, name: r0.name, phone: r0.phone, status: r0.driver_status, vehicleType: r0.vehicle_type },
@@ -2283,9 +2288,7 @@ r.post('/admin/trips/:id/search-now', admin, staff.need('trips.manage'), wrap(as
 
 r.get('/admin/trips', admin, staff.need('trips.view'), wrap(async (req, res) => {
   const { rows } = await db.query('SELECT id FROM trips ORDER BY id DESC LIMIT 100');
-  const out = [];
-  for (const row of rows) out.push(rt.view(await rt.loadTrip(row.id), 'admin'));
-  res.json(out);
+  res.json((await rt.loadTrips(rows.map((x) => x.id))).map((t) => rt.view(t, 'admin')));
 }));
 
 r.get('/admin/promos', admin, staff.need('settings.view'), wrap(async (req, res) => {

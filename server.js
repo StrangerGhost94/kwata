@@ -59,7 +59,7 @@ app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('X-Frame-Options', 'DENY');                       // no one can frame the app (clickjacking)
-  res.setHeader('Permissions-Policy', 'geolocation=(self), camera=(self), microphone=()');
+  res.setHeader('Permissions-Policy', 'geolocation=(self), camera=(self), microphone=(self)');
   if (req.secure) res.setHeader('Strict-Transport-Security', 'max-age=15552000');
   // Content-Security-Policy: pages may only load code and data from Flytte itself and the map,
   // route and address services they use, so injected script couldn't load or send anything
@@ -198,6 +198,10 @@ app.get('/sw.js', (req, res) => { res.setHeader('Cache-Control', 'no-cache'); re
 // Plus Jakarta Sans (bold) is the Flytte wordmark font, served the same way.
 app.use('/fonts', express.static(path.join(__dirname, 'node_modules', '@fontsource-variable', 'inter', 'files'), { maxAge: '30d', immutable: true }));
 app.use('/fonts', express.static(path.join(__dirname, 'node_modules', '@fontsource-variable', 'plus-jakarta-sans', 'files'), { maxAge: '30d', immutable: true }));
+// Scripts, styles and libraries, made small once and sent from memory (src/assets.js).
+const assets = require('./src/assets');
+app.use(assets.serve(BUILD));
+app.use('/vendor/socket.io', express.static(path.join(__dirname, 'node_modules', 'socket.io', 'client-dist'), { maxAge: '7d' }));
 app.use('/vendor/leaflet', express.static(path.join(__dirname, 'node_modules', 'leaflet', 'dist'), { maxAge: '7d' }));
 app.use('/vendor/maplibre', express.static(path.join(__dirname, 'node_modules', 'maplibre-gl', 'dist'), { maxAge: '7d' }));
 app.use('/vendor/maplibre-leaflet', express.static(path.join(__dirname, 'node_modules', '@maplibre', 'maplibre-gl-leaflet'), { maxAge: '7d' }));
@@ -280,10 +284,13 @@ async function resumeDispatch() {
 // Scheduled rides: start looking for a driver 10 minutes before pickup time.
 async function activateScheduled() {
   const leadMin = Number(process.env.SCHEDULE_LEAD_MIN) || 10;
-  const { rows } = await db.query("SELECT id, rider_id, scheduled_for, plan_id FROM trips WHERE status = 'scheduled' AND scheduled_for <= $1", [new Date(Date.now() + leadMin * 60e3)]);
+  const { rows } = await db.query(`SELECT id, rider_id, scheduled_for, plan_id,
+      EXISTS (SELECT 1 FROM trips x WHERE x.rider_id = t.rider_id AND NOT x.merchant AND x.status IN ('requested','accepted','arrived','in_progress')) AS on_trip
+    FROM trips t WHERE status = 'scheduled' AND scheduled_for <= $1`, [new Date(Date.now() + leadMin * 60e3)]);
+  const started = new Set();   // riders whose ride began in this round
   for (const t of rows) {
     // A school run goes ahead even if the parent is on a ride of their own.
-    const busy = !t.plan_id && await db.one("SELECT id FROM trips WHERE rider_id = $1 AND NOT merchant AND status IN ('requested','accepted','arrived','in_progress')", [t.rider_id]);
+    const busy = !t.plan_id && (t.on_trip || started.has(t.rider_id));
     if (busy) {
       if (new Date(t.scheduled_for).getTime() < Date.now() - 15 * 60e3) {
         await db.query("UPDATE trips SET status = 'cancelled', cancelled_by = 'system', cancel_reason = 'Rider was on another trip' WHERE id = $1", [t.id]);
@@ -293,6 +300,7 @@ async function activateScheduled() {
     }
     const ok = await db.one("UPDATE trips SET status = 'requested', created_at = NOW(), search_started_at = NOW() WHERE id = $1 AND status = 'scheduled' RETURNING id", [t.id]);
     if (!ok) continue;
+    started.add(t.rider_id);
     rt.notify(t.rider_id, 'toast', { text: '🕐 Your scheduled ride: finding you a driver now' });
     await rt.broadcast(t.id);
     rt.dispatch(t.id).catch(console.error);
@@ -324,6 +332,7 @@ async function activateScheduled() {
   const port = process.env.PORT || 3000;
   server.listen(port, () => {
     console.log(`🚀 Flytte running on http://localhost:${port} (database: ${kind})`);
+    if (process.env.DATABASE_URL || process.env.NODE_ENV === 'production' || process.env.WARM) assets.warm();
     // App Store / Google Play review accounts and their demo trips (only when REVIEW_CODE is set).
     require('./src/review').setup(rt, port).catch(console.error);
   });

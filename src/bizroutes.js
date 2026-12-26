@@ -65,7 +65,8 @@ module.exports = function mount(r, { wrap, bad, limit, clean, baseUrl, point }) 
     const m = monthRange();
     const { rows: staff } = await db.query(`SELECT m.user_id, m.role, m.monthly_budget, m.active, u.name, u.phone FROM company_members m JOIN users u ON u.id = m.user_id
       WHERE m.company_id = $1 ORDER BY m.active DESC, m.role, u.name`, [c.id]);
-    for (const x of staff) x.spent = await biz.spentThisMonth(c.id, x.user_id);
+    const spent = await biz.monthlySpend([c.id]);
+    for (const x of staff) x.spent = spent.get(`${c.id}:${x.user_id}`) || 0;
     const list = await biz.trips(c.id, new Date(Date.now() - 45 * 86400e3), new Date(Date.now() + 86400e3));
     const month = list.filter((t) => t.status === 'completed' && new Date(t.created_at) >= m.from);
     const { rows: reqs } = c.kind === 'merchant' ? await db.query("SELECT * FROM delivery_requests WHERE company_id = $1 AND status = 'new' ORDER BY id DESC LIMIT 50", [c.id]) : { rows: [] };
@@ -263,18 +264,23 @@ module.exports = function mount(r, { wrap, bad, limit, clean, baseUrl, point }) 
     const m = await db.one('SELECT 1 FROM company_members WHERE user_id = $1 AND company_id = $2 AND active', [req.user.id, Number(req.params.id)]);
     if (!m) return bad(res, 'You’re not on this account.', 403);
     const { rows } = await db.query("SELECT id FROM trips WHERE company_id = $1 AND merchant AND (status IN ('requested','accepted','arrived','in_progress') OR created_at > NOW() - INTERVAL '12 hours') ORDER BY id DESC LIMIT 30", [Number(req.params.id)]);
-    const out = [];
-    for (const x of rows) out.push(rt.view(await rt.loadTrip(x.id), 'rider'));
-    res.json(out);
+    res.json((await rt.loadTrips(rows.map((x) => x.id))).map((t) => rt.view(t, 'rider')));
   }));
 
   // ---------- School runs ----------
   const school = require('./school');
   const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
-  const planView = async (p) => {
-    const d = p.preferred_driver_id ? await db.one(`SELECT u.name, dv.plate, dv.vehicle_make, dv.vehicle_color, (SELECT dd.created_at FROM driver_docs dd WHERE dd.user_id = u.id AND dd.kind = 'photo') AS photo
-      FROM users u JOIN drivers dv ON dv.user_id = u.id WHERE u.id = $1`, [p.preferred_driver_id]) : null;
-    const { rows: next } = await db.query("SELECT id, plan_leg, scheduled_for, status FROM trips WHERE plan_id = $1 AND status IN ('scheduled','requested','accepted','arrived','in_progress') ORDER BY COALESCE(scheduled_for, created_at) LIMIT 4", [p.id]);
+  const planView = async (p) => (await planViews([p]))[0];
+  // Any number of plans with two queries: their usual drivers, and each plan's next rides.
+  const planViews = async (plans) => {
+    if (!plans.length) return [];
+    const [{ rows: ds }, { rows: ts }] = await Promise.all([
+      db.query(`SELECT u.id, u.name, dv.plate, dv.vehicle_make, dv.vehicle_color, (SELECT dd.created_at FROM driver_docs dd WHERE dd.user_id = u.id AND dd.kind = 'photo') AS photo
+        FROM users u JOIN drivers dv ON dv.user_id = u.id WHERE u.id = ANY($1::int[])`, [plans.map((p) => p.preferred_driver_id).filter(Boolean)]),
+      db.query("SELECT plan_id, id, plan_leg, scheduled_for, status FROM trips WHERE plan_id = ANY($1::int[]) AND status IN ('scheduled','requested','accepted','arrived','in_progress') ORDER BY COALESCE(scheduled_for, created_at)", [plans.map((p) => p.id)])]);
+    return plans.map((p) => planShape(p, ds.find((d) => d.id === p.preferred_driver_id) || null, ts.filter((t) => t.plan_id === p.id).slice(0, 4)));
+  };
+  const planShape = (p, d, next) => {
     return {
       id: p.id, child: p.child_name, active: p.active, days: String(p.days).split(',').map(Number), morning: p.morning, afternoon: p.afternoon,
       home: { address: p.home_address, lat: p.home_lat, lng: p.home_lng }, school: { address: p.school_address, lat: p.school_lat, lng: p.school_lng },
@@ -293,9 +299,7 @@ module.exports = function mount(r, { wrap, bad, limit, clean, baseUrl, point }) 
 
   r.get('/school/plans', auth.requireAuth('rider'), wrap(async (req, res) => {
     const { rows } = await db.query('SELECT * FROM ride_plans WHERE parent_id = $1 AND (active OR created_at > NOW() - INTERVAL \'90 days\') ORDER BY id', [req.user.id]);
-    const out = [];
-    for (const p of rows) out.push(await planView(p));
-    res.json(out);
+    res.json(await planViews(rows));
   }));
 
   r.post('/school/plans', auth.requireAuth('rider'), limit(10, 3600e3, (req) => 'user:' + req.user.id), wrap(async (req, res) => {

@@ -25,6 +25,7 @@
     "bcryptjs": "^3.0.3",
     "compression": "^1.8.2",
     "dotenv": "^18.0.5",
+    "esbuild": "^0.25.12",
     "express": "^5.2.1",
     "fflate": "^0.8.2",
     "jsonwebtoken": "^9.0.3",

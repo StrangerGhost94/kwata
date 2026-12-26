@@ -79,5 +79,7 @@
 	</array>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Flytte Driver uses the microphone when you call your customer in the app. Calls are never recorded.</string>
 </dict>
 </plist>

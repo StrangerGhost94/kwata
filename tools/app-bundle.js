@@ -41,8 +41,7 @@ function build(app, site) {
 
   // The version is a hash of everything but the page itself, plus the page before it's stamped.
   let html = fs.readFileSync(path.join(PUB, APPS[app]), 'utf8')
-    .replace(/<link rel="manifest"[^>]*>\s*/g, '')
-    .replace('/socket.io/socket.io.js', '/vendor/socket.io/socket.io.min.js');
+    .replace(/<link rel="manifest"[^>]*>\s*/g, '');
   const h = crypto.createHash('sha256');
   for (const k of [...files.keys()].sort()) { h.update(k); h.update(files.get(k)); }
   h.update(html); h.update(site);

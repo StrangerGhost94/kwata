@@ -9,6 +9,7 @@ const { getSettings, haversineKm } = require('./pricing');
 const dtools = require('./drivers');
 const night = require('./nightshare');
 const review = require('./review');
+const talk = require('./talk');
 const liveActivity = require('./liveactivity');
 const payments = require('./payments');
 const AWAY_MS = 15 * 60e3; // a locked phone with ride alerts stays online this long
@@ -19,14 +20,17 @@ const offers = new Map();  // tripId -> { tried:Set, current, timer }
 
 const ACTIVE = ['accepted', 'arrived', 'in_progress'];
 
-async function loadTrip(id) {
-  return db.one(`
+// Many trips in one query, in the order asked for. Lists must use this, never loadTrip in a loop:
+// a query per row makes a screen slower with every trip somebody takes (test/queries.js checks it).
+async function loadTrips(ids) {
+  ids = ids.map(Number);
+  if (!ids.length) return [];
+  const { rows } = await db.query(`
     SELECT t.*,
       r.name AS rider_name, r.phone AS rider_phone, r.emergency_contact AS rider_ec, r.rating_sum AS r_rs, r.rating_count AS r_rc,
       d.name AS driver_name, d.phone AS driver_phone, d.rating_sum AS d_rs, d.rating_count AS d_rc,
       dv.plate, dv.vehicle_make, dv.vehicle_color, dv.vehicle_type,
-      (SELECT COUNT(*)::int FROM trips x WHERE x.driver_id = t.driver_id AND x.status = 'completed') AS d_trips,
-      (SELECT COUNT(*)::int FROM trips x WHERE x.rider_id = t.rider_id AND x.status = 'completed') AS r_trips,
+      COALESCE(dn.n, 0) AS d_trips, COALESCE(rn.n, 0) AS r_trips,
       (SELECT dd.created_at FROM driver_docs dd WHERE dd.user_id = t.driver_id AND dd.kind = 'photo') AS d_photo,
       (SELECT json_build_object('ref', p.tx_ref, 'phone', p.phone, 'status', p.status, 'message', p.message, 'provider', p.provider, 'age', EXTRACT(EPOCH FROM NOW() - p.created_at)) FROM payments p WHERE p.trip_id = t.id AND p.purpose = 'trip' ORDER BY p.created_at DESC LIMIT 1) AS pay_last,
       EXISTS (SELECT 1 FROM errand_receipts er WHERE er.trip_id = t.id) AS has_receipt,
@@ -40,8 +44,13 @@ async function loadTrip(id) {
     LEFT JOIN users d ON d.id = t.driver_id
     LEFT JOIN drivers dv ON dv.user_id = t.driver_id
     LEFT JOIN fare_splits fs ON fs.trip_id = t.id
-    WHERE t.id = $1`, [id]);
+    LEFT JOIN (SELECT driver_id, COUNT(*)::int AS n FROM trips WHERE status = 'completed' AND driver_id IN (SELECT driver_id FROM trips WHERE id = ANY($1::int[])) GROUP BY driver_id) dn ON dn.driver_id = t.driver_id
+    LEFT JOIN (SELECT rider_id, COUNT(*)::int AS n FROM trips WHERE status = 'completed' AND rider_id IN (SELECT rider_id FROM trips WHERE id = ANY($1::int[])) GROUP BY rider_id) rn ON rn.rider_id = t.rider_id
+    WHERE t.id = ANY($1::int[])`, [ids]);
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  return ids.map((id) => byId.get(id)).filter(Boolean);
 }
+const loadTrip = async (id) => (await loadTrips([id]))[0] || null;
 
 const rating = (s, c) => (c ? Math.round((s / c) * 10) / 10 : null);
 
@@ -101,6 +110,7 @@ function view(t, role) {
   // Phone numbers are only shared while the trip is live.
   const live2 = ACTIVE.includes(t.status);
   if (role === 'rider') {
+    if (t.pickup_orig_lat != null) v.pickupBooked = { lat: t.pickup_orig_lat, lng: t.pickup_orig_lng };   // before the rider moved it
     v.pin = t.pin; v.shareToken = t.share_token; v.riderRated = t.rider_rating != null; v.myStars = t.rider_rating || null;
     v.dropCode = t.drop_code || null; v.pointsEarned = t.points_earned || 0;
     v.split = t.split_token ? { people: t.split_people, paid: t.split_paid, share: t.split_share, token: t.split_token } : null;
@@ -143,6 +153,7 @@ function nightView(t) {
 // Key moments reach the rider's lock screen when Flytte isn't on screen. Each moment is sent once.
 const riderVisible = new Map();          // userId -> app on screen
 const riderSent = new Map();             // tripId -> Set of moments already pushed
+const recentCids = new Map();            // messages just sent, by the sender's own id
 const firstName = (n) => String(n || '').trim().split(/\s+/)[0] || 'Your driver';
 function riderAway(userId) {
   const room = io && io.sockets.adapter.rooms.get(`user:${userId}`);
@@ -189,14 +200,37 @@ function schoolAlert(t, moment) {
   dtools.push(t.rider_id, { app: 'rider', type: moment, tag: `trip-${t.id}`, title: msg[0], body: msg[1], tripId: t.id }, { ttl: 3600, urgency: 'high' }).catch(() => {});
 }
 
+// Someone's app isn't on their screen (or isn't open at all).
+const connected = (userId) => io.sockets.adapter.rooms.has(`user:${userId}`);
+function away(t, userId) {
+  if (userId === t.rider_id) return riderAway(userId);
+  const d = drivers.get(userId);
+  return !connected(userId) || !d || d.visible === false;
+}
 // A chat message reaches the other person's lock screen when Flytte isn't on their screen.
-function chatAlert(t, m) {
+function chatAlert(t, m, tag) {
   const toRider = m.from === 'driver', to = toRider ? t.rider_id : t.driver_id;
-  if (review.isDemo(to)) return;
-  const d = !toRider && drivers.get(to);
-  const room = io.sockets.adapter.rooms.get(`user:${to}`);
-  if (toRider ? !riderAway(to) : room && d && d.visible !== false) return;
-  dtools.push(to, { app: toRider ? 'rider' : 'driver', type: 'chat', tag: `chat-${t.id}`, title: m.name, body: m.text.slice(0, 160), tripId: t.id }, { ttl: 900, urgency: 'high' }).catch(() => {});
+  if (review.isDemo(to) || !away(t, to)) return;
+  const text = m.kind === 'missed' ? `Missed call from ${m.name}` : m.kind === 'pickup' ? `Pickup moved: ${m.text}` : m.kind === 'spot' ? `Sent you their exact spot: ${m.text}` : m.text;
+  dtools.push(to, { app: toRider ? 'rider' : 'driver', type: 'chat', tag: tag || `chat-${t.id}`, title: m.kind === 'missed' ? 'Flytte' : m.name, body: text.slice(0, 160), tripId: t.id }, { ttl: 900, urgency: 'high' }).catch(() => {});
+}
+// A call rings on a locked phone too. True when at least one phone was sent the alert.
+async function callAlert(t, fromRole, name) {
+  const toRider = fromRole === 'driver', to = toRider ? t.rider_id : t.driver_id;
+  if (review.isDemo(to) || !away(t, to)) return false;
+  const n = await dtools.push(to, { app: toRider ? 'rider' : 'driver', type: 'call', tag: `call-${t.id}`, title: `${name} is calling`, body: `Your ${toRider ? 'driver' : 'customer'}. Tap to answer in Flytte.`, tripId: t.id }, { ttl: 35, urgency: 'high' }).catch(() => 0);
+  return n > 0;
+}
+// Saves a message on the trip and shows it to both people.
+async function say(t, userId, { kind = 'text', text, lat = null, lng = null, cid }, tag) {
+  const from = t.rider_id === userId ? 'rider' : 'driver';
+  const u = await db.one('SELECT name FROM users WHERE id = $1', [userId]);
+  const row = await db.one('INSERT INTO trip_messages(trip_id, sender, name, body, kind, lat, lng) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id, created_at', [t.id, from, firstName(u && u.name), text, kind, lat, lng]);
+  const m = { id: row.id, tripId: t.id, from, name: firstName(u && u.name), text, kind, lat, lng, at: new Date(row.created_at).toISOString(), cid };
+  notify(t.rider_id, 'chat:message', m);
+  notify(t.driver_id, 'chat:message', m);
+  chatAlert(t, m, tag);
+  return m;
 }
 
 function nightShareAlert(t) { riderAlert(t, 'night_share'); }
@@ -213,6 +247,7 @@ async function broadcast(tripId) {
   else if (t.status === 'cancelled' && t.cancelled_by === 'driver') riderAlert(t, 'driver_cancelled');
   if (['completed', 'cancelled', 'no_drivers'].includes(t.status)) setTimeout(() => riderSent.delete(t.id), 30 * 60e3);
   else if (t.status === 'requested') riderSent.delete(t.id);   // re-requested after a driver cancelled
+  if (!ACTIVE.includes(t.status)) talk.tripOver(t.id);
   const ld = t.driver_id && drivers.get(t.driver_id);
   if (ld && ld.tripId === t.id) { ld.tripStatus = t.status; ld.drop = { lat: t.drop_lat, lng: t.drop_lng }; ld.pickup = { lat: t.pickup_lat, lng: t.pickup_lng }; ld.trip = t; }
   if (!t.merchant) liveActivity.onTrip(t, ld);   // the trip on the rider's iPhone lock screen
@@ -440,6 +475,7 @@ function init(server) {
     try { return new URL(o).host === String(req.headers.host || ''); } catch { return false; }
   };
   io = new Server(server, { cors: { origin: true }, allowRequest: (req, cb) => cb(null, originOk(req)) });
+  talk.init(io, { ACTIVE, say, callAlert, connected, broadcast });
 
   io.use(async (socket, next) => {
     try {
@@ -475,22 +511,33 @@ function init(server) {
     if (!u) return;
     socket.join(`user:${u.id}`);
 
-    // In-trip chat between rider and driver
-    handle('chat:send', async ({ tripId, text } = {}, cb) => {
-      const msg = String(text || '').trim().slice(0, 500);
+    // In-trip chat between rider and driver. cid is the sender's own id for the message, so one sent again
+    // after a bad connection arrives only once.
+    handle('chat:send', async ({ tripId, text, kind, lat, lng, cid } = {}, cb) => {
+      const spot = kind === 'spot';
+      const msg = String(text || (spot ? 'I’m exactly here' : '')).trim().slice(0, 500);
       if (!msg) return cb && cb({ ok: false });
+      if (spot && !(Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180)) return cb && cb({ ok: false, error: 'Couldn’t read your location.' });
       const t = await db.one('SELECT id, rider_id, driver_id, status FROM trips WHERE id = $1', [Number(tripId)]);
       if (!t || !ACTIVE.includes(t.status) || (t.rider_id !== u.id && t.driver_id !== u.id)) {
         return cb && cb({ ok: false, error: 'Chat is only open during a trip.' });
       }
-      const from = t.rider_id === u.id ? 'rider' : 'driver';
-      const row = await db.one('INSERT INTO trip_messages(trip_id, sender, name, body) VALUES ($1,$2,$3,$4) RETURNING created_at', [t.id, from, firstName(u.name), msg]);
-      const m = { tripId: t.id, from, name: firstName(u.name), text: msg, at: new Date(row.created_at).toISOString() };
-      notify(t.rider_id, 'chat:message', m);
-      notify(t.driver_id, 'chat:message', m);
-      chatAlert(t, m);
+      const key = cid ? `${u.id}:${t.id}:${String(cid).slice(0, 40)}` : null;
+      if (key && !recentCids.has(key)) {
+        const job = say(t, u.id, spot ? { kind: 'spot', text: msg, lat, lng, cid } : { text: msg, cid });
+        recentCids.set(key, job); setTimeout(() => recentCids.delete(key), 10 * 60e3).unref();
+        job.catch(() => recentCids.delete(key));
+      }
+      const m = await (key ? recentCids.get(key) : say(t, u.id, spot ? { kind: 'spot', text: msg, lat, lng } : { text: msg }));
       cb && cb({ ok: true, message: m });
     });
+    // "Seen", under the last message the other person sent.
+    handle('chat:seen', async ({ tripId, id } = {}) => {
+      const t = await db.one('SELECT rider_id, driver_id, status FROM trips WHERE id = $1', [Number(tripId) || 0]);
+      if (!t || !ACTIVE.includes(t.status) || (t.rider_id !== u.id && t.driver_id !== u.id) || !Number(id)) return;
+      notify(t.rider_id === u.id ? t.driver_id : t.rider_id, 'chat:seen', { tripId: Number(tripId), id: Number(id) });
+    });
+    talk.attach(socket, u, handle);
     if (u.role === 'admin') socket.join('admin');
 
     // Re-join an active trip after reconnecting
@@ -572,8 +619,8 @@ function init(server) {
 }
 
 async function messages(tripId) {
-  const { rows } = await db.query('SELECT sender, name, body, created_at FROM trip_messages WHERE trip_id = $1 ORDER BY id DESC LIMIT 100', [tripId]);
-  return rows.reverse().map((x) => ({ tripId, from: x.sender, name: x.name, text: x.body, at: new Date(x.created_at).toISOString() }));
+  const { rows } = await db.query('SELECT id, sender, name, body, kind, lat, lng, created_at FROM trip_messages WHERE trip_id = $1 ORDER BY id DESC LIMIT 100', [tripId]);
+  return rows.reverse().map((x) => ({ id: x.id, tripId, from: x.sender, name: x.name, text: x.body, kind: x.kind, lat: x.lat, lng: x.lng, at: new Date(x.created_at).toISOString() }));
 }
 
 // Who is online, and where, is kept in the database too (at most once a minute per driver), so a restart
@@ -589,14 +636,19 @@ async function restoreDrivers() {
   const { rows } = await db.query(`SELECT d.*, u.name FROM drivers d JOIN users u ON u.id = d.user_id
     WHERE d.online AND d.status = 'approved' AND NOT u.blocked AND d.last_lat IS NOT NULL AND d.last_seen_at > NOW() - INTERVAL '15 minutes'`);
   await db.query("UPDATE drivers SET online = FALSE WHERE online AND (last_seen_at IS NULL OR last_seen_at <= NOW() - INTERVAL '15 minutes')");
+  if (!rows.length) return 0;
+  const ids = rows.map((r) => r.user_id), trips = new Map();
+  const [{ rows: open }, withPush] = await Promise.all([
+    db.query("SELECT id, driver_id, status, pickup_lat, pickup_lng, drop_lat, drop_lng FROM trips WHERE driver_id = ANY($1::int[]) AND status = ANY($2) ORDER BY CASE status WHEN 'in_progress' THEN 0 WHEN 'arrived' THEN 1 ELSE 2 END, id", [ids, ACTIVE]),
+    dtools.whoHasPush(ids)]);
+  for (const t of open) trips.set(t.driver_id, [...(trips.get(t.driver_id) || []), t]);
   for (const r of rows) {
     if (drivers.has(r.user_id)) continue;   // already reconnected
-    const { rows: act } = await db.query("SELECT id, status, pickup_lat, pickup_lng, drop_lat, drop_lng FROM trips WHERE driver_id = $1 AND status = ANY($2) ORDER BY CASE status WHEN 'in_progress' THEN 0 WHEN 'arrived' THEN 1 ELSE 2 END, id", [r.user_id, ACTIVE]);
+    const act = trips.get(r.user_id) || [];
     const seen = new Date(r.last_seen_at).getTime();
     const d = { online: true, away: true, visible: false, awaySince: seen, updatedAt: seen, busy: !!act[0], tripId: act[0] ? act[0].id : null, tripStatus: act[0] ? act[0].status : null, queuedTripId: act[1] ? act[1].id : null,
       drop: act[0] ? { lat: act[0].drop_lat, lng: act[0].drop_lng } : null, pickup: act[0] ? { lat: act[0].pickup_lat, lng: act[0].pickup_lng } : null,
-      lat: r.last_lat, lng: r.last_lng, heading: null, services: String(r.services || '').split(','), name: r.name, plate: r.plate, vehicle: r.vehicle_type, woman: !!r.woman, school: !!r.school_ok, push: await dtools.hasPush(r.user_id) };
-    if (drivers.has(r.user_id)) continue;
+      lat: r.last_lat, lng: r.last_lng, heading: null, services: String(r.services || '').split(','), name: r.name, plate: r.plate, vehicle: r.vehicle_type, woman: !!r.woman, school: !!r.school_ok, push: withPush.has(r.user_id) };
     drivers.set(r.user_id, d);
     startAwayTimer(r.user_id, d, Math.max(5000, AWAY_MS - (Date.now() - seen)));
   }
@@ -729,7 +781,7 @@ function forceOffline(driverId) {
 }
 
 module.exports = { setWoman, setSchool, nightShareAlert,
-  init, broadcast, messages, restoreDrivers, resumeSearches, tellWaiting, riderAway, dispatch, clearOffer, setDriverFree, respond, botDriver, moveDriver, driverLocation, loadTrip, view, notify, joinTripRoom,
+  init, broadcast, messages, restoreDrivers, resumeSearches, tellWaiting, riderAway, dispatch, clearOffer, setDriverFree, respond, botDriver, moveDriver, driverLocation, loadTrip, loadTrips, view, notify, joinTripRoom,
   liveDrivers, nearbyDrivers, updateDriverServices, forceOffline, setHome, driverState, markPush, updateDriverVehicle, ACTIVE,
   driversSnapshot: () => [...drivers.values()],
   get io() { return io; },

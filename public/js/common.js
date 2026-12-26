@@ -249,7 +249,11 @@
   // Start the app: signed in → start(); otherwise try to resume, then show sign-in.
   K.boot = function (start, showAuth) {
     if (K.token()) return start();
-    K.resume().then((ok) => (ok ? start() : showAuth()));
+    // Almost always there is nothing to get back, so a slow connection never holds up the sign-in page:
+    // it shows after a moment, and the app still opens by itself if the answer turns out to be yes.
+    let shown = false;
+    const t = setTimeout(() => { shown = true; showAuth(); }, 350);
+    K.resume().then((ok) => { clearTimeout(t); if (ok) start(); else if (!shown) showAuth(); });
   };
 
   // Last-known data (profile, settings, trips) so the app can draw instantly on open,
@@ -805,7 +809,9 @@
   }, 1500));
 
   // ---------- launch splash ----------
-  const T0 = performance.now();
+  // Resolves when the launch screen has gone: heavy work (the street map, saving files) waits for it.
+  let openedDone; K.opened = new Promise((r) => { openedDone = r; });
+  if (!document.getElementById('splash')) openedDone();
   K.ready = function () {
     const sp = document.getElementById('splash');
     if (!sp || sp.classList.contains('out') || sp.dataset.going) return;
@@ -818,20 +824,20 @@
     // Signed in: the launch screen is static, like a native one. It always stays long enough to
     // register (a split-second flash looks like a glitch), a little longer on the first open of the day.
     if (quick) sp.classList.add('repeat');
-    const wait = Math.max(0, (quick ? 450 : 700) - (performance.now() - T0));
-    // Wait (up to ~1.4 s) for the map to draw, so the app never opens onto a blank map.
-    const mapOk = Promise.race([K.mapReady, new Promise((r) => setTimeout(r, Math.max(0, 1400 - (performance.now() - T0))))]);
-    Promise.all([mapOk, new Promise((r) => setTimeout(r, wait))]).then(() => requestAnimationFrame(() => {
+    // Counted from the tap, not from when this file arrived, so a slow phone never waits on top of waiting.
+    // The map isn't waited for: it fades in behind the app (K.map).
+    const wait = Math.max(0, (quick ? 300 : 600) - performance.now());
+    new Promise((r) => setTimeout(r, wait)).then(() => requestAnimationFrame(() => {
       const icon = sp.querySelector('.sp-icon'), target = document.querySelector('.hello-chip .avatar, .trip-banner .tb-face');
-      const leave = () => { sp.classList.add('out'); setTimeout(() => sp.remove(), 650); };
+      const leave = () => { sp.classList.add('out'); setTimeout(() => sp.remove(), 450); setTimeout(openedDone, 320); };
       if (!icon || !target || K.reduced() || !icon.animate) return leave();
       // The logo flies into the greeting (or the driver's face on a trip): the app opens into itself.
       const a = icon.getBoundingClientRect(), b = target.getBoundingClientRect();
       if (!a.width || !b.width) return leave();
       const dx = (b.left + b.width / 2) - (a.left + a.width / 2), dy = (b.top + b.height / 2) - (a.top + a.height / 2);
-      icon.animate([{ transform: 'none', opacity: 1 }, { transform: `translate(${dx}px, ${dy}px) scale(${b.width / a.width})`, opacity: 0.15 }], { duration: 560, easing: 'cubic-bezier(.32,.72,0,1)', fill: 'forwards' });
+      icon.animate([{ transform: 'none', opacity: 1 }, { transform: `translate(${dx}px, ${dy}px) scale(${b.width / a.width})`, opacity: 0.15 }], { duration: 380, easing: 'cubic-bezier(.32,.72,0,1)', fill: 'forwards' });
       sp.querySelectorAll('.sp-name, .sp-tag, .sp-load').forEach((e) => e.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 180, fill: 'forwards' }));
-      setTimeout(leave, 220);
+      setTimeout(leave, 90);
     }));
   };
 
@@ -843,11 +849,12 @@
     const photoReady = img && !img.complete ? Promise.race([img.decode().catch(() => {}), new Promise((r) => setTimeout(r, 1500))]) : Promise.resolve();
     // Hold the launch photo for a moment from the instant the app opened (not from when the script ran),
     // so the eye settles on it before it moves, even when the installed app loads slowly.
-    const hold = new Promise((r) => setTimeout(r, Math.max(300, (quick ? 700 : 1100) - performance.now())));
+    const hold = new Promise((r) => setTimeout(r, Math.max(quick ? 0 : 150, (quick ? 350 : 700) - performance.now())));
     const pageReady = new Promise((r) => { const t0 = performance.now(); (function look() { const a = document.querySelector('.auth2'); if (a || performance.now() - t0 > 4000) r(a); else requestAnimationFrame(look); })(); });
     // The wordmark font must be in before the logo is measured, or the glide starts from the fallback font's size and jumps.
     const fontReady = document.fonts && document.fonts.load ? Promise.race([document.fonts.load('700 1em "Plus Jakarta Sans"').catch(() => {}), new Promise((r) => setTimeout(r, 1500))]) : Promise.resolve();
     Promise.all([pageReady, photoReady, hold, fontReady]).then(([auth]) => {
+      setTimeout(openedDone, 1100);
       if (!auth) { sp.classList.add('out'); setTimeout(() => sp.remove(), 300); return; }
       auth.querySelectorAll('.auth-body > *').forEach((el, i) => el.style.setProperty('--i', Math.min(i, 8)));
       auth.classList.add('intro');
@@ -869,8 +876,8 @@
         sp.remove();
         auth.classList.add('settle');
         requestAnimationFrame(() => { auth.classList.remove('intro'); if (logo) logo.style.transform = ''; if (heroImg) heroImg.style.transform = ''; });
-        setTimeout(() => { auth.classList.remove('settle'); auth.querySelectorAll('.auth-body > *').forEach((el) => el.style.removeProperty('--i')); }, 2000);
-      }, 200);
+        setTimeout(() => { auth.classList.remove('settle'); auth.querySelectorAll('.auth-body > *').forEach((el) => el.style.removeProperty('--i')); }, 1300);
+      }, 120);
     });
   }
 
@@ -878,7 +885,8 @@
   // Not in the store apps (their pages are already on the phone, and live updates replace them), nor
   // in the staff console, which never works offline and lives on its own address (src/adminhost.js).
   if (!K.BASE && APP !== 'admin' && 'serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
-    window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+    // Saving the app on the phone downloads a lot, so it starts once the app is open and idle.
+    window.addEventListener('load', () => K.opened.then(() => setTimeout(() => navigator.serviceWorker.register('/sw.js').catch(() => {}), 1500)));
   }
   let installEvt = null;
   window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; document.dispatchEvent(new Event('flytte:installable')); });
@@ -1029,7 +1037,7 @@
       // The very first screen arrives from the launch photo, so it doesn't also slide in.
       const first = !!document.querySelector('#splash:not(.out)');
       root.innerHTML = `<div class="auth2 ${first ? '' : dir === 'back' ? 'nav-back' : 'nav-fwd'}">
-        <div class="auth-hero"><img src="/img/launch.webp" alt="" decoding="async"><div class="auth-shade"></div>
+        <div class="auth-hero"><img src="/img/launch.webp" srcset="/img/launch-960.webp 960w, /img/launch.webp 1440w" sizes="max(100vw, 56.25vh)" alt="" decoding="async"><div class="auth-shade"></div>
           ${back ? `<button class="glass-back" data-back aria-label="Back">${K.ic('back')}</button>` : ''}
           <div class="auth-logo">${K.wordmark(role === 'driver')}</div></div>
         <div class="auth-card">${inner}</div></div>`;
@@ -1902,27 +1910,44 @@
   const webgl = (() => { try { const c = document.createElement('canvas'); return !!(c.getContext('webgl2') || c.getContext('webgl')); } catch { return false; } })();
   // Crisp vector streets (OpenFreeMap, free, no API key). Falls back to plain
   // OpenStreetMap tiles on old phones without WebGL.
-  // Resolves once the first map has drawn its streets, so the launch screen can wait for it (briefly).
-  let mapReadyDone; K.mapReady = new Promise((r) => { mapReadyDone = r; });
+  // The street-map library is bigger than the rest of Flytte together, so it is fetched and run
+  // only once the launch screen has gone. Resolves to false if it can't be loaded.
+  let mapLib = null;
+  K.loadMapLib = () => mapLib || (mapLib = (async () => {
+    if (window.L && L.maplibreGL) return true;
+    const add = (tag, attrs) => new Promise((ok, no) => { const e = Object.assign(document.createElement(tag), attrs); e.onload = ok; e.onerror = no; document.head.appendChild(e); });
+    const src = (document.querySelector('link[rel="flytte-map"]') || {}).href || '/js/maplibre.js';
+    await K.opened;   // the rider's own data and the first screen come first
+    const css = add('link', { rel: 'stylesheet', href: '/vendor/maplibre/maplibre-gl.css' });
+    for (const href of [src, '/vendor/maplibre/maplibre-gl.mjs']) document.head.appendChild(Object.assign(document.createElement('link'), { rel: 'modulepreload', href }));
+    await Promise.all([css, import(src)]);
+    await add('script', { src: '/vendor/maplibre-leaflet/leaflet-maplibre-gl.js' });
+    return !!L.maplibreGL;
+  })().catch(() => { mapLib = null; return false; }));
   K.map = function (id, center = K.KAMPALA, zoom = 16) {
     const m = L.map(id, { zoomControl: false, attributionControl: true, zoomSnap: 0.25 }).setView([center.lat, center.lng], zoom);
     const osm = () => L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(m);
-    if (webgl && L.maplibreGL) {
+    let gone = false; m.on('unload', () => { gone = true; });
+    const streets = () => {
       try {
         const gl = L.maplibreGL({
           style: K.mapStyle(K.dark()),
           attribution: '<a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> © OpenStreetMap',
         }).addTo(m);
         const glMap = gl.getMaplibreMap && gl.getMaplibreMap();
-        if (glMap) { (K._maps = K._maps || []).push(glMap); glMap.once('load', () => mapReadyDone()); }
+        if (glMap) { (K._maps = K._maps || []).push(glMap); const c = glMap.getCanvas(); c.style.opacity = 0; c.style.transition = 'opacity .35s ease'; const show = () => { c.style.opacity = 1; }; glMap.once('load', show); setTimeout(show, 2500); }
         if (glMap) glMap.on('error', (e) => { if (!m._fellBack && /style|Failed to fetch/i.test(String(e && e.error && e.error.message))) { m._fellBack = true; m.removeLayer(gl); osm(); } });
       } catch { osm(); }
-    } else { osm(); setTimeout(() => mapReadyDone(), 600); }
+    };
+    if (!webgl) osm();
+    else if (L.maplibreGL) streets();
+    else K.loadMapLib().then((ok) => { if (!gone) (ok ? streets : osm)(); });
     m.attributionControl.setPrefix(false);
     // Keep the map filling its box when the screen rotates or the window resizes.
     const box = document.getElementById(id);
-    if (window.ResizeObserver && box) new ResizeObserver(() => m.invalidateSize({ pan: false })).observe(box);
-    setTimeout(() => m.invalidateSize({ pan: false }), 300);
+    const fill = () => { if (!gone) m.invalidateSize({ pan: false }); };
+    if (window.ResizeObserver && box) { const ro = new ResizeObserver(fill); ro.observe(box); m.on('unload', () => ro.disconnect()); }
+    setTimeout(fill, 300);
     return m;
   };
   K.divIcon = (html, size = [20, 20], anchor) => L.divIcon({ className: '', html, iconSize: size, iconAnchor: anchor || [size[0] / 2, size[1] / 2] });
@@ -2263,6 +2288,7 @@
     }
     async function work() {
       if (working) return; working = true; clearTimeout(idleTimer);
+      if (!(await K.loadMapLib())) broken = true;
       while (queue.length && !broken) {
         const t = queue.shift(), k = keyOf(t);
         try { const url = await draw(t); mem.set(k, url); save(k, url); (waiting.get(k) || []).forEach((w) => w.res(url)); }
@@ -2278,7 +2304,7 @@
       const k = keyOf(t);
       if (mem.has(k)) return Promise.resolve(mem.get(k));
       const s = saved()[k]; if (s) { mem.set(k, s); return Promise.resolve(s); }
-      if (broken || !webgl || !window.maplibregl || !t.pickup || !t.drop) return Promise.reject(new Error('no map'));
+      if (broken || !webgl || !t.pickup || !t.drop) return Promise.reject(new Error('no map'));
       return new Promise((res, rej) => {
         if (waiting.has(k)) waiting.get(k).push({ res, rej });
         else { waiting.set(k, [{ res, rej }]); queue.push(t); work(); }
