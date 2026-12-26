@@ -321,6 +321,7 @@
   K.e164 = (raw, id) => {
     const s = String(raw || '').trim(); let d = s.replace(/\D/g, ''); if (!d) return null;
     if (s.startsWith('00')) d = d.slice(2);
+    const z = K.COUNTRIES.find((x) => d.startsWith(x.cc + '0') && d.length === x.cc.length + 10); if (z) d = z.cc + d.slice(z.cc.length + 1);
     let c = K.COUNTRIES.find((x) => d.startsWith(x.cc) && d.length === x.cc.length + 9), nsn;
     if (c) nsn = d.slice(c.cc.length); else { c = K.country(id); nsn = d.startsWith('0') ? d.slice(1) : d; }
     return c.re.test(nsn) ? '+' + c.cc + nsn : null;
@@ -334,6 +335,96 @@
     const n = d.slice(c.cc.length).replace(/^(\d{3})(\d{3})(\d{3})$/, '$1 $2 $3');
     return c.id === 'UG' ? '0' + n : `+${c.cc} ${n}`;
   };
+  // ---------- forms that help while you type ----------
+  // Take amounts the way people write them: 50,000 / 50k / UGX 50 000 / 50,000/= / 1.5m. NaN if it isn't one.
+  K.amount = (raw) => {
+    const s = String(raw == null ? '' : raw).toLowerCase().replace(/ugx|ush|shs?|\/=|[\s,]/g, '').replace(/^(\d{1,3})((?:\.\d{3})+)$/, (m, a, b) => a + b.replace(/\./g, ''));
+    const m = /^(\d+(?:\.\d+)?)([km])?$/.exec(s);
+    return m ? Math.round(Number(m[1]) * (m[2] === 'k' ? 1e3 : m[2] === 'm' ? 1e6 : 1)) : NaN;
+  };
+  K.num = (n) => (Number.isFinite(Number(n)) && n !== '' && n != null ? Math.round(Number(n)).toLocaleString('en-US') : '');
+  // "ufa123x" → "UFA 123X". Anything unusual is only tidied, never refused here.
+  K.plate = (raw) => { const s = String(raw || '').toUpperCase().replace(/[^A-Z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim(), m = /^([A-Z]{2,3})(\d{3})([A-Z]{1,2})$/.exec(s.replace(/ /g, '')); return m ? `${m[1]} ${m[2]}${m[3]}` : s; };
+  // Fill a box from a button, as if it had been typed.
+  K.fill = (el, v) => { el.value = el.dataset.money != null ? K.num(v) : v; el.dispatchEvent(new Event('input', { bubbles: true })); };
+  // Commas appear while typing an amount.
+  document.addEventListener('input', (e) => {
+    const el = e.target; if (!el || !el.dataset || el.dataset.money == null || !/^[\d,]+$/.test(el.value)) return;
+    if (el.selectionStart !== el.value.length) return;   // editing in the middle: leave the cursor alone
+    const v = K.num(el.value.replace(/,/g, '')); if (v !== el.value) el.value = v;
+  }, true);
+  document.addEventListener('focusout', (e) => { const el = e.target; if (el && el.dataset && el.dataset.money != null) { const n = K.amount(el.value); if (Number.isFinite(n)) el.value = K.num(n); } });
+  // Pasting "123 456", "123-456" or a whole message into a code box keeps just the code.
+  document.addEventListener('paste', (e) => {
+    const el = e.target; if (!el || el.tagName !== 'INPUT' || el.inputMode !== 'numeric' || !(el.maxLength > 0 && el.maxLength <= 8)) return;
+    const t = ((e.clipboardData && e.clipboardData.getData('text')) || '').replace(/(\d)[ \-](?=\d)/g, '$1');
+    const code = (new RegExp(`(?:^|\\D)(\\d{${el.maxLength}})(?!\\d)`).exec(t) || [])[1] || t.replace(/\D/g, '').slice(0, el.maxLength);
+    if (!code) return;
+    e.preventDefault(); el.value = code; el.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  // Checks for each kind of box. Each returns what to fix, or '' when it's fine; `tidy` neatens a good answer.
+  const ccOf = (el, o) => (el.dataset.cc || (o && o.cc) || undefined);
+  K.rule = {
+    text: (msg, min = 1) => ({ test: (v) => (v.trim().length >= min ? '' : msg) }),
+    phone: (o = {}) => ({
+      optional: !!o.optional,
+      test: (v, el) => { if (K.e164(v, ccOf(el, o))) return ''; const d = v.replace(/\D/g, '').length; return !d ? (o.msg || 'Enter a mobile number.') : d < 9 ? 'This number is too short. Check that all the digits are there.' : `Check this number. It should look like ${el.dataset.cc ? '0' + K.country(el.dataset.cc).ex : o.eg || '0772 123456'}.`; },
+      tidy: (v, el) => (el.dataset.cc ? v : K.prettyPhone(K.e164(v, ccOf(el, o)))),
+    }),
+    money: ({ min = 0, max = Infinity, msg, optional } = {}) => ({ optional, test: (v) => { const n = K.amount(v); return !Number.isFinite(n) ? (msg || 'Enter an amount, for example 50,000.') : n < min ? `The minimum is ${K.ugx(min)}.` : n > max ? `The maximum is ${K.ugx(max)}.` : ''; } }),
+    plate: { test: (v) => { const p = K.plate(v); return p.length >= 4 && /[A-Z]/.test(p) && /\d/.test(p) ? '' : 'Enter the number plate as it appears on the vehicle, for example UFA 123X.'; }, tidy: K.plate },
+    password: { test: (v) => (v.length >= 6 ? '' : `Use at least 6 characters${v.length ? ` (${6 - v.length} more)` : ''}.`) },
+    email: { test: (v) => (/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v.trim()) ? '' : 'Enter a full email address, for example name@gmail.com.'), tidy: (v) => v.trim() },
+  };
+  // Live checks. A mistake shows under its own box once the person leaves it, and clears as they fix it.
+  // While they are still typing for the first time, only good news shows.
+  // rules: { id: K.rule… }. Returns { check() } for the button: true when all is well, else goes to the first problem.
+  K.live = (root, rules) => {
+    const at = {};
+    const show = (id, msg, good) => {
+      const { el, note } = at[id];
+      el.classList.toggle('bad', !!msg); el.classList.toggle('good', !msg && !!good);
+      if (msg) el.setAttribute('aria-invalid', 'true'); else el.removeAttribute('aria-invalid');
+      if (note.textContent !== msg) note.textContent = msg;
+      at[id].shown = !!msg;
+    };
+    const judge = (id, final) => {
+      const { el, rule } = at[id], v = el.value;
+      if (!v.trim()) { show(id, final && !rule.optional ? rule.test(v, el) : '', false); return !!rule.optional; }
+      const bad = rule.test(v, el);
+      if (!bad) show(id, '', true); else if (final || at[id].shown) show(id, bad, false); else show(id, '', false);
+      return !bad;
+    };
+    for (const id of Object.keys(rules)) {
+      const el = root.querySelector('#' + id); if (!el) continue;
+      const note = document.createElement('p'); note.className = 'fld-note'; note.id = `${id}-note`; note.setAttribute('role', 'alert');
+      (el.closest('.phone-field, .pw-field') || el).insertAdjacentElement('afterend', note);
+      el.setAttribute('aria-describedby', [el.getAttribute('aria-describedby'), note.id].filter(Boolean).join(' '));
+      at[id] = { el, note, rule: rules[id], shown: false };
+      el.addEventListener('input', () => judge(id, false));
+      // A short pause, so a button being pressed doesn't move away from under the finger.
+      el.addEventListener('blur', () => setTimeout(() => {
+        if (!el.isConnected || document.activeElement === el || !el.value.trim()) return;
+        if (judge(id, true) && rules[id].tidy) el.value = rules[id].tidy(el.value, el);
+      }, 180));
+      if (el.value.trim()) judge(id, false);
+    }
+    return { check: (only) => { const bad = Object.keys(at).filter((id) => (!only || only.includes(id)) && !judge(id, true)); if (bad.length) at[bad[0]].el.focus(); return !bad.length; } };
+  };
+  // Tap instead of remembering or retyping: a row of suggestions under a box.
+  K.picks = (list, target, label) => (list.length ? `<div class="chips picks" role="group" aria-label="${K.esc(label)}">${list.map((x) => { const v = typeof x === 'object' ? x : { t: x, v: x }; return `<button type="button" class="chip" data-pick="${target}" data-v="${K.esc(v.v)}">${K.esc(v.t)}</button>`; }).join('')}</div>` : '');
+  K.bindPicks = (root) => root.querySelectorAll('[data-pick]').forEach((b) => b.onclick = () => K.fill(root.querySelector('#' + b.dataset.pick), b.dataset.v));
+  K.COLOURS = ['Red', 'Black', 'Blue', 'White', 'Silver', 'Grey'];
+  K.MAKES = { boda: ['Bajaj Boxer', 'TVS', 'Honda', 'Yamaha'], car: ['Toyota Premio', 'Toyota Wish', 'Toyota Noah', 'Subaru Forester'] };
+  // People this phone has booked or sent to before (kept only on this phone, for this account).
+  K.people = {
+    list: () => K.cache.get('people') || [],
+    add(name, phone) { const p = K.e164(phone); if (!name || !p) return; K.cache.set('people', [{ name: name.trim(), phone: p }, ...this.list().filter((x) => x.phone !== p)].slice(0, 6)); },
+    row() { const l = this.list(); return l.length ? `<div class="chips picks" role="group" aria-label="People you’ve used before">${l.map((x, i) => `<button type="button" class="chip" data-person="${i}">${K.esc(x.name)}</button>`).join('')}</div>` : ''; },
+    bind(root, nameId, phoneId) { root.querySelectorAll('[data-person]').forEach((b) => b.onclick = () => { const x = this.list()[+b.dataset.person]; if (x) { K.fill(root.querySelector('#' + nameId), x.name); K.fill(root.querySelector('#' + phoneId), K.prettyPhone(x.phone)); } }); },
+  };
+  // A button that says what it's doing. Returns a function that puts it back.
+  K.busy = (btn, label) => { const was = btn.innerHTML; btn.disabled = true; btn.innerHTML = `<span class="spin" aria-hidden="true"></span> ${K.esc(label)}`; return () => { btn.disabled = false; btn.innerHTML = was; }; };
   K.initials = (name) => String(name || '?').split(/\s+/).map((p) => p[0]).slice(0, 2).join('').toUpperCase();
   K.first = (name) => String(name || '').split(' ')[0];
   K.when = (d) => new Date(d).toLocaleString('en-UG', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
@@ -603,7 +694,7 @@
           <h2>Check your phone</h2>
           <p class="muted">We sent ${net ? 'an' : 'a'} ${K.momoName(net)} prompt for <b>${K.ugx(out.amount)}</b> to <b>${K.esc(K.prettyPhone(out.phone))}</b>. Enter your PIN on your phone to approve it.</p>
           <p class="small muted" id="mwState"><span class="spin"></span> Waiting for you to approve…</p>
-          <p class="tiny faint">${K.momoUssd(net) ? `No prompt within a minute? Dial ${K.momoUssd(net)} and check your pending approvals.` : 'No prompt within a minute? Check your Mobile Money menu for pending approvals.'}</p>
+          <p class="small muted wait-help">${K.momoUssd(net) ? `No prompt yet? Dial ${K.momoUssd(net)} and check your pending approvals.` : 'No prompt yet? Check your Mobile Money menu for pending approvals.'}</p>
         </div>
         <button class="btn btn-block" data-close style="margin-top:6px">Close</button>`, { onClose: () => finish(null) });
       const reopen = K.$('[data-reopen]', m.el);
@@ -613,7 +704,7 @@
         if (card && result && K.closePage) K.closePage();
         if (result) m.close();
         resolve(result || 'pending');
-        if (!result) K.toast('We’ll keep checking. The payment updates here as soon as it’s approved.', 5000);
+        if (!result) K.toast('We’ll keep checking. This updates when the payment is approved.', 5000);
       };
       const tick = async () => {
         if (done) return;
@@ -629,7 +720,7 @@
         }
         if (Date.now() - started > 4 * 60e3) {
           const st = K.$('#mwState', m.el);
-          if (st) st.textContent = 'Still waiting. If you approved it, it will update by itself in a few minutes.';
+          if (st) st.textContent = 'Still waiting. If you’ve approved it, this updates automatically within a few minutes.';
           timer = setTimeout(tick, 10000); return;
         }
         timer = setTimeout(tick, 3000);
@@ -922,7 +1013,7 @@
       URL.revokeObjectURL(img.src);
       resolve(c.toDataURL('image/jpeg', quality));
     };
-    img.onerror = () => reject(new Error('That file isn’t a photo we can read.'));
+    img.onerror = () => reject(new Error('We couldn’t read this file. Choose another photo.'));
     img.src = URL.createObjectURL(file);
   });
 
@@ -1091,14 +1182,14 @@
       </form>`, phoneStep);
       const f = root.querySelector('#f');
       bindChip();
+      const live = K.live(f, { nm: K.rule.text('Enter your full name.', 2), pw: K.rule.password });
       const it = root.querySelector('#icToggle'); if (it) it.onclick = () => { it.remove(); root.querySelector('#icWrap').classList.remove('hidden'); root.querySelector('#ic').focus(); };
       f.onsubmit = async (e) => {
         e.preventDefault();
         const err = f.querySelector('.error'); err.textContent = '';
         draft.name = f.nm.value.trim();
-        if (draft.name.length < 2) { err.textContent = 'Enter your full name.'; f.nm.focus(); return; }
-        if (f.pw && f.pw.value.length < 6) { err.textContent = 'Your password needs at least 6 characters.'; f.pw.focus(); return; }
-        const inviteCode = f.ic && f.ic.value.trim() ? f.ic.value.trim().toUpperCase() : undefined;
+        if (!live.check()) return;
+        const inviteCode = f.ic && f.ic.value.trim() ? f.ic.value.toUpperCase().replace(/[^A-Z0-9]/g, '') : undefined;
         busy(f, true);
         try { const out = await K.api('/auth/register', { name: draft.name, phone: draft.e164, password: f.pw ? f.pw.value : undefined, phoneToken: draft.phoneToken, role: 'rider', inviteCode }); try { localStorage.removeItem('flytte_ref'); } catch {} await finish(out, { isNew: true }); }
         catch (ex) { if (/already has an account/.test(ex.message) && !draft.phoneToken) { passwordStep(); return; } if (/SMS code first/.test(ex.message)) { draft.phoneToken = null; phoneStep(); return; } err.textContent = ex.message; busy(f, false); }
@@ -1107,21 +1198,37 @@
 
     function driverForm() {
       shell(`<form id="f" novalidate class="auth-body">
-        <h1>Your details</h1><p class="lead">These are verified before your first trip.</p>
+        <h1 data-h tabindex="-1">Your details</h1><p class="lead">Step <span data-n>1</span> of 2. We review these before your first trip.</p>
+        <div data-step="1">
         ${phoneChip()}
-        <label for="nm">Full name</label><input id="nm" name="name" autocomplete="name" value="${K.esc(draft.name || '')}" required>
+        <label for="nm">Full name, as on your National ID</label><input id="nm" name="name" autocomplete="name" value="${K.esc(draft.name || '')}" required>
         ${draft.phoneToken ? '' : `<label for="pw">Create a password</label>${pwField('pw', 'new-password', 'At least 6 characters')}`}
         <label for="vt">What do you drive?</label><select id="vt" name="vehicleType"><option value="boda">Boda boda (motorcycle)</option><option value="car">Car</option></select>
-        <div class="row"><div class="fill"><label for="pl">Number plate</label><input id="pl" name="plate" placeholder="UFA 123X" required></div>
-          <div class="fill"><label for="co">Colour</label><input id="co" name="vehicleColor" placeholder="Red"></div></div>
-        <label for="mk">Make and model</label><input id="mk" name="vehicleMake" placeholder="Bajaj Boxer / Toyota Premio">
-        <label for="lc">Driving permit number</label><input id="lc" name="licenseNo" required>
-        <label for="mm">Mobile Money for payouts</label><input id="mm" name="momoNumber" type="tel" placeholder="Same as your phone if empty">
         <label class="check-row"><input type="checkbox" name="woman" value="1"><span>I’m a woman driver<small>Riders can ask for a woman driver, for example at night. Optional; the Flytte team confirms it with your ID.</small></span></label>
+        </div>
+        <div data-step="2" hidden>
+        <label for="pl">Number plate</label><input id="pl" name="plate" autocapitalize="characters" autocomplete="off" placeholder="UFA 123X" required>
+        <label for="mk">Make and model</label><input id="mk" name="vehicleMake" autocomplete="off"><div data-makes></div>
+        <label for="co">Colour</label><input id="co" name="vehicleColor" autocomplete="off">${K.picks(K.COLOURS, 'co', 'Common colours')}
+        <label for="lc">Driving permit number</label><input id="lc" name="licenseNo" autocapitalize="characters" autocomplete="off" required>
+        <p class="payto" id="payTo">${K.ic('wallet', 'sm')}<span>Earnings are paid to <b class="nowrap">${K.esc(K.prettyPhone(draft.e164))}</b> on Mobile Money.</span><button type="button" class="link-btn" id="mmToggle">Change</button></p>
+        <div id="mmWrap" hidden><label for="mm">Mobile Money number for earnings</label><input id="mm" name="momoNumber" type="tel" inputmode="tel" placeholder="0772 123456"></div>
+        </div>
         <p class="error" role="alert"></p>
         <button class="btn btn-primary btn-block btn-lg" type="submit" data-label="Continue" style="margin-top:8px">Continue</button>
-      </form>`, phoneStep);
+      </form>`, () => { if (step === 2) go(1); else phoneStep(); });
       const f = root.querySelector('#f');
+      let step = 1;
+      const go = (n) => {
+        step = n; f.querySelectorAll('[data-step]').forEach((x) => { x.hidden = +x.dataset.step !== n; });
+        f.querySelector('[data-n]').textContent = n; f.querySelector('[data-h]').textContent = n === 1 ? 'Your details' : 'Your vehicle';
+        f.querySelector('.error').textContent = '';
+        const card = root.querySelector('.auth-card'); if (card) card.scrollTop = 0; f.querySelector('[data-h]').focus();
+      };
+      const makes = () => { f.querySelector('[data-makes]').innerHTML = K.picks(K.MAKES[f.vt.value] || [], 'mk', 'Common makes'); K.bindPicks(f); };
+      f.vt.addEventListener('change', makes);
+      const showMm = () => { f.querySelector('#payTo').hidden = true; f.querySelector('#mmWrap').hidden = false; };
+      f.querySelector('#mmToggle').onclick = () => { showMm(); f.mm.focus(); };
       bindChip();
       // Kept on the phone as they type (never the password), so a dead battery or the phone closing
       // Flytte doesn't wipe the form. Cleared once the account is made.
@@ -1129,8 +1236,13 @@
       try {
         const d = JSON.parse(localStorage.getItem(DRAFT) || 'null');
         if (d && d.e164 === draft.e164 && Date.now() - d.at < 7 * 864e5) KEEP.forEach((k) => { const el = f.elements[k]; if (!el || d[k] == null) return; if (el.type === 'checkbox') el.checked = !!d[k]; else if (!el.value || k !== 'name') el.value = d[k]; });
+        if (d && d.e164 === draft.e164 && d.step === 2 && draft.phoneToken && f.nm.value.trim().length >= 2) go(2);
       } catch {}
-      const keep = () => { try { const d = { e164: draft.e164, at: Date.now() }; KEEP.forEach((k) => { const el = f.elements[k]; if (el) d[k] = el.type === 'checkbox' ? el.checked : el.value; }); localStorage.setItem(DRAFT, JSON.stringify(d)); } catch {} };
+      if (f.mm.value) showMm();
+      makes();
+      const cc = K.countryOf(draft.e164).id;
+      const live = K.live(f, { nm: K.rule.text('Enter your full name.', 2), pw: K.rule.password, pl: K.rule.plate, lc: K.rule.text('Enter your driving permit number.', 3), mm: K.rule.phone({ optional: true, cc }) });
+      const keep = () => { try { const d = { e164: draft.e164, at: Date.now(), step }; KEEP.forEach((k) => { const el = f.elements[k]; if (el) d[k] = el.type === 'checkbox' ? el.checked : el.value; }); localStorage.setItem(DRAFT, JSON.stringify(d)); } catch {} };
       f.addEventListener('input', keep); f.addEventListener('change', keep);
       f.onsubmit = async (e) => {
         e.preventDefault();
@@ -1138,10 +1250,10 @@
         const data = Object.fromEntries(new FormData(f).entries());
         data.phone = draft.phone; draft.name = (data.name || '').trim();
         if (draft.phoneToken) data.phoneToken = draft.phoneToken;
-        const need = [[(data.name || '').trim().length >= 2, 'nm', 'Enter your full name.'],
-          [!!draft.phoneToken || (data.password || '').length >= 6, 'pw', 'Your password needs at least 6 characters.'], [(data.plate || '').trim().length >= 4, 'pl', 'Enter the number plate.'], [(data.licenseNo || '').trim(), 'lc', 'Enter your driving permit number.'],
-          [!data.momoNumber || K.validPhone(data.momoNumber, K.countryOf(draft.e164).id), 'mm', 'Enter a valid Mobile Money number, or leave it empty.']].find(([ok]) => !ok);
-        if (need) { err.textContent = need[2]; f[need[1]].focus(); return; }
+        if (step === 1) { if (live.check(['nm', 'pw'])) { go(2); keep(); } return; }
+        if (!live.check(['nm', 'pw'])) { go(1); return; }
+        if (!live.check()) return;
+        data.plate = K.plate(data.plate);
         data.phone = draft.e164; data.woman = data.woman === '1';
         if (data.momoNumber) data.momoNumber = K.e164(data.momoNumber, K.countryOf(draft.e164).id);
         busy(f, true);
@@ -1169,13 +1281,14 @@
         </ul>
       </form>`, null);
       const f = root.querySelector('#f');
+      const live = K.live(f, { ph: K.rule.phone({ msg: 'Enter your mobile number.' }) });
       if (driver) K.cfg().then((c) => { const k = root.querySelector('[data-keep]'); if (k && typeof c.commissionPct === 'number') k.textContent = `${100 - c.commissionPct}%`; }).catch(() => {});
       K.cfg().then((c) => { const t = root.querySelector('[data-fine]'); if (t && !c.smsLogin) t.textContent = `Existing accounts sign in with a password; new accounts are set up in a few steps.${driver ? ' New drivers are reviewed before their first trip.' : ''}`; }).catch(() => {});
       f.onsubmit = async (e) => {
         e.preventDefault();
         const err = f.querySelector('.error'); err.textContent = '';
         const ph = f.ph.value.trim(), c = K.country(f.ph.dataset.cc), e164 = K.e164(ph, c.id);
-        if (!e164) { err.textContent = `Enter a valid ${c.name} mobile number, e.g. 0${c.ex}.`; f.ph.focus(); return; }
+        if (!live.check()) return;
         if (e164 !== draft.e164 || !draft.phoneToken) draft = { phone: ph, e164, name: draft.name };
         busy(f, true);
         try {
@@ -1363,7 +1476,7 @@
     root.innerHTML = `<div class="onb nav-fwd" style="text-align:center">
       <div class="illu">${K.ic('pin').replace('class="i "', 'class="i" style="width:64px;height:64px;stroke-width:1.6"')}</div>
       <h1>Allow location access</h1>
-      <p class="lead" style="max-width:30ch;margin:0 auto">We need your location to find the nearest drivers and give you the best service.</p>
+      <p class="lead" style="max-width:30ch;margin:0 auto">Flytte uses your location to set your pickup and find nearby drivers.</p>
       <div class="spacer"></div>
       <button class="btn btn-primary btn-block btn-lg" id="al">Allow Location</button>
       <button class="btn btn-link btn-block" id="nn">Not Now</button></div>`;
@@ -1499,7 +1612,7 @@
     const step1 = () => {
       host.innerHTML = `<form class="email-flow" novalidate>
         <h1>Add your email</h1>
-        <p class="lead">Stay in the loop with your trips and your Flytte account.</p>
+        <p class="lead">Receive trip receipts and account updates by email.</p>
         <label for="em" class="sr-only">Email address</label>
         <input id="em" type="email" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" placeholder="you@example.com" value="${K.esc(addr)}">
         <p class="error" role="alert"></p>
@@ -1507,20 +1620,21 @@
         ${skip ? `<button type="button" class="link-btn email-skip" data-skip>${K.esc(skip)}</button>` : ''}
       </form>`;
       const f = K.$('form', host), inp = K.$('#em', host), err = K.$('.error', host), btn = K.$('button[type=submit]', host);
+      const live = K.live(host, { em: K.rule.email });
       setTimeout(() => inp.focus({ preventScroll: true }), 450);
       const sk = K.$('[data-skip]', host); if (sk) sk.onclick = () => done(null);
       f.onsubmit = async (e) => {
         e.preventDefault(); err.textContent = '';
         const v = inp.value.trim();
-        if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v)) { err.textContent = 'Enter a valid email address.'; inp.focus(); return; }
-        btn.disabled = true;
+        if (!live.check()) return;
+        const free = K.busy(btn, 'Sending code…');
         try {
           const out = await K.api('/me/email', { email: v });
           if (out.already) { K.toast('That email is already confirmed'); done(null); return; }
           addr = out.email; resendAt = Date.now() + (out.resendIn || 30) * 1000;
           if (out.demoCode) K.toast(`Test mode: your email code is ${out.demoCode}`, 8000);
           step2();
-        } catch (ex) { err.textContent = ex.message; btn.disabled = false; }
+        } catch (ex) { err.textContent = ex.message; free(); }
       };
     };
     const step2 = () => {
@@ -1732,9 +1846,9 @@
             pad((pin) => { setTimeout(() => again(pin), reduced ? 0 : 160); return 'next'; });
           };
           const again = (want) => {
-            head('Enter it again', 'To make sure it’s right.', 'lock');
+            head('Enter it again', 'Confirm the PIN you chose.', 'lock');
             const p = pad(async (pin) => {
-              if (pin !== want) { say('Those didn’t match. Start again.'); setTimeout(() => { first(); say('Those didn’t match. Start again.'); }, reduced ? 0 : 420); return false; }
+              if (pin !== want) { say('The PINs don’t match. Please try again.'); setTimeout(() => { first(); say('The PINs don’t match. Please try again.'); }, reduced ? 0 : 420); return false; }
               try {
                 const r = await K.api('/wallet/pin', { pin, pass, code: otp });
                 try { const sx = K.session.get(); if (sx && sx.user) { sx.user.walletPin = true; K.session.set(sx); } } catch {}
@@ -1824,7 +1938,7 @@
         <div class="set-card"><div class="set-seg" role="radiogroup" aria-label="Appearance">
           ${[['auto', 'Automatic'], ['light', 'Light'], ['dark', 'Dark']].map(([k, n]) => `<button role="radio" aria-checked="${t === k}" data-theme="${k}">
             <span class="set-swatch sw-${k}" aria-hidden="true"><i></i><i></i></span>${n}</button>`).join('')}</div>
-          <p class="set-note">${t === 'auto' ? 'Follows your phone’s light or dark setting.' : t === 'dark' ? 'Easier on the eyes at night.' : 'The classic Flytte look.'}</p></div>
+          <p class="set-note">${t === 'auto' ? 'Follows your phone’s light or dark setting.' : t === 'dark' ? 'A darker screen for low light.' : 'A bright screen for daytime.'}</p></div>
         <h3 class="set-h">Language</h3>
         <div class="set-card list" role="radiogroup" aria-label="Language">
           ${[['en', 'English', 'English'], ['lg', 'Luganda', 'Oluganda'], ['sw', 'Kiswahili', 'Swahili']].map(([k, n, sub]) => `<button class="set-row" role="radio" aria-checked="${l === k}" data-lang="${k}"><span class="grow"><b>${n}</b><small>${sub}</small></span>${l === k ? K.ic('check') : ''}</button>`).join('')}
@@ -2219,7 +2333,9 @@
   addEventListener('resize', () => { const s = document.getElementById('sheet'); const d = s && s.parentElement; if (d && d.classList.contains('floating')) d.style.setProperty('--dock-b', Math.max(0, K.tabSpace() + 2) + 'px'); });
 
   // Skeleton placeholders (soft shimmering shapes) instead of "Loading…" text.
-  K.skeleton = (kind = 'list', n = 4) => {
+  // After a few seconds it says why the wait is long (CSS shows it, so it needs no timer).
+  K.skeleton = (kind, n) => skeleton(kind, n) + '<p class="sk-slow">Still loading. Your connection seems slow.</p>';
+  const skeleton = (kind = 'list', n = 4) => {
     const line = (w, h = 12, mt = 8) => `<i class="sk" style="width:${w};height:${h}px;margin-top:${mt}px"></i>`;
     const card = () => `<div class="sk-card"><i class="sk sk-ic"></i><span class="grow">${line('62%', 13, 0)}${line('38%', 10)}</span><i class="sk" style="width:64px;height:14px"></i></div>`;
     if (kind === 'title-list') return `${line('46%', 30, 6)}${line('58%', 34, 16)}${Array.from({ length: n }, card).join('')}`;

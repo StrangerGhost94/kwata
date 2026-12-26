@@ -26,7 +26,8 @@ const jpeg = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQg
   const ds = io(BASE, { auth: { token: driver.token } }); await new Promise((r) => ds.on('connect', r));
   ds.emit('driver:location', { lat: 0.3160, lng: 32.5750 }); await sleep(150); await ds.emitWithAck('driver:online', true);
   let want = null, offer = null;
-  ds.on('trip:offer', (o) => { if (o.id === want) offer = o; ds.emit('trip:respond', { tripId: o.id, accept: o.id === want }); });
+  // The offer can arrive a moment before the booking's own reply, so wait until we know which trip is ours.
+  ds.on('trip:offer', async (o) => { while (!(want >= o.id)) await sleep(5); if (o.id === want) offer = o; ds.emit('trip:respond', { tripId: o.id, accept: o.id === want }); });
   const rider = await api('/auth/register', { name: 'Errand Rider', phone: '077' + rnd().slice(1), password: 'secret1' });
 
   const q = await api('/fare/estimate', { pickup: shop, drop: home, distanceKm: 6, durationMin: 15 }, rider.token);

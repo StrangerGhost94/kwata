@@ -80,7 +80,7 @@ function view(t, role) {
     fare: t.fare, paymentMethod: t.payment_method, paymentStatus: t.payment_status,
     parcel: t.parcel ? JSON.parse(t.parcel) : null, notes: t.notes,
     errand: t.errand ? { ...JSON.parse(t.errand), goodsTotal: t.goods_total ?? null, receipt: !!t.has_receipt } : null,
-    createdAt: t.created_at, acceptedAt: t.accepted_at, startedAt: t.started_at, completedAt: t.completed_at,
+    createdAt: t.created_at, searchStartedAt: t.search_started_at || t.created_at, acceptedAt: t.accepted_at, startedAt: t.started_at, completedAt: t.completed_at,
     cancelledBy: t.cancelled_by, cancelReason: t.cancel_reason === 'no_show' ? 'no_show' : undefined, noShowFee: t.no_show_fee || 0, cancelFee: t.cancel_fee || 0,
     arrivedAt: t.arrived_at || null,
     // What the rider pays in all: the fare less any discount, plus the goods on an errand.
@@ -674,7 +674,7 @@ async function tellWaiting() {
     if (!mine) continue;
     const s = await getSettings(), name = ((s.services[t.service] || {}).name || 'Flytte').replace('Flytte ', '');
     notify(t.rider_id, 'driver:free', { tripId: t.id, service: t.service });
-    if (riderAway(t.rider_id)) dtools.push(t.rider_id, { app: 'rider', type: 'driver_free', tag: `free-${t.id}`, title: `A ${name} driver is free near you`, body: `Open Flytte to request your ride to ${String(t.drop_address || 'your destination').split(',')[0]}.`, tripId: t.id }, { ttl: 600, urgency: 'high' }).catch(() => {});
+    if (riderAway(t.rider_id)) dtools.push(t.rider_id, { app: 'rider', type: 'driver_free', tag: `free-${t.id}`, title: `A ${name} driver is available near you`, body: `Open Flytte to request your ride to ${String(t.drop_address || 'your destination').split(',')[0]}.`, tripId: t.id }, { ttl: 600, urgency: 'high' }).catch(() => {});
   }
 }
 
@@ -780,7 +780,7 @@ function forceOffline(driverId) {
   notify(driverId, 'driver:forced_offline', {});
 }
 
-module.exports = { setWoman, setSchool, nightShareAlert,
+module.exports = { SEARCH_SECS, setWoman, setSchool, nightShareAlert,
   init, broadcast, messages, restoreDrivers, resumeSearches, tellWaiting, riderAway, dispatch, clearOffer, setDriverFree, respond, botDriver, moveDriver, driverLocation, loadTrip, loadTrips, view, notify, joinTripRoom,
   liveDrivers, nearbyDrivers, updateDriverServices, forceOffline, setHome, driverState, markPush, updateDriverVehicle, ACTIVE,
   driversSnapshot: () => [...drivers.values()],

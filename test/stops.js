@@ -45,7 +45,8 @@ const ntinda = { lat: 0.3536, lng: 32.6142, address: 'Ntinda' }, wandegeya = { l
   ds.emit('driver:location', { lat: 0.3150, lng: 32.5800 }); await sleep(150);
   await ds.emitWithAck('driver:online', true);
   let want = null, offer = null;
-  ds.on('trip:offer', (o) => { if (o.id === want) offer = o; ds.emit('trip:respond', { tripId: o.id, accept: o.id === want }); });
+  // The offer can arrive a moment before the booking's own reply, so wait until we know which trip is ours.
+  ds.on('trip:offer', async (o) => { while (!(want >= o.id)) await sleep(5); if (o.id === want) offer = o; ds.emit('trip:respond', { tripId: o.id, accept: o.id === want }); });
   const t = await api('/trips', { service: 'boda', paymentMethod: 'cash', pickup, drop, stops: [ntinda, wandegeya], distanceKm: 14, durationMin: 35 }, rider.token);
   want = t.id;
   for (let i = 0; i < 30 && !offer; i++) await sleep(100);

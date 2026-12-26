@@ -158,7 +158,7 @@ const ok = (c, m) => { console.log(c ? '✓' : '✗', m); if (!c) failed++; };
   ok(true, 'an easy PIN is turned down in the sheet');
   await p2.waitForFunction(() => /Create your Wallet PIN/.test(document.querySelector('.unlock h2').textContent), null, { timeout: 5000 }); await p2.waitForTimeout(250);
   await twice('5309', '5390');
-  await p2.waitForFunction(() => /didn’t match/.test(document.querySelector('.unlock .error').textContent), null, { timeout: 5000 });
+  await p2.waitForFunction(() => /don’t match/.test(document.querySelector('.unlock .error').textContent), null, { timeout: 5000 });
   ok(true, 'two different entries are caught');
   await p2.waitForFunction(() => /Create your Wallet PIN/.test(document.querySelector('.unlock h2').textContent), null, { timeout: 5000 }); await p2.waitForTimeout(250);
   await twice('5309', '5309');

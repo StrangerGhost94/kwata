@@ -276,7 +276,7 @@
     }
     const ask = S.config.supportPhone ? 'Call driver support' : 'Contact the Flytte team';
     const msg = {
-      pending: ['Application under review', 'Thanks! We’re checking your documents. We’ll show it here as soon as you’re approved, and we may call you to confirm a few details.'],
+      pending: ['Application under review', 'Thank you. We’re reviewing your documents. We’ll show it here as soon as you’re approved, and we may call you to confirm a few details.'],
       suspended: ['Your account is paused', `${ask} to find out why and how to get back on the road.`],
       rejected: ['We couldn’t approve your account', `${ask} for details.`],
     }[st] || ['Account not active', ''];
@@ -405,7 +405,7 @@
       <div class="grabber"></div>
       <div id="installHost"></div>
       ${S.online ? '' : locHtml()}
-      ${S.online ? `<div class="online-banner"><span class="pulse"></span><span class="grow">You’re online<br><span class="tiny" style="opacity:.7;font-weight:500">Ride requests near you will pop up here</span></span></div>` : ''}
+      ${S.online ? `<div class="online-banner"><span class="pulse"></span><span class="grow">You’re online<br><span class="tiny" style="opacity:.7;font-weight:500">New ride requests will appear here</span></span></div>` : ''}
       <div id="demand">${demandHtml()}</div>
       <div id="tools">${toolsHtml()}</div>
       <button class="earn-card" id="earn"><span><small>Today’s earnings</small><b>${K.ugx(e.today.net)}</b></span>${K.ic('chev')}</button>
@@ -559,7 +559,7 @@
       const k = t.id + ':' + b.dataset.tick; ticked.has(k) ? ticked.delete(k) : ticked.add(k);
       b.classList.toggle('on', ticked.has(k)); b.setAttribute('aria-checked', ticked.has(k));
     }));
-    return `<div class="errand-card"><div class="row" style="justify-content:space-between;align-items:baseline"><b>Shopping list</b><span class="small muted">${e.substitutes ? 'Substitutes OK' : 'No substitutes'}</span></div>
+    return `<div class="errand-card"><div class="row" style="justify-content:space-between;align-items:baseline"><b>Shopping list</b><span class="small muted">${e.substitutes ? 'Substitutes allowed' : 'No substitutes'}</span></div>
       <div class="errand-items">${e.items.map((x, i) => `<button class="errand-item${ticked.has(t.id + ':' + i) ? ' on' : ''}" data-tick="${i}" role="checkbox" aria-checked="${ticked.has(t.id + ':' + i)}"><span class="tickbox">${K.ic('check', 'sm')}</span><span>${K.esc(x)}</span></button>`).join('')}</div>
       <p class="small" style="margin:8px 0 0">${e.goodsTotal != null ? `Spent <b>${K.ugx(e.goodsTotal)}</b> of ${K.ugx(e.budget)}` : `Budget <b>${K.ugx(e.budget)}</b> · don’t go over it; message the customer if prices are higher`}</p></div>`;
   }
@@ -659,8 +659,8 @@
       ${t.status === 'in_progress' && t.needsDropCode ? `<label for="dcode" style="text-align:center">${t.school ? (t.school.leg === 'morning' ? 'Ask the school for the handover code' : 'Ask the parent for the delivery code') : `Ask the ${t.service === 'errand' ? 'customer' : 'recipient'} for the delivery code`}</label>
         <input id="dcode" class="pin-input" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="····" aria-label="Delivery code">` : ''}
       ${t.status === 'arrived' && t.service === 'errand' && t.errand.goodsTotal == null ? `
-        <label for="gtotal">What did you spend on the items? (UGX)</label>
-        <input id="gtotal" type="number" inputmode="numeric" min="1" max="${t.errand.budget}" placeholder="Up to ${t.errand.budget.toLocaleString()}">
+        <label for="gtotal">Total spent on the items (UGX)</label>
+        <input id="gtotal" type="text" inputmode="numeric" data-money autocomplete="off" placeholder="Up to ${t.errand.budget.toLocaleString()}">
         <input type="file" id="gphoto" accept="image/*" capture="environment" hidden>
         <button class="btn btn-block" id="gphotoBtn" style="margin-top:8px">${K.ic('camera', 'sm')} Add a photo of the receipt</button>` : ''}
       ${t.status === 'arrived' && t.service !== 'errand' ? `
@@ -677,14 +677,14 @@
     else if (t.status === 'arrived' && t.service === 'errand') {
       // At the shop: record what was spent (and the receipt), then head to the customer. No PIN: nobody waits here.
       let photo = null;
-      action.innerHTML = `<button class="btn btn-primary btn-block btn-lg" id="start">${t.errand.goodsTotal == null ? 'Done shopping · deliver' : 'Start delivery'}</button>`;
+      action.innerHTML = `<button class="btn btn-primary btn-block btn-lg" id="start">${t.errand.goodsTotal == null ? 'Start delivery' : 'Start delivery'}</button>`;
       const pf = K.$('#gphoto'), pb = K.$('#gphotoBtn');
       if (pb) pb.onclick = () => pf.click();
-      if (pf) pf.onchange = async () => { const f = pf.files && pf.files[0]; if (!f) return; try { photo = await shrinkImage(f, 1280); pb.innerHTML = `${K.ic('check', 'sm')} Receipt photo added`; } catch { K.toast('Couldn’t use that photo. Try again.'); } };
+      if (pf) pf.onchange = async () => { const f = pf.files && pf.files[0]; if (!f) return; try { photo = await shrinkImage(f, 1280); pb.innerHTML = `${K.ic('check', 'sm')} Receipt photo added`; } catch { K.toast('We couldn’t read this photo. Choose another one.'); } };
       K.$('#start').onclick = async (e) => {
         const btn = e.currentTarget; K.$('#err').textContent = '';
         if (t.errand.goodsTotal == null) {
-          const total = Math.round(Number(K.$('#gtotal').value));
+          const total = K.amount(K.$('#gtotal').value);
           if (!(total > 0)) { K.$('#err').textContent = 'Enter what you spent on the items.'; K.$('#gtotal').focus(); return; }
           btn.disabled = true;
           // Sent again by itself if switching apps cut the upload; "already recorded" then means the first one landed.
@@ -734,7 +734,7 @@
 
   function noShow() {
     const t = S.trip, fee = (S.config.drivers && S.config.drivers.noShowFee) || 0;
-    const m = K.modal(`<h2>Leave as a no-show?</h2><p class="muted">Only do this if you’ve tried calling or messaging the ${customer(t)}. The trip is cancelled${fee ? ` and you get ${K.ugx(fee)} if their wallet covers it` : ''}. It doesn’t count against your cancellation rate.</p>
+    const m = K.modal(`<h2>Report a no-show?</h2><p class="muted">Only do this if you’ve tried calling or messaging the ${customer(t)}. The trip is cancelled${fee ? ` and you get ${K.ugx(fee)} if their wallet covers it` : ''}. It doesn’t count against your cancellation rate.</p>
       <button class="btn btn-danger btn-block btn-lg" id="ns">Cancel as no-show</button><button class="btn btn-block" style="margin-top:8px" data-close>Keep waiting</button><p class="error" id="nerr"></p>`);
     K.$('#ns', m.el).onclick = async (ev) => {
       ev.currentTarget.disabled = true;
@@ -806,7 +806,7 @@
           ${t.paymentMethod === 'cash'
             ? `<span class="small muted">Collect cash</span><div class="amt">${K.ugx(t.payable)}</div><span class="small muted">You earned ${K.ugx(t.earning)}${t.discount ? ` (includes ${K.ugx(t.discount)} discount paid by Flytte)` : ''}</span>`
             : `<span class="small muted">You earned</span><div class="amt">${K.ugx(t.earning)}</div><span class="small muted">${t.paymentStatus === 'paid' ? 'Added to your balance' : t.payPrompt && ['sending', 'waiting'].includes(t.payPrompt.state) ? `<span class="spin"></span> Waiting for ${K.esc(K.first(t.rider.name))} to pay ${K.ugx(t.payable)}` : 'Not paid yet'}</span>`}
-          ${t.tip ? `<span class="points-pill">💛 Tip ${K.ugx(t.tip)}${t.tipMethod === 'cash' ? ' in cash' : ''}</span>` : ''}
+          ${t.tip ? `<span class="points-pill">Tip ${K.ugx(t.tip)}${t.tipMethod === 'cash' ? ' in cash' : ''}</span>` : ''}
           ${owedCash(t) ? '<button class="link-report" id="gotCash" style="margin:6px auto 0">Paid in cash?</button>' : ''}
         </div>
         ${!t.driverRated ? `<h3>Rate ${K.esc(K.first(t.rider.name))}</h3>
@@ -923,7 +923,7 @@
       <div class="card cashout ${canCash ? 'ready' : ''}" style="margin-top:16px"><span class="small muted">${canCash ? 'Ready to cash out' : 'Balance you can cash out'}</span><div class="money">${K.ugx(e.balance)}</div>
         ${e.balance < 0 ? `<p class="small" style="margin:6px 0 0">Negative because commission on cash trips is taken here. It clears from your next Mobile Money or wallet trips${S.config.paymentsAvailable ? ', or pay it now' : ''}.</p>${S.config.paymentsAvailable ? '<button class="btn btn-dark btn-sm" id="payd" style="margin-top:8px">Pay commission by Mobile Money</button>' : ''}` : ''}
         <label for="wamt">Cash out to ${K.esc(prettyPhone(e.momoNumber))}</label>
-        <div class="row"><input id="wamt" class="fill" type="number" inputmode="numeric" min="${S.config.minWithdrawal}" value="${Math.max(0, e.balance)}"><button class="btn btn-primary" id="wd">Cash out</button></div>
+        <div class="row"><input id="wamt" class="fill" type="text" inputmode="numeric" data-money autocomplete="off" value="${K.num(Math.max(0, e.balance))}"><button class="btn btn-primary" id="wd">Cash out</button></div>
         <p class="small" id="wfee" aria-live="polite" style="margin:8px 0 0"></p>
         <p class="error" id="err"></p></div>
       ${e.withdrawals.length ? `<h3 style="margin-top:18px">Cash outs</h3>${e.withdrawals.map((w) => { const st = CASHOUT[w.status] || [w.status, 'warn']; return `<div class="tx"><span>${K.when(w.created_at)}${w.status === 'failed' ? '<br><span class="tiny faint">Back in your balance</span>' : ''}</span><span>${K.ugx(w.amount - (w.driver_fee || 0))} <span class="badge ${st[1]}">${st[0]}</span></span></div>`; }).join('')}` : ''}
@@ -943,7 +943,7 @@
     const cf = e.cashoutFee || { pct: 0, fixed: 0, freeLeft: 0 };
     const feeFor = (a) => (cf.freeLeft || !(a > 0) ? 0 : Math.min(Math.floor(a / 2), Math.ceil((a * cf.pct / 100 + cf.fixed) / 50) * 50));
     const showFee = () => {
-      const a = Math.round(+K.$('#wamt', el).value || 0), f = feeFor(a), box = K.$('#wfee', el);
+      const a = (K.amount(K.$('#wamt', el).value) || 0), f = feeFor(a), box = K.$('#wfee', el);
       if (!(a > 0)) { box.textContent = ''; return; }
       box.innerHTML = cf.freeLeft
         ? `You get <b>${K.ugx(a)}</b>. Free cash out (${cf.freeLeft} free left this week).`
@@ -952,7 +952,9 @@
     };
     K.$('#wamt', el).oninput = showFee; showFee();
     K.$('#wd', el).onclick = async () => {
-      const amount = Math.round(+K.$('#wamt', el).value);
+      const amount = K.amount(K.$('#wamt', el).value);
+      if (!(amount >= S.config.minWithdrawal)) { K.$('#err', el).textContent = `The minimum cash out is ${K.ugx(S.config.minWithdrawal)}.`; return; }
+      if (amount > e.balance) { K.$('#err', el).textContent = `You can cash out up to ${K.ugx(e.balance)}.`; return; }
       const fee = feeFor(amount);
       try {
         await K.api('/driver/withdraw', { amount, fee });
@@ -968,13 +970,13 @@
     K.$('#goalBtn', el).onclick = () => {
       const m = K.modal(`<h2>Your weekly goal</h2><p class="small muted">What you’d like to earn in 7 days. It’s yours alone: Flytte doesn’t see it.</p>
         <div class="chip-row" style="flex-wrap:wrap;margin:10px 0">${[100000, 200000, 300000, 500000].map((g) => `<button class="pill-opt ${g === goal ? 'on' : ''}" data-g="${g}">${K.ugx(g)}</button>`).join('')}</div>
-        <label for="gamt">Or type an amount (UGX)</label><input id="gamt" type="number" inputmode="numeric" min="10000" step="10000" value="${goal}">
+        <label for="gamt">Or type an amount (UGX)</label><input id="gamt" type="text" inputmode="numeric" data-money autocomplete="off" value="${K.num(goal)}">
         <p class="error" role="alert"></p><button class="btn btn-primary btn-block btn-lg" id="gsave" style="margin-top:12px">Save goal</button>`);
-      const inp = K.$('#gamt', m.el);
-      m.el.querySelectorAll('[data-g]').forEach((b) => b.onclick = () => { inp.value = b.dataset.g; m.el.querySelectorAll('[data-g]').forEach((x) => x.classList.toggle('on', x === b)); });
+      const inp = K.$('#gamt', m.el), live = K.live(m.el, { gamt: K.rule.money({ min: 10000, max: 50000000 }) });
+      m.el.querySelectorAll('[data-g]').forEach((b) => b.onclick = () => { K.fill(inp, b.dataset.g); m.el.querySelectorAll('[data-g]').forEach((x) => x.classList.toggle('on', x === b)); });
       K.$('#gsave', m.el).onclick = () => {
-        const g = Math.round(+inp.value);
-        if (!(g >= 10000 && g <= 50000000)) { K.$('.error', m.el).textContent = 'Enter a goal of UGX 10,000 or more.'; return; }
+        if (!live.check()) return;
+        const g = K.amount(inp.value);
         try { localStorage.setItem('flytte_driver_goal', String(g)); } catch {}
         m.close(); drawEarnings(el);
       };

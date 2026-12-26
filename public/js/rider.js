@@ -17,7 +17,7 @@
   if (params.get('payment')) {
     history.replaceState(null, '', location.pathname);
     const pm = params.get('payment');
-    setTimeout(() => K.toast(pm === 'success' ? 'Payment received ✅' : pm === 'pending' ? 'We’re still confirming your payment. It will update here automatically.' : 'Payment was not completed. Try again from your trip, or pay with cash.', 5000), 600);
+    setTimeout(() => K.toast(pm === 'success' ? 'Payment received' : pm === 'pending' ? 'We’re still confirming your payment. It will update here automatically.' : 'Payment was not completed. Try again from your trip, or pay with cash.', 5000), 600);
   }
 
   K.boot(start, () => K.authScreen(root, { role: 'rider', onDone: start }));
@@ -121,7 +121,7 @@
     // "Tell me when a driver is free": someone is. Offer to ask again straight away.
     sock.on('driver:free', ({ tripId, service }) => {
       if (S.view === 'none' && S.trip && S.trip.id === tripId) { S.trip.waiting = false; S.trip.freeNow = true; K.hapticNotify('SUCCESS'); chime(); vNone(); return; }
-      K.toast(`A ${svcName(service).replace('Flytte ', '')} driver is free near you. Request your ride now.`, 7000);
+      K.toast(`A ${svcName(service).replace('Flytte ', '')} driver is available near you. Request your ride now.`, 7000);
     });
     sock.on('connect', async () => { sock.emit('rider:visible', document.visibilityState === 'visible'); const a = await K.api('/trips/active').catch(() => null); if (a) onTrip(a); });
     // Trip alerts go to the lock screen only while Flytte isn't on screen.
@@ -355,7 +355,7 @@
     if (g.referral && g.referral.enabled && g.referral.referrer) cards.push(`<button class="fy-card fy-invite" data-fy="invite"><span class="grow"><small>Invite friends</small><b>Get ${K.ugx(g.referral.referrer)} per friend</b><span>They get ${K.ugx(g.referral.friend)} after their first trip</span></span><span class="fy-art emoji">🎁</span></button>`);
     const pc = S.config.pass;
     if (pc && pc.enabled && S.pass && !S.pass.active && passBuyable()) cards.push(`<button class="fy-card fy-pass" data-fy="pass"><span class="grow"><small>Flytte Pass</small><b>${pc.percent}% off every ride</b><span>No busy-time prices · free cancels · ${K.ugx(pc.price)} a month</span></span><span class="fy-art emoji">✨</span></button>`);
-    if (ids.includes('errand')) cards.push(`<button class="fy-card fy-errand" data-errand><span class="grow"><small>Flytte Errand</small><b>Buy it for me</b><span>Market, pharmacy or shop: we buy it and bring it</span></span><span class="fy-art">${K.ART.errand}</span></button>`);
+    if (ids.includes('errand')) cards.push(`<button class="fy-card fy-errand" data-errand><span class="grow"><small>Flytte Errand</small><b>Buy it for me</b><span>We shop at a market, pharmacy or store and deliver to you</span></span><span class="fy-art">${K.ART.errand}</span></button>`);
     if (ids.includes('parcel')) cards.push(`<button class="fy-card fy-parcel" data-svc2="parcel"><span class="grow"><small>Flytte Parcel</small><b>Send a package</b><span>Picked up and delivered across Kampala</span></span><span class="fy-art">${K.ART.parcel}</span></button>`);
     if (ids.includes('airport')) cards.push(`<button class="fy-card fy-air" data-svc2="airport"><span class="grow"><small>Airport transfer</small><b>Flying out of Entebbe?</b><span>Book now, or schedule ahead at the regular price</span></span><span class="fy-art">${K.ART.airport}</span></button>`);
     if (!cards.length) return '';
@@ -566,7 +566,7 @@
           bind();
         } catch {
           if (seq !== searchSeq) return;
-          K.failed(res, 'Search isn’t answering right now. Check your connection, or set the place on the map.', () => onInput(el),
+          K.failed(res, 'Search is unavailable right now. Check your connection, or set the place on the map.', () => onInput(el),
             ['Use the map', () => { showDefault(); const om = K.$('#onMap', page); if (om) om.click(); }]);
         }
       }, 250);
@@ -727,40 +727,46 @@
     const now = K.$('#now', m.el); if (now) now.onclick = () => { S.when = null; m.close(); render(); };
   }
 
+  const myCc = () => K.countryOf(S.user.phone).id;
   // Book for someone else
   function openWho() {
     const p = S.passenger || {};
-    const m = K.modal(`<h2>Who’s riding?</h2><p class="small muted">Book for a parent, a child or a guest. The ${who({ service: S.service })} will call them, and you can send them the trip details and PIN.</p>
+    const m = K.modal(`<h2>Who is this ride for?</h2><p class="small muted">Book for a parent, a child or a guest. The ${who({ service: S.service })} will call them, and you can send them the trip details and PIN.</p>
       <button class="pay-item ${S.passenger ? '' : 'on'}" id="me"><span class="avatar" style="width:34px;height:34px;font-size:.8rem">${K.initials(S.user.name)}</span><span class="grow"><b>Me</b><span>${K.esc(S.user.name)}</span></span></button>
-      <label for="pn">Someone else’s name</label><input id="pn" placeholder="e.g. Mama Sarah" value="${K.esc(p.name || '')}">
-      <label for="pp">Their phone number</label><input id="pp" type="tel" placeholder="0772 123456" value="${K.esc(p.phone || '')}">
+      <p class="or-else">Someone else</p>${K.people.row()}
+      <label for="pn">Passenger’s name</label><input id="pn" placeholder="e.g. Mama Sarah" value="${K.esc(p.name || '')}">
+      <label for="pp">Passenger’s phone number</label><input id="pp" type="tel" placeholder="0772 123456" value="${K.esc(p.phone || '')}">
       <p class="error" id="err"></p>
-      <button class="btn btn-primary btn-block btn-lg" id="save">Book for them</button>`);
+      <button class="btn btn-primary btn-block btn-lg" id="save">Confirm passenger</button>`);
+    const live = K.live(m.el, { pn: K.rule.text('Enter the passenger’s name.', 2), pp: K.rule.phone({ msg: 'Enter a number the driver can call.', cc: myCc() }) });
+    K.people.bind(m.el, 'pn', 'pp');
     K.$('#me', m.el).onclick = () => { S.passenger = null; m.close(); render(); };
     K.$('#save', m.el).onclick = () => {
-      const v = { name: K.$('#pn', m.el).value.trim(), phone: K.$('#pp', m.el).value.trim() };
-      if (v.name.length < 2 || v.phone.replace(/\D/g, '').length < 9) { K.$('#err', m.el).textContent = 'Add their name and a phone number the driver can call.'; return; }
+      if (!live.check()) return;
+      const v = { name: K.$('#pn', m.el).value.trim(), phone: K.prettyPhone(K.e164(K.$('#pp', m.el).value, myCc())) };
+      K.people.add(v.name, v.phone);
       S.passenger = v; m.close(); render();
     };
   }
 
   // Promo codes
   function openPromo() {
-    const m = K.modal(`<h2>Promo code</h2><p class="small muted">Got a code from Flytte or a friend? Add it here. One discount per trip: you always get the biggest one.</p>
+    const m = K.modal(`<h2>Promo code</h2><p class="small muted">Enter a code from Flytte or a friend. One discount applies per trip, and we always use the larger one.</p>
       <label for="pc">Code</label><input id="pc" autocapitalize="characters" placeholder="e.g. KAMPALA20" value="${K.esc(S.promoCode || '')}" style="text-transform:uppercase;letter-spacing:.06em;font-weight:700">
       <p class="error" id="err"></p>
       <button class="btn btn-primary btn-block btn-lg" id="apply">Apply</button>
       ${S.promoCode ? '<button class="btn btn-block" id="rm" style="margin-top:8px">Remove code</button>' : ''}`);
     K.$('#apply', m.el).onclick = async () => {
-      const code = K.$('#pc', m.el).value.trim().toUpperCase();
+      const code = K.$('#pc', m.el).value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+      K.$('#err', m.el).textContent = code ? '' : 'Enter your code.';
       if (!code) return;
-      const btn = K.$('#apply', m.el); btn.disabled = true;
+      const free = K.busy(K.$('#apply', m.el), 'Checking your code…');
       try {
         const q = await K.api('/fare/estimate', { pickup: S.pickup, drop: S.drop, distanceKm: S.route.km, durationMin: S.route.freeMin, promoCode: code });
         const ok = q.options.some((o) => o.promoCode === code);
-        if (!ok) { K.$('#err', m.el).textContent = q.promoError || 'That code doesn’t apply to this trip.'; btn.disabled = false; return; }
+        if (!ok) { K.$('#err', m.el).textContent = q.promoError || 'That code doesn’t apply to this trip.'; free(); return; }
         S.promoCode = code; q.at = Date.now(); q._shown = true; S.quote = q; m.close(); render(); K.toast('Promo applied');
-      } catch (e) { K.$('#err', m.el).textContent = e.message; btn.disabled = false; }
+      } catch (e) { K.$('#err', m.el).textContent = e.message; free(); }
     };
     const rm = K.$('#rm', m.el); if (rm) rm.onclick = () => { S.promoCode = null; m.close(); refreshQuote(); };
   }
@@ -787,7 +793,7 @@
       <div class="grabber"></div>
       <div class="row" style="margin-bottom:12px;align-items:baseline"><h2 style="margin:0" class="grow">${S.service === 'errand' ? 'Your errand' : 'Choose a ride'}</h2>
         <span class="tiny muted">${[q.raining ? '🌧 Raining' : '', { rush: 'Rush hour traffic', busy: 'Busy roads', clear: 'Clear roads' }[q.traffic] || ''].filter(Boolean).join(' · ')}</span></div>
-      ${q.pass && S.service !== 'errand' ? `<p class="promo-band pass-band">✨<span>Flytte Pass · never busy-time prices${q.options.some((o) => o.passSaved > 0) ? ', you’re skipping a price rise now' : ''}</span></p>` : ''}
+      ${q.pass && S.service !== 'errand' ? `<p class="promo-band pass-band">${K.ic('star', 'sm')}<span>Flytte Pass · never busy-time prices${q.options.some((o) => o.passSaved > 0) ? ', you’re skipping a price rise now' : ''}</span></p>` : ''}
       ${sharedPromo ? `<p class="promo-band">${K.ic('tag', 'sm')}<span>${K.esc(sharedPromo)} · applied to every ride</span></p>` : ''}
       <div class="opts" role="radiogroup" aria-label="Ride type">
       ${shown.map((o) => `
@@ -926,19 +932,22 @@
     const e = S.errand || { items: [], budget: '', substitutes: true }, max = (S.config.errand || {}).maxBudget || 200000;
     const m = K.modal(`<h2>Buy it for me</h2><p class="small muted">Your courier buys these and brings them to you. You pay for the items when they arrive, plus the delivery.</p>
       <label for="er-items">What should we buy? One item per line</label><textarea id="er-items" rows="5" maxlength="1200" placeholder="2 kg sugar&#10;Panadol, 1 packet&#10;Airtime card, UGX 10,000">${K.esc(e.items.join('\n'))}</textarea>
-      <label for="er-budget">Budget for the items (UGX)</label><input id="er-budget" type="number" inputmode="numeric" min="1000" max="${max}" step="500" placeholder="50000" value="${e.budget || ''}">
+      ${(K.cache.get('items') || []).length ? `<div class="chips picks" role="group" aria-label="Items you’ve ordered before">${K.cache.get('items').map((x) => `<button type="button" class="chip" data-item="${K.esc(x)}">${K.esc(x)}</button>`).join('')}</div>` : ''}
+      <label for="er-budget">Budget for the items (UGX)</label><input id="er-budget" type="text" inputmode="numeric" data-money autocomplete="off" placeholder="50,000" value="${K.num(e.budget || '')}">
+      ${K.picks([20000, 50000, 100000].filter((x) => x <= max).map((x) => ({ t: K.ugx(x), v: x })), 'er-budget', 'Common budgets')}
       <p class="tiny muted" style="margin:4px 0 10px">Your courier won’t spend more than this. You can raise it later.</p>
-      <div class="set-card list" style="margin:0 0 12px"><button class="set-row" id="er-sub" role="switch" aria-checked="${e.substitutes !== false}"><span class="grow"><b>Substitutes are OK</b><small>If something isn’t there, the courier picks the closest match</small></span><span class="set-switch${e.substitutes !== false ? ' on' : ''}" aria-hidden="true"><i></i></span></button></div>
+      <div class="set-card list" style="margin:0 0 12px"><button class="set-row" id="er-sub" role="switch" aria-checked="${e.substitutes !== false}"><span class="grow"><b>Allow substitutes</b><small>If an item is unavailable, the courier chooses the closest match</small></span><span class="set-switch${e.substitutes !== false ? ' on' : ''}" aria-hidden="true"><i></i></span></button></div>
       <p class="error" id="err" role="alert"></p><button class="btn btn-primary btn-block btn-lg" id="er-next">${S.service === 'errand' && S.quote ? 'Save' : 'Next: choose the shop'}</button>`);
     let sub = e.substitutes !== false;
+    const live = K.live(m.el, { 'er-items': K.rule.text('Add at least one item.'), 'er-budget': K.rule.money({ min: 1000, max, msg: 'Set a budget, for example 50,000.' }) });
+    K.bindPicks(m.el);
+    m.el.querySelectorAll('[data-item]').forEach((b) => b.onclick = () => { const t = K.$('#er-items', m.el), have = t.value.split('\n').map((x) => x.trim()).filter(Boolean); if (!have.includes(b.dataset.item)) K.fill(t, [...have, b.dataset.item].join('\n')); });
     K.$('#er-sub', m.el).onclick = (ev) => { sub = !sub; ev.currentTarget.setAttribute('aria-checked', sub); ev.currentTarget.querySelector('.set-switch').classList.toggle('on', sub); };
     K.$('#er-next', m.el).onclick = () => {
       const items = K.$('#er-items', m.el).value.split('\n').map((x) => x.trim()).filter(Boolean).slice(0, 20);
-      const budget = Math.round(Number(K.$('#er-budget', m.el).value));
-      const err = K.$('#err', m.el);
-      if (!items.length) { err.textContent = 'Add at least one item.'; return; }
-      if (!(budget >= 1000)) { err.textContent = 'Set a budget of at least UGX 1,000.'; return; }
-      if (budget > max) { err.textContent = `The most for one errand is ${K.ugx(max)}.`; return; }
+      const budget = K.amount(K.$('#er-budget', m.el).value);
+      if (!live.check()) return;
+      K.cache.set('items', [...items, ...(K.cache.get('items') || []).filter((x) => !items.includes(x))].slice(0, 10));
       S.errand = { items, budget, substitutes: sub };
       m.close(); setTimeout(() => (next || render)(), 280);
     };
@@ -958,11 +967,13 @@
   }
   function raiseBudget(t) {
     const max = (S.config.errand || {}).maxBudget || 200000;
-    const m = K.modal(`<h2>Raise the budget</h2><p class="small muted">Now ${K.ugx(t.errand.budget)}. Your courier gets a message straight away.</p>
-      <input id="nb" type="number" inputmode="numeric" min="${t.errand.budget}" max="${max}" step="500" value="${t.errand.budget + 10000 <= max ? t.errand.budget + 10000 : max}" aria-label="New budget">
+    const m = K.modal(`<h2>Raise the budget</h2><p class="small muted">Current budget: ${K.ugx(t.errand.budget)}. Your courier is notified immediately.</p>
+      <input id="nb" type="text" inputmode="numeric" data-money autocomplete="off" value="${K.num(t.errand.budget + 10000 <= max ? t.errand.budget + 10000 : max)}" aria-label="New budget">
       <p class="error" id="err"></p><button class="btn btn-primary btn-block btn-lg" id="sv">Save budget</button>`);
+    const live = K.live(m.el, { nb: K.rule.money({ min: t.errand.budget, max }) });
     K.$('#sv', m.el).onclick = async () => {
-      try { await K.api(`/trips/${t.id}/budget`, { budget: Math.round(Number(K.$('#nb', m.el).value)) }); m.close(); K.toast('Budget updated'); }
+      if (!live.check()) return;
+      try { await K.api(`/trips/${t.id}/budget`, { budget: K.amount(K.$('#nb', m.el).value) }); m.close(); K.toast('Budget updated'); }
       catch (x) { K.$('#err', m.el).textContent = x.message; }
     };
   }
@@ -979,14 +990,18 @@
 
   function openParcel() {
     const p = S.parcel || {};
-    const m = K.modal(`<h2>Delivery details</h2><p class="muted small">Your rider will call the recipient on arrival.</p>
+    const m = K.modal(`<h2>Delivery details</h2><p class="muted small">Your rider will call the recipient on arrival.</p>${K.people.row()}
       <label for="pr-name">Recipient name</label><input id="pr-name" value="${K.esc(p.recipientName || '')}">
       <label for="pr-phone">Recipient phone</label><input id="pr-phone" type="tel" placeholder="0772 123456" value="${K.esc(p.recipientPhone || '')}">
       <label for="pr-item">What are you sending?</label><input id="pr-item" placeholder="e.g. Documents in an envelope" value="${K.esc(p.item || '')}">
+      ${K.picks(['Documents', 'Clothes', 'Food', 'Electronics', 'Keys'], 'pr-item', 'Common items')}
       <p class="error" id="err"></p><button class="btn btn-primary btn-block btn-lg" id="save">Save details</button>`);
+    const live = K.live(m.el, { 'pr-name': K.rule.text('Enter the recipient’s name.', 2), 'pr-phone': K.rule.phone({ msg: 'Enter a number the rider can call.', cc: myCc() }), 'pr-item': K.rule.text('Describe what you’re sending.', 2) });
+    K.people.bind(m.el, 'pr-name', 'pr-phone'); K.bindPicks(m.el);
     K.$('#save', m.el).onclick = () => {
       const v = { recipientName: K.$('#pr-name', m.el).value.trim(), recipientPhone: K.$('#pr-phone', m.el).value.trim(), item: K.$('#pr-item', m.el).value.trim() };
-      if (!v.recipientName || !v.recipientPhone || !v.item) { K.$('#err', m.el).textContent = 'Fill in all three fields.'; return; }
+      if (!live.check()) return;
+      v.recipientPhone = K.prettyPhone(K.e164(v.recipientPhone, myCc())); K.people.add(v.recipientName, v.recipientPhone);
       S.parcel = v; m.close(); render();
     };
   }
@@ -1118,27 +1133,30 @@
       <div class="grabber"></div>
       <div class="finding">
         <h2>Finding your ${who(t)}…</h2>
-        <p class="small muted">Connecting you to the nearest ${svcName(t.service).toLowerCase()} ${who(t)}</p>
+        <p class="small muted" id="phase" role="status">Contacting the nearest ${who(t)}s</p>
         <div class="ring-wrap">
           <svg class="ring" viewBox="0 0 150 150" aria-hidden="true"><circle cx="75" cy="75" r="68" fill="none" stroke="var(--surface-2)" stroke-width="7"/><circle cx="75" cy="75" r="68" fill="none" stroke="var(--brand)" stroke-width="7" stroke-linecap="round" stroke-dasharray="110 330"/></svg>
           <div class="center">${K.artFor(t.service)}</div>
         </div>
         <p class="small muted">${K.ugx(t.payable)} · ${PAY[payOfTrip(t)].name} · <span id="elapsed">0:00</span></p>
+        <p class="tiny muted" id="bound">We search for about ${Math.round((S.config.searchSecs || 180) / 60)} minutes. Cancelling now is free.</p>
         <div class="slow-hint hidden" id="slow"></div>
       </div>
       <div class="sheet-foot"><button class="btn btn-outline btn-block btn-lg" id="cancel">Cancel</button></div>`;
     K.$('#cancel').onclick = cancelTrip;
     // Keep the wait honest: time spent, and after a while a faster option if there is one.
     clearInterval(S.searchTimer);
-    const since = new Date(t.createdAt).getTime() || Date.now();
+    const since = new Date(t.searchStartedAt || t.createdAt).getTime() || Date.now();
     const tick = () => {
       if (S.view !== 'searching' || !S.trip || S.trip.id !== t.id || !K.$('#elapsed')) { clearInterval(S.searchTimer); return; }
       const sec = Math.max(0, Math.floor((Date.now() - since) / 1000));
       K.$('#elapsed').textContent = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+      const left = (S.config.searchSecs || 180) - sec, phase = sec < 15 ? `Contacting the nearest ${who(t)}s` : left > 40 ? `Waiting for a ${who(t)} to accept` : left > 0 ? 'Almost done searching. We’ll show your options next.' : 'Finishing the search…';
+      if (K.$('#phase').textContent !== phase) K.$('#phase').textContent = phase;
       const box = K.$('#slow');
       if (sec >= 45 && box.classList.contains('hidden')) {
         const alt = altService(t.service);
-        box.innerHTML = `<b>Taking longer than usual</b><span>Drivers nearby are busy. We’re still asking.</span>${alt ? `<button class="btn btn-sm" id="tryAlt">Try ${K.esc(svcName(alt))} instead</button>` : ''}`;
+        box.innerHTML = `<b>Taking longer than usual</b><span>Nearby drivers are on other trips. We’re still searching.</span>${alt ? `<button class="btn btn-sm" id="tryAlt">Try ${K.esc(svcName(alt))} instead</button>` : ''}`;
         box.classList.remove('hidden');
         const b = K.$('#tryAlt'); if (b) b.onclick = () => switchService(alt);
       }
@@ -1166,16 +1184,16 @@
     const canWait = !!S.trip && S.trip.status === 'no_drivers' && !S.trip.waiting && !S.trip.freeNow;
     sheet.innerHTML = `<div class="grabber"></div>
       <div class="finding"><div class="illu" style="width:110px;height:110px;margin:6px auto 16px"><span style="width:80px;height:54px;display:block">${K.artFor(S.trip ? S.trip.service : S.service)}</span></div>
-      ${S.trip && S.trip.womanDriver ? `<h2>No women drivers free right now</h2>
-      <p class="muted">The women drivers nearby are busy. Try again in a minute, or ask any driver.</p></div>
-      <div class="sheet-foot"><button class="btn btn-outline btn-block btn-lg" id="anyDriver" style="margin-bottom:8px">Try any driver</button>`
-      : S.trip && S.trip.freeNow ? `<h2>A ${who(S.trip)} is free near you</h2>
-      <p class="muted">Request now, before someone else does.</p></div><div class="sheet-foot">`
-      : S.trip && S.trip.waiting ? `<h2>We’ll tell you when a ${who(S.trip)} is free</h2>
+      ${S.trip && S.trip.womanDriver ? `<h2>No women drivers available nearby</h2>
+      <p class="muted">Nearby women drivers are on trips. Try again shortly, or request any driver.</p></div>
+      <div class="sheet-foot"><button class="btn btn-outline btn-block btn-lg" id="anyDriver" style="margin-bottom:8px">Request any driver</button>`
+      : S.trip && S.trip.freeNow ? `<h2>A ${who(S.trip)} is available near you</h2>
+      <p class="muted">Request now while this driver is available.</p></div><div class="sheet-foot">`
+      : S.trip && S.trip.waiting ? `<h2>We’ll notify you when a ${who(S.trip)} is available</h2>
       <p class="muted">${S.trip.waitAlerts ? 'You can close Flytte. We’ll keep looking for the next hour.' : 'Keep Flytte open. We’ll keep looking for the next hour.'}</p></div><div class="sheet-foot"><button class="btn btn-ghost btn-block" id="stopWait" style="margin-bottom:8px">Stop looking</button>`
-      : `<h2>No ${S.trip ? who(S.trip) : 'driver'}s free right now</h2>
-      <p class="muted">Everyone nearby is busy. We can tell you as soon as someone is free.</p></div>
-      <div class="sheet-foot">${(() => { const alt = altService(S.trip ? S.trip.service : S.service); return alt ? `<button class="btn btn-outline btn-block btn-lg" id="alt" style="margin-bottom:8px">Try ${K.esc(svcName(alt))}</button>` : ''; })()}${canWait ? `<button class="btn btn-primary btn-block btn-lg" id="tellMe" style="margin-bottom:8px">${K.ic('bell')} Tell me when one is free</button>` : ''}`}
+      : `<h2>No ${S.trip ? who(S.trip) : 'driver'}s available nearby</h2>
+      <p class="muted">All nearby drivers are on trips. We can notify you when one becomes available.</p></div>
+      <div class="sheet-foot">${(() => { const alt = altService(S.trip ? S.trip.service : S.service); return alt ? `<button class="btn btn-outline btn-block btn-lg" id="alt" style="margin-bottom:8px">Try ${K.esc(svcName(alt))}</button>` : ''; })()}${canWait ? `<button class="btn btn-primary btn-block btn-lg" id="tellMe" style="margin-bottom:8px">${K.ic('bell')} Notify me when available</button>` : ''}`}
         <div class="row"><button class="btn fill" id="home">Back</button><button class="btn ${canWait ? '' : 'btn-primary'} fill" id="again">${S.trip && S.trip.freeNow ? 'Request again' : 'Try again'}</button></div></div>`;
     K.$('#home').onclick = reset;
     const waitFor = async (on) => {
@@ -1241,7 +1259,7 @@
     if (t.passenger) h += `<div class="extra-box"><span class="grow"><b>Riding: ${K.esc(t.passenger.name)}</b><br><span class="small muted">The ${who(t)} will call ${K.esc(K.first(t.passenger.name))} at pickup</span></span><button class="btn btn-sm btn-primary" data-sendpass>Send details</button></div>`;
     if (t.service === 'errand' && t.errand) {
       const e = t.errand, list = e.items.slice(0, 4).map((x) => `<li>${K.esc(x)}</li>`).join('') + (e.items.length > 4 ? `<li class="muted">+${e.items.length - 4} more</li>` : '');
-      h += `<div class="errand-box"><div class="row" style="justify-content:space-between;align-items:baseline"><b>Your shopping</b><span class="small muted">${e.substitutes ? 'Substitutes OK' : 'No substitutes'}</span></div>
+      h += `<div class="errand-box"><div class="row" style="justify-content:space-between;align-items:baseline"><b>Your shopping</b><span class="small muted">${e.substitutes ? 'Substitutes allowed' : 'No substitutes'}</span></div>
         <ul class="errand-list">${list}</ul>
         ${e.goodsTotal != null ? `<div class="row" style="justify-content:space-between;align-items:center"><span><b>Spent ${K.ugx(e.goodsTotal)}</b><span class="small muted"> of ${K.ugx(e.budget)}</span></span>${e.receipt ? '<button class="btn btn-sm" data-receiptphoto>See receipt</button>' : ''}</div>`
           : `<div class="row" style="justify-content:space-between;align-items:center"><span class="small">Budget <b>${K.ugx(e.budget)}</b></span>${['requested', 'accepted', 'arrived'].includes(t.status) ? '<button class="btn btn-sm" data-budget>Raise budget</button>' : ''}</div>`}</div>`;
@@ -1263,13 +1281,21 @@
   }
   function tipHtml(t) {
     if (!t.driver) return '';
-    if (t.tip) return `<p class="small" style="margin:4px 0 10px">💛 You tipped ${K.esc(K.first(t.driver.name))} ${K.ugx(t.tip)}. Thank you!</p>`;
+    if (t.tip) return `<p class="small" style="margin:4px 0 10px">You tipped ${K.esc(K.first(t.driver.name))} ${K.ugx(t.tip)}. Thank you!</p>`;
     return `<div class="tip-box"><b>Tip ${K.esc(K.first(t.driver.name))}?</b><span class="small muted"> 100% goes to your ${who(t)}</span>
       <div class="tip-chips">${[500, 1000, 2000].map((a) => `<button class="chip" data-tip="${a}">${K.ugx(a)}</button>`).join('')}<button class="chip" data-tip="other">Other</button></div></div>`;
   }
+  const askTip = (t) => new Promise((resolve) => {
+    let out = null;
+    const m = K.modal(`<h2>Tip ${K.esc(K.first(t.driver.name))}</h2><label for="tipA">Amount (UGX)</label><input id="tipA" type="text" inputmode="numeric" data-money autocomplete="off" placeholder="3,000">
+      ${K.picks([3000, 5000, 10000].map((x) => ({ t: K.ugx(x), v: x })), 'tipA', 'Common tips')}<button class="btn btn-primary btn-block btn-lg" id="tipGo" style="margin-top:14px">Continue</button>`, { onClose: () => resolve(out) });
+    const live = K.live(m.el, { tipA: K.rule.money({ min: 100, msg: 'Enter an amount, for example 3,000.' }) });
+    K.bindPicks(m.el);
+    K.$('#tipGo', m.el).onclick = () => { if (live.check()) { out = K.amount(K.$('#tipA', m.el).value); m.close(); } };
+  });
   function bindTip(t) {
     sheet.querySelectorAll('[data-tip]').forEach((b) => b.onclick = async () => {
-      let amount = b.dataset.tip === 'other' ? Math.round(Number(prompt('Tip amount in UGX', '3000'))) : +b.dataset.tip;
+      const amount = b.dataset.tip === 'other' ? await askTip(t) : +b.dataset.tip;
       if (!amount) return;
       const canWallet = S.user.walletBalance >= amount;
       const m = K.modal(`<h2>Tip ${K.ugx(amount)}</h2><p class="small muted">How would you like to give it?</p>
@@ -1463,7 +1489,7 @@
       const ask = async () => {
         const r = await K.api('/payments/' + encodeURIComponent(pp.txRef) + '/status').catch(() => null);
         if (!here()) return;
-        if (r && r.status === 'successful') return paid(null, 'Payment received ✅');
+        if (r && r.status === 'successful') return paid(null, 'Payment received');
         if (r && r.status === 'failed') { S.trip.payPrompt = { state: 'failed', phone: pp.phone, message: r.message }; return render(); }
         payTick = setTimeout(ask, 5000);
       };
@@ -1476,7 +1502,7 @@
       const out = await K.api(`/trips/${t.id}/pay`, body || {});
       if (out.pending) { if (here()) { S.trip.payPrompt = { state: 'waiting', secs: 180, txRef: out.tx_ref, phone: out.phone }; render(); } return; }
       const res = await K.awaitPayment(out);
-      if (res === 'success' && here()) paid(null, 'Payment received ✅');
+      if (res === 'success' && here()) paid(null, 'Payment received');
     };
     const pay = K.$('#pay');
     if (pay) pay.onclick = async () => { pay.disabled = true; try { await send(); } catch (e) { fail(e); } pay.disabled = false; };
@@ -1687,7 +1713,7 @@
 
   // Help with a past trip. Lost items, fares and safety go to the Flytte team with the trip attached.
   async function tripHelp(t) {
-    let kinds = { lost_item: 'I lost an item', fare: 'I was charged the wrong amount', route: 'The route was longer than it should be', driver: 'Driver behaviour', safety: 'Safety concern', other: 'Something else' };
+    let kinds = { lost_item: 'I lost an item', fare: 'I was charged the wrong amount', route: 'The route was longer than it should be', driver: 'Driver behaviour', safety: 'Safety concern', other: 'Another issue' };
     let issues = [];
     try { const r = await K.api(`/trips/${t.id}/help`); kinds = r.kinds || kinds; issues = r.issues || []; } catch {}
     const call = S.config.supportPhone ? `<a class="btn btn-ghost btn-block" href="tel:${K.esc(S.config.supportPhone.replace(/\s/g, ''))}">${K.ic('phone', 'sm')} Call support</a>` : '';
@@ -1781,7 +1807,7 @@
     const { fee, freeFor, pass } = cancelFeeNow(t);
     const name = t.driver ? K.esc(K.first(t.driver.name)) : '';
     const feeNote = fee ? `<p class="card small" style="margin:10px 0">A ${K.ugx(fee)} cancellation fee goes to ${name} for their time, from your Flytte Wallet if it has enough.</p>`
-      : pass ? '<p class="small muted" style="margin:6px 0 10px">✨ Free to cancel with your Flytte Pass.</p>'
+      : pass ? '<p class="small muted" style="margin:6px 0 10px">Free to cancel with your Flytte Pass.</p>'
       : freeFor ? `<p class="small muted" style="margin:6px 0 10px">Free to cancel for ${freeFor} more minute${freeFor === 1 ? '' : 's'}.</p>` : '';
     const m = K.modal(`<h2>Cancel your ride?</h2><p class="muted">${t.driver ? `${name} is already on the way.` : `We’re still finding you a ${who(t)}.`}</p>${feeNote}
       <button class="btn btn-danger btn-block btn-lg" id="yes">Yes, cancel</button><button class="btn btn-block" style="margin-top:8px" data-close>Keep my ride</button>`);
@@ -1842,9 +1868,9 @@
     const close = () => { K.pop(page, () => m.remove()); };
     K.$('[data-x]', page).onclick = close;
     go.onclick = async () => {
-      const c = m.getCenter(); go.disabled = true;
+      const c = m.getCenter(), free = K.busy(go, 'Sending…');
       try { await K.api(`/trips/${t.id}/pickup`, { lat: c.lat, lng: c.lng, note: K.$('#spotNote', page).value }); close(); K.toast(`${name} now has your exact spot`); }
-      catch (e) { K.toast(e.message); go.disabled = false; }
+      catch (e) { K.toast(e.message); free(); }
     };
   }
 
@@ -2117,10 +2143,10 @@
     const draw = () => {
       const mine = bizCompanies(kind === 'merchant' ? 'merchant' : 'business');
       const intro = kind === 'merchant'
-        ? `<div class="biz-hero shop"><small>Flytte for Shops</small><h2>Deliveries for your customers</h2><p>Send an order across Kampala in a minute, or share your order link on WhatsApp so customers ask for delivery themselves. Pay one bill at the end of the month.</p></div>
-           <div class="set-card">${perkRow('send', 'Book a delivery in seconds', 'Customer, address, done. They get a live link and a delivery code.')}${perkRow('share', 'Your own order link', 'Put it in your WhatsApp status or bio. Requests come straight to this page.')}${perkRow('receipt', 'One monthly bill', 'Every delivery on one statement, paid by Mobile Money.')}</div>`
+        ? `<div class="biz-hero shop"><small>Flytte for Shops</small><h2>Deliveries for your customers</h2><p>Send orders across Kampala, or share your order link on WhatsApp so customers ask for delivery themselves. Pay one bill at the end of the month.</p></div>
+           <div class="set-card">${perkRow('send', 'Book a delivery', 'Enter the customer and address. They receive a live tracking link and a delivery code.')}${perkRow('share', 'Your own order link', 'Put it in your WhatsApp status or bio. Requests come straight to this page.')}${perkRow('receipt', 'One monthly bill', 'Every delivery on one statement, paid by Mobile Money.')}</div>`
         : `<div class="biz-hero"><small>Flytte for Business</small><h2>Work rides, one monthly bill</h2><p>Your team rides on the company account. You set a budget for each person and pay one statement a month.</p></div>
-           <div class="set-card">${perkRow('user', 'Add staff by phone', 'They choose the company account when they book. No cash, no refunds to chase.')}${perkRow('chart', 'Budgets per person', 'A monthly limit for each person, or none.')}${perkRow('receipt', 'Statements', 'Every trip with who, where and how much. Download it for your accounts.')}</div>`;
+           <div class="set-card">${perkRow('user', 'Add staff by phone', 'They choose the company account when they book, and trips are billed to the company.')}${perkRow('chart', 'Budgets per person', 'A monthly limit for each person, or none.')}${perkRow('receipt', 'Statements', 'Every trip with who, where and how much. Download it for your accounts.')}</div>`;
       sp.body.innerHTML = `${mine.length ? `<h3 class="set-h">Your accounts</h3><div class="set-card list">${mine.map((c) => `<button class="set-row" data-co="${c.id}"><span class="row-ic">${K.ic(c.kind === 'merchant' ? 'send' : 'work', 'sm')}</span><span class="grow"><b>${K.esc(c.name)}</b><small>${c.role === 'admin' ? 'Admin' : 'Staff'} · ${c.kind === 'merchant' ? 'Shop deliveries' : budgetText(c)}</small></span>${K.ic('chev', 'sm')}</button>`).join('')}</div>` : intro}
         ${S.biz && S.biz.enabled === false ? '' : `<button class="btn ${mine.length ? '' : 'btn-primary'} btn-block btn-lg" id="new" style="margin-top:16px">${mine.length ? K.ic('plus', 'sm') + ' ' : ''}${kind === 'merchant' ? 'Open a shop account' : 'Create a company account'}</button>`}
         ${mine.length ? '' : '<p class="tiny faint" style="text-align:center;margin-top:10px">Free to open. You only pay for the trips your team takes.</p>'}`;
@@ -2277,7 +2303,7 @@
     let drop = req && req.lat ? { lat: req.lat, lng: req.lng, address: req.address } : null, q = null;
     const m = K.modal(`<h2>Send a delivery</h2><p class="small muted" style="margin-top:-4px">From ${K.esc(String(from.address).split(',')[0])}, billed to ${K.esc(c.name)}</p>
       <form id="f" novalidate>
-        <label for="nm">Customer’s name</label><input id="nm" autocomplete="off" value="${K.esc(req ? req.name : '')}">
+        ${req ? '' : K.people.row()}<label for="nm">Customer’s name</label><input id="nm" autocomplete="off" value="${K.esc(req ? req.name : '')}">
         <label for="ph">Customer’s phone</label><input id="ph" type="tel" inputmode="tel" placeholder="0772 123456" value="${K.esc(req ? K.prettyPhone(req.phone) : '')}">
         <label for="it">What you’re sending</label><input id="it" placeholder="e.g. 2 pizzas, order #114" value="${K.esc(req ? req.note.slice(0, 120) : '')}">
         <label>Deliver to</label><div class="biz-spot" id="to">${drop ? K.esc(drop.address) : 'Search for the address below'}</div><div id="toSearch"></div>
@@ -2291,15 +2317,19 @@
       try {
         q = await K.api('/fare/estimate', { pickup: from, drop, peek: true });
         const o = q.options.find((x) => x.id === 'parcel');
-        K.$('#price', m.el).innerHTML = o ? `<span>Delivery</span><b>${K.ugx(o.fare)}</b><span class="tiny muted">${o.etaMin != null ? `rider in ~${o.etaMin} min` : 'no riders close right now'}</span>` : '';
+        K.$('#price', m.el).innerHTML = o ? `<span>Delivery</span><b>${K.ugx(o.fare)}</b><span class="tiny muted">${o.etaMin != null ? `rider in ~${o.etaMin} min` : 'no riders nearby right now'}</span>` : '';
       } catch (e) { K.$('#price', m.el).textContent = e.message; }
     };
+    const live = K.live(m.el, { nm: K.rule.text('Enter the customer’s name.', 2), ph: K.rule.phone({ msg: 'Enter a number the rider can call.', cc: myCc() }), it: K.rule.text('Describe what you’re sending.', 2) });
+    K.people.bind(m.el, 'nm', 'ph');
     placePicker(K.$('#toSearch', m.el), 'Search: area, street, building', (p) => { drop = p; K.$('#to', m.el).textContent = p.address; price(); }, from);
     price();
     K.$('#f', m.el).onsubmit = async (e) => {
       e.preventDefault();
       const err = K.$('#err', m.el), btn = K.$('#go', m.el);
+      if (!live.check()) return;
       if (!drop) { err.textContent = 'Choose where to deliver.'; return; }
+      K.people.add(K.$('#nm', m.el).value, K.$('#ph', m.el).value);
       btn.disabled = true; btn.textContent = 'Booking…'; err.textContent = '';
       try {
         const o = q && q.options.find((x) => x.id === 'parcel');
@@ -2307,7 +2337,7 @@
           parcel: { recipientName: K.$('#nm', m.el).value, recipientPhone: K.$('#ph', m.el).value, item: K.$('#it', m.el).value } });
         if (req) await K.api(`/business/${c.id}/requests/${req.id}`, { status: 'sent', tripId: t.id }).catch(() => {});
         m.close();
-        const ok = K.modal(`<div style="text-align:center"><div style="font-size:2.4rem" aria-hidden="true">📦</div><h2>Delivery booked</h2><p class="muted">We’re finding a rider. Give them this pickup code when they collect:</p><p class="biz-pin big">${K.esc(t.pin)}</p></div>
+        const ok = K.modal(`<div style="text-align:center"><div class="done-ic" aria-hidden="true">${K.ic('check')}</div><h2>Delivery booked</h2><p class="muted">We’re finding a rider. Give them this pickup code when they collect:</p><p class="biz-pin big">${K.esc(t.pin)}</p></div>
           <button class="btn btn-primary btn-block btn-lg" id="wa">${K.ic('msg', 'sm')} Send the customer their live link</button><button class="btn btn-block" style="margin-top:8px" data-close>Done</button>`);
         K.$('#wa', ok.el).onclick = () => { notifyCustomer(c.id, t.id); ok.close(); };
         after && after();
@@ -2317,18 +2347,20 @@
 
   function addStaff(d, after) {
     const shop = d.kind === 'merchant';
-    const m = K.modal(`<h2>Add someone</h2><p class="small muted">Their phone number on Flytte. If they don’t have the app yet, they join as soon as they sign up with it.</p>
+    const m = K.modal(`<h2>Add a team member</h2><p class="small muted">Their phone number on Flytte. If they’re new to Flytte, they join when they sign up with this number.</p>
       <label for="ph">Phone number</label><input id="ph" type="tel" inputmode="tel" placeholder="0772 123456">
-      ${shop ? '' : '<label for="bd">Monthly budget (UGX, 0 = no limit)</label><input id="bd" type="number" inputmode="numeric" min="0" step="1000" value="100000">'}
-      <label class="check-row"><input type="checkbox" id="ad"> Make them an admin too</label>
+      ${shop ? '' : '<label for="bd">Monthly budget (UGX, 0 = no limit)</label><input id="bd" type="text" inputmode="numeric" data-money autocomplete="off" value="100,000">'}
+      <label class="check-row"><input type="checkbox" id="ad"> Give admin access</label>
       <p class="error" id="err" role="alert"></p><button class="btn btn-primary btn-block btn-lg" id="sv">Add</button>`);
+    const live = K.live(m.el, { ph: K.rule.phone({ cc: myCc() }), bd: K.rule.money({ optional: true }) });
     K.$('#sv', m.el).onclick = async () => {
+      if (!live.check()) return;
       try {
-        const out = await K.api(`/business/${d.id}/members`, { phone: K.$('#ph', m.el).value, budget: shop ? 0 : +K.$('#bd', m.el).value, role: K.$('#ad', m.el).checked ? 'admin' : 'staff' });
+        const out = await K.api(`/business/${d.id}/members`, { phone: K.$('#ph', m.el).value, budget: shop ? 0 : (K.amount(K.$('#bd', m.el).value) || 0), role: K.$('#ad', m.el).checked ? 'admin' : 'staff' });
         m.close(); after();
         if (!out.invited) { K.toast(`${K.first(out.name)} added`); return; }
         const inv = K.modal(`<h2>Invite sent to the account</h2><p class="muted">${K.esc(K.prettyPhone(out.phone))} isn’t on Flytte yet. They’ll join ${K.esc(d.name)} as soon as they sign up with this number.</p>
-          <a class="btn btn-primary btn-block btn-lg" target="_blank" rel="noopener" href="${waLink(out.phone, out.text)}">${K.ic('msg', 'sm')} Send them the app on WhatsApp</a><button class="btn btn-block" style="margin-top:8px" data-close>Done</button>`);
+          <a class="btn btn-primary btn-block btn-lg" target="_blank" rel="noopener" href="${waLink(out.phone, out.text)}">${K.ic('msg', 'sm')} Send the invitation on WhatsApp</a><button class="btn btn-block" style="margin-top:8px" data-close>Done</button>`);
         inv.el.querySelector('a').addEventListener('click', () => setTimeout(inv.close, 300));
       } catch (e) { K.$('#err', m.el).textContent = e.message; }
     };
@@ -2337,13 +2369,14 @@
     if (!x) return;
     const shop = d.kind === 'merchant';
     const m = K.modal(`<h2>${K.esc(x.name)}</h2><p class="small muted">${K.esc(K.prettyPhone(x.phone))}${shop ? '' : ` · ${K.ugx(x.spent)} used this month`}</p>
-      ${shop ? '' : `<label for="bd">Monthly budget (UGX, 0 = no limit)</label><input id="bd" type="number" inputmode="numeric" min="0" step="1000" value="${x.budget}">`}
+      ${shop ? '' : `<label for="bd">Monthly budget (UGX, 0 = no limit)</label><input id="bd" type="text" inputmode="numeric" data-money autocomplete="off" value="${K.num(x.budget)}">`}
       <label class="check-row"><input type="checkbox" id="ad" ${x.role === 'admin' ? 'checked' : ''}> Admin (manages staff and pays statements)</label>
       <p class="error" id="err" role="alert"></p>
       <button class="btn btn-primary btn-block btn-lg" id="sv">Save</button>
       <button class="btn btn-block ${x.active ? 'btn-danger-soft' : ''}" id="rm" style="margin-top:8px">${x.active ? 'Remove from account' : 'Add back'}</button>`);
     const save = async (body) => { try { await K.api(`/business/${d.id}/members/${x.userId}`, body, 'PATCH'); m.close(); after(); } catch (e) { K.$('#err', m.el).textContent = e.message; } };
-    K.$('#sv', m.el).onclick = () => save({ budget: shop ? 0 : +K.$('#bd', m.el).value, role: K.$('#ad', m.el).checked ? 'admin' : 'staff' });
+    const live = K.live(m.el, { bd: K.rule.money({ optional: true }) });
+    K.$('#sv', m.el).onclick = () => live.check() && save({ budget: shop ? 0 : (K.amount(K.$('#bd', m.el).value) || 0), role: K.$('#ad', m.el).checked ? 'admin' : 'staff' });
     K.$('#rm', m.el).onclick = () => save({ active: !x.active });
   }
   function editCompany(d, after) {
@@ -2362,22 +2395,23 @@
     const m = K.modal(`<h2>Pay ${K.esc(d.name)}’s bill</h2><p class="money">${K.ugx(d.balanceDue)}</p><p class="small muted">Paid by MTN or Airtel Mobile Money. The account limit frees up as soon as it’s confirmed.</p>
       <p class="error" id="err" role="alert"></p><button class="btn btn-primary btn-block btn-lg" id="go">Pay with Mobile Money</button>`);
     K.$('#go', m.el).onclick = async () => {
-      try { m.close(); const r = await K.payMomo({ amount: d.balanceDue, title: `Pay ${d.name}’s bill`, saved: S.user.payPhone, send: (x) => K.api(`/business/${d.id}/pay`, x) }); if (r === 'success') { K.toast('Payment received ✅'); after(); } }
+      try { m.close(); const r = await K.payMomo({ amount: d.balanceDue, title: `Pay ${d.name}’s bill`, saved: S.user.payPhone, send: (x) => K.api(`/business/${d.id}/pay`, x) }); if (r === 'success') { K.toast('Payment received'); after(); } }
       catch (e) { K.$('#err', m.el).textContent = e.message; }
     };
   }
   function topUpCompany(d, after) {
     const m = K.modal(`<h2>Top up ${K.esc(d.name)}</h2><p class="small muted">${d.kind === 'merchant' ? 'Deliveries' : 'Staff rides'} are paid from the company wallet. Wallet now: <b>${K.ugx(d.wallet)}</b></p>
       <div class="chips">${[50000, 100000, 200000, 500000].map((a) => `<button class="chip" data-amt="${a}">${K.ugx(a)}</button>`).join('')}</div>
-      <label for="ta">Amount (UGX)</label><input id="ta" type="number" inputmode="numeric" min="1000" step="1000" value="100000">
+      <label for="ta">Amount (UGX)</label><input id="ta" type="text" inputmode="numeric" data-money autocomplete="off" value="100,000">
       <p class="error" id="err"></p><button class="btn btn-primary btn-block btn-lg" id="go">Continue</button>`);
-    m.el.querySelectorAll('[data-amt]').forEach((b) => b.onclick = () => { K.$('#ta', m.el).value = b.dataset.amt; });
+    m.el.querySelectorAll('[data-amt]').forEach((b) => b.onclick = () => { K.fill(K.$('#ta', m.el), b.dataset.amt); });
+    const live = K.live(m.el, { ta: K.rule.money({ min: 1000 }) });
     K.$('#go', m.el).onclick = async () => {
-      const amount = Math.round(+K.$('#ta', m.el).value);
-      if (!(amount >= 1000)) { K.$('#err', m.el).textContent = 'Top up at least UGX 1,000.'; return; }
+      const amount = K.amount(K.$('#ta', m.el).value);
+      if (!live.check()) return;
       m.close();
       const r = await K.payMomo({ amount, title: `Top up ${d.name}`, saved: S.user.payPhone, send: (x) => K.api(`/business/${d.id}/topup`, { amount, ...x }) });
-      if (r === 'success') { K.toast(`${K.ugx(amount)} added to the company wallet ✅`); after(); }
+      if (r === 'success') { K.toast(`${K.ugx(amount)} added to the company wallet`); after(); }
     };
   }
   function editRules(d, after) {
@@ -2479,16 +2513,18 @@
       <p class="error" id="err" role="alert"></p>
       <button class="btn btn-primary btn-block btn-lg" id="sv">Set up school run</button>`);
     let pay = 'cash';
+    const live = K.live(m.el, { ch: K.rule.text('Enter your child’s name.', 2), cp: K.rule.phone({ optional: true, cc: myCc() }) });
     placePicker(K.$('#hmS', m.el), 'Search for home', (p) => { home = p; K.$('#hm', m.el).textContent = p.address; });
     placePicker(K.$('#scS', m.el), 'Search for the school', (p) => { sch = p; K.$('#sc', m.el).textContent = p.address; });
     m.el.querySelectorAll('[data-d]').forEach((b) => b.onclick = () => { const d = +b.dataset.d; days.has(d) ? days.delete(d) : days.add(d); b.classList.toggle('on', days.has(d)); b.setAttribute('aria-pressed', days.has(d)); });
     m.el.querySelectorAll('[data-p]').forEach((b) => b.onclick = () => { pay = b.dataset.p; m.el.querySelectorAll('[data-p]').forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); }); });
     K.$('#sv', m.el).onclick = async () => {
+      if (!live.check()) return;
       const btn = K.$('#sv', m.el); btn.disabled = true;
       try {
         const p = await K.api('/school/plans', { child: K.$('#ch', m.el).value, home, school: sch, days: [...days], morning: K.$('#mo', m.el).value || null, afternoon: K.$('#af', m.el).value || null, contactName: K.$('#cn', m.el).value, contactPhone: K.$('#cp', m.el).value || undefined, payment: pay });
         m.close(); done(p);
-        const ok = K.modal(`<div style="text-align:center"><div style="font-size:2.4rem" aria-hidden="true">🎒</div><h2>${K.esc(p.child)}’s school run is set</h2><p class="muted">Give the school this handover code. The driver must get it from them at the gate.</p><p class="biz-pin big">${K.esc(p.handoverCode)}</p></div>
+        const ok = K.modal(`<div style="text-align:center"><div class="done-ic" aria-hidden="true">${K.ic('check')}</div><h2>${K.esc(p.child)}’s school run is set</h2><p class="muted">Give the school this handover code. The driver must get it from them at the gate.</p><p class="biz-pin big">${K.esc(p.handoverCode)}</p></div>
           <a class="btn btn-primary btn-block btn-lg" target="_blank" rel="noopener" href="${p.contact && p.contact.phone ? waLink(p.contact.phone, schoolMsg(p)) : 'https://wa.me/?text=' + encodeURIComponent(schoolMsg(p))}">${K.ic('msg', 'sm')} Send it to the school on WhatsApp</a><button class="btn btn-block" style="margin-top:8px" data-close>Done</button>`);
         ok.el.querySelector('a').addEventListener('click', () => setTimeout(ok.close, 300));
       } catch (e) { K.$('#err', m.el).textContent = e.message; btn.disabled = false; }
@@ -2503,18 +2539,18 @@
     const pc = S.config.pass, p = S.pass;
     if (!pc || (!pc.enabled && !(p && p.active))) return '';
     if (p && p.active) return `<button class="pass-card on" data-a="pass"><span class="pass-glow" aria-hidden="true"></span><span class="grow"><small>Flytte Pass</small><b>Active until ${dayMonth(p.endsAt)}</b>
-      <span>${p.saved ? `You’ve saved ${K.ugx(p.saved)} so far` : `${pc.percent}% off every ride · free cancels`}</span></span><span class="pass-tick">${K.ic('check', 'sm')}</span></button>`;
+      <span>${p.saved ? `You’ve saved ${K.ugx(p.saved)} so far` : `${pc.percent}% off every ride, with free cancellation`}</span></span><span class="pass-tick">${K.ic('check', 'sm')}</span></button>`;
     return `<button class="pass-card" data-a="pass"><span class="pass-glow" aria-hidden="true"></span><span class="grow"><small>Flytte Pass</small><b>${pc.percent}% off every ride</b>
-      <span>No busy-time prices, free cancels · ${K.ugx(pc.price)} a month</span></span><span class="acct-pill${passBuyable() ? '' : ' soon'}">${passBuyable() ? 'Get it' : 'Soon'}</span></button>`;
+      <span>No busy-time prices and free cancellation, ${K.ugx(pc.price)} a month</span></span><span class="acct-pill${passBuyable() ? '' : ' soon'}">${passBuyable() ? 'Get it' : 'Soon'}</span></button>`;
   }
   async function openPass(onBack) {
     const sp = subPage('Flytte Pass', onBack);
     const pc = S.config.pass;
     const perk = (ic, t, s) => `<div class="pass-perk"><span class="row-ic">${K.ic(ic, 'sm')}</span><span><b>${t}</b><small>${s}</small></span></div>`;
     const draw = (p) => {
-      const perks = `<div class="set-card">${perk('tag', `${pc.percent}% off every ride`, `Up to ${K.ugx(pc.maxDiscount)} a trip, on boda, car and deliveries`)}${perk('chart', 'Never busy-time prices', 'Rain, rush hour, Friday night: you pay the normal price')}${perk('clock', 'Free cancellations', 'Change of plan? No cancellation fee. Flytte still pays your driver')}</div>`;
+      const perks = `<div class="set-card">${perk('tag', `${pc.percent}% off every ride`, `Up to ${K.ugx(pc.maxDiscount)} a trip, on boda, car and deliveries`)}${perk('chart', 'Never busy-time prices', 'Rain, rush hour, Friday night: you pay the standard price')}${perk('clock', 'Free cancellations', 'No cancellation fee. Flytte still pays your driver')}</div>`;
       if (p.active) {
-        sp.body.innerHTML = `<div class="pass-hero on"><small>Flytte Pass</small><h2>You’re a member ✨</h2><p>Active until <b>${new Date(p.endsAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}</b></p>
+        sp.body.innerHTML = `<div class="pass-hero on"><small>Flytte Pass</small><h2>You’re a member</h2><p>Active until <b>${new Date(p.endsAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}</b></p>
             <div class="stats3"><div><b>${K.ugx(p.saved).replace('UGX ', '')}</b><span>Saved (UGX)</span></div><div><b>${p.trips}</b><span>Trips with a saving</span></div><div><b>${Math.max(0, Math.ceil((new Date(p.endsAt) - Date.now()) / 864e5))}</b><span>Days left</span></div></div></div>
           ${perks}
           <div class="set-card list" style="margin-top:14px"><button class="set-row" id="ar" role="switch" aria-checked="${p.autoRenew}"><span class="row-ic">${K.ic('wallet', 'sm')}</span><span class="grow"><b>Renew from my wallet</b><small>${p.autoRenew ? `${K.ugx(pc.price)} on ${dayMonth(p.endsAt)}, if your wallet has it` : 'Off · your pass ends on ' + dayMonth(p.endsAt)}</small></span><span class="set-switch${p.autoRenew ? ' on' : ''}" aria-hidden="true"><i></i></span></button></div>
@@ -2553,13 +2589,13 @@
           m.close();
           const r = await K.payMomo({ amount: pc.price, title: 'Pay for Flytte Pass', saved: S.user.payPhone, send: (x) => K.api('/me/pass/buy', { method: 'momo', ...x }) });
           if (r !== 'success') return;
-          S.pass = await K.api('/me/pass'); K.toast('Flytte Pass is on ✨ Enjoy your rides.', 4000); after && after(S.pass); patchHome('forYou');
+          S.pass = await K.api('/me/pass'); K.toast('Your Flytte Pass is active.', 4000); after && after(S.pass); patchHome('forYou');
           return;
         }
         const out = await K.api('/me/pass/buy', { method, walletPass });
         if (method === 'wallet') S.user.walletBalance -= pc.price;
         S.pass = out.pass || await K.api('/me/pass');
-        m.close(); K.toast('Flytte Pass is on ✨ Enjoy your rides.', 4000); K.haptic && K.haptic('success');
+        m.close(); K.toast('Your Flytte Pass is active.', 4000); K.haptic && K.haptic('success');
         after && after(S.pass); patchHome('forYou');
       } catch (e) { K.$('#err', m.el).textContent = e.message; b.disabled = false; }
     };
@@ -2702,7 +2738,7 @@
         c.getContext('2d').drawImage(img, (img.width - n) / 2, (img.height - n) / 2, n, n, 0, 0, 320, 320);
         URL.revokeObjectURL(url); resolve(c.toDataURL('image/jpeg', 0.8));
       };
-      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Couldn’t read that photo. Try another.')); };
+      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('We couldn’t read this photo. Choose another one.')); };
       img.src = url;
     });
   }
@@ -2713,10 +2749,12 @@
         <div id="codeBox" hidden><label for="cd">6-digit code</label><input id="cd" inputmode="numeric" maxlength="6" autocomplete="one-time-code"></div>
         <p class="error" id="err" role="alert"></p><button class="btn btn-primary btn-block btn-lg" type="submit" id="go">Send code</button></form>`);
     let sentTo = null;
+    const live = K.live(m.el, { np: K.rule.phone({ cc: myCc() }) });
     K.$('#pf', m.el).onsubmit = async (e) => {
       e.preventDefault();
       const err = K.$('#err', m.el), go = K.$('#go', m.el), phone = K.$('#np', m.el).value;
-      err.textContent = ''; go.disabled = true;
+      if (!live.check()) return;
+      err.textContent = ''; go.disabled = true; if (!sentTo || sentTo !== phone) go.textContent = 'Sending code…';
       try {
         if (!sentTo || sentTo !== phone) {
           const ch = (S.config.codeChannels || [])[0] || 'sms';
@@ -2727,7 +2765,7 @@
           saveUser((await K.api('/me/phone', { phone, code: K.$('#cd', m.el).value })).user);
           m.close(); K.toast('Phone number changed'); after && after();
         }
-      } catch (x) { err.textContent = x.message; }
+      } catch (x) { err.textContent = x.message; if (!sentTo) go.textContent = 'Send code'; }
       go.disabled = false;
     };
   }
@@ -2872,7 +2910,7 @@
         catch (e) { K.$('#err', m.el).textContent = e.message; }
       };
     };
-    const label = { lost_item: 'Lost item', wrong_charge: 'Charged the wrong amount', long_route: 'Longer route', driver_behaviour: 'Driver behaviour', safety: 'Safety concern', other: 'Something else' };
+    const label = { lost_item: 'Lost item', wrong_charge: 'Charged the wrong amount', long_route: 'Longer route', driver_behaviour: 'Driver behaviour', safety: 'Safety concern', other: 'Another issue' };
     try {
       const list = await K.api('/me/reports');
       K.$('#reps', sp.body).innerHTML = list.length ? `<div class="set-card list">${list.map((i) => `<div class="set-row" style="cursor:default;align-items:flex-start"><span class="grow"><b>${K.esc(label[i.kind] || 'Report')} · trip #${i.tripId}</b><small>${K.when(i.at)} · ${i.status === 'open' ? 'In review' : 'Resolved'}</small>${i.reply ? `<span class="rep-reply">${K.esc(i.reply)}</span>` : ''}</span></div>`).join('')}</div>`
@@ -3031,7 +3069,7 @@
       <p class="money">${K.ugx(w.balance)}</p>
       ${live ? `<p class="small muted">Top up once with Mobile Money and pay for trips in one tap.</p>
       <div class="chips">${[10000, 20000, 50000, 100000].map((a) => `<button class="chip" data-amt="${a}">${K.ugx(a)}</button>`).join('')}</div>
-      <label for="amt">Amount (UGX)</label><input id="amt" type="number" inputmode="numeric" min="1000" max="2000000" step="500" value="20000">
+      <label for="amt">Amount (UGX)</label><input id="amt" type="text" inputmode="numeric" data-money autocomplete="off" value="20,000">
       <button class="btn btn-primary btn-block btn-lg momo-btn" data-m="momo" style="margin-top:12px"><span class="paylogo momo">${K.momoLogo()}</span><span>Top up with Mobile Money</span></button>
       <p class="tiny muted" style="text-align:center;margin:6px 0 0">MTN MoMo or Airtel Money · you choose next</p>
       ${S.config.cardPayments === false ? '' : `<button class="btn btn-block" data-m="card" style="margin-top:8px">${K.ic('card', 'sm')} Top up with a card</button>`}
@@ -3046,11 +3084,12 @@
           <span class="grow"><b id="bioName">${K.esc(K.walletLock.bioName())}</b><small id="lockSub">${S.user.walletLock ? 'On · pay without typing your PIN on this phone' : 'Pay faster on this phone. Your PIN always works too.'}</small></span>
           <span class="set-switch${S.user.walletLock ? ' on' : ''}" aria-hidden="true"><i></i></span></button></div>
       ${w.transactions.length ? `<h3>History</h3>${w.transactions.map((x) => `<div class="tx"><span>${K.esc(x.note || x.type)}<br><span class="tiny faint">${K.when(x.created_at)}</span></span><span class="${x.amount > 0 ? 'pos' : 'neg'}">${x.amount > 0 ? '+' : ''}${K.ugx(x.amount)}</span></div>`).join('')}` : ''}`;
-    m.el.querySelectorAll('[data-amt]').forEach((b) => b.onclick = () => { K.$('#amt', m.el).value = b.dataset.amt; });
+    m.el.querySelectorAll('[data-amt]').forEach((b) => b.onclick = () => { K.fill(K.$('#amt', m.el), b.dataset.amt); });
+    const amtOk = K.live(m.el, { amt: K.rule.money({ min: 1000, max: 2000000 }) });
     bindWalletLock(m, after);
     m.el.querySelectorAll('[data-m]').forEach((b) => b.onclick = async () => {
-      const amount = Math.round(+K.$('#amt', m.el).value);
-      if (!(amount >= 1000 && amount <= 2000000)) { K.$('#err', m.el).textContent = 'Enter an amount between UGX 1,000 and 2,000,000.'; return; }
+      const amount = K.amount(K.$('#amt', m.el).value);
+      if (!amtOk.check()) return;
       if (b.dataset.m === 'momo') {
         m.close();
         const r = await K.payMomo({ amount, title: 'Top up with Mobile Money', saved: S.user.payPhone, send: (x) => K.api('/wallet/topup', { amount, method: 'momo', ...x }) });
@@ -3079,7 +3118,9 @@
       <label for="ec">Phone number</label><input id="ec" type="tel" placeholder="0772 123456" value="${K.esc(prettyPhone(S.user.emergencyContact || ''))}">
       <p class="error" id="err"></p>
       <button class="btn btn-primary btn-block btn-lg" id="save">Save</button>`);
+    const live = K.live(m.el, { ec: K.rule.phone({ optional: true, cc: myCc() }) });
     K.$('#save', m.el).onclick = async () => {
+      if (!live.check()) return;
       try {
         const out = await K.api('/me', { emergencyContact: K.$('#ec', m.el).value }, 'PATCH');
         S.user = out.user; K.toast('Emergency contact saved'); m.close();
