@@ -58,6 +58,15 @@ const EXE = process.env.CHROME || ['/opt/google/chrome/chrome', '/opt/pw-browser
     // ---- public pages
     const co = await call('/company');
     ok(co.status === 200 && /Flytte Technologies Ltd, trading as Flytte/.test(co.text) && /80020001234567/.test(co.text) && /Plot 12 Kampala Road<br>Kampala/.test(co.text), '/company shows the legal name, registration number and address that are set');
+    {
+      const keep = { ...process.env };
+      Object.assign(process.env, { COMPANY_NAME: 'FLYTTE <TEST> LIMITED', COMPANY_DIRECTORS: "AMINA O'KELLO, Jane McDuff", COMPANY_PHONE: '+256700000401', COMPANY_TIN: '1000000001' });
+      const h = require('../src/company').html('', 'https://flytte.co');
+      process.env = keep;
+      ok(/FLYTTE &lt;TEST&gt; LIMITED/.test(h) && !/<TEST>/.test(h.replace(/<script type="application\/ld\+json">.*?<\/script>/s, '')), 'the legal name is shown exactly as registered, safely');
+      ok(/<li>Amina O&#39;Kello<\/li><li>Jane McDuff<\/li>/.test(h) && /href="tel:\+256700000401">\+256 700 000 401</.test(h) && /1000000001/.test(h), 'directors, tax number and a phone link are shown');
+      ok(/href="\/delete-account"/.test(h) && /href="\/terms"/.test(h) && /href="\/privacy"/.test(h), 'the policies are linked');
+    }
     ok(!/<script src=/.test(co.text) && /"legalName":"Flytte Technologies Ltd"/.test(co.text) && !/Tax identification/.test(co.text), 'as plain HTML with structured data, leaving out what isn’t set');
     for (const p of ['/support', '/delete-account']) { const r = await call(p); ok(r.status === 200 && /<h1>/.test(r.text), `${p} is public`); }
     ok(/flytte\.co\/delete-account/.test((await call('/privacy')).text), 'the privacy policy links to the deletion page');
