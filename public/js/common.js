@@ -587,91 +587,92 @@
   };
   K.momoName = (net) => (net === 'mtn' ? 'MTN MoMo' : net === 'airtel' ? 'Airtel Money' : 'Mobile Money');
   K.momoUssd = (net) => (net === 'mtn' ? '*165#' : net === 'airtel' ? '*185#' : null);
-  // Small marks in each network's colours, for the payment pickers.
+  // The networks' own logos (MTN from mtn.co.ug, Airtel Africa's red mark), used only to show which one is being paid with.
   K.momoLogo = (net) => net === 'mtn'
-    ? '<svg viewBox="0 0 34 34" aria-hidden="true"><rect width="34" height="34" rx="9" fill="#FFCC00"/><ellipse cx="17" cy="17" rx="14" ry="8.8" fill="none" stroke="#111" stroke-width="2"/><text x="17" y="19.9" text-anchor="middle" font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="7.6" fill="#111">MTN</text></svg>'
+    ? '<svg viewBox="0 0 34 34" aria-hidden="true"><rect width="34" height="34" rx="9" fill="#FFCB05"/><path transform="translate(3 10) scale(.04939)" fill="#1D1D1B" d="M283.46,0C126.91,0,0,63.46,0,141.73S126.91,283.46,283.46,283.46,566.93,220,566.93,141.73,440,0,283.46,0Zm0,261.09c-144.19,0-261.08-53.44-261.08-119.36S139.27,22.38,283.46,22.38,544.55,75.81,544.55,141.73,427.66,261.09,283.46,261.09ZM247.72,116.87V94.49h80v22.38h-28.8V189H276.51V116.87Zm176.5-22.38V189H401.84l-40.59-56.25V189H338.88V94.49h22.37l40.59,56.25V94.49ZM142.05,189V94.49h22.38l24.86,38.24,24.86-38.24h22.38V189H214.15V135.53l-17,26.09H181.4l-17-26.09V189Z"/></svg>'
     : net === 'airtel'
-      ? '<svg viewBox="0 0 34 34" aria-hidden="true"><rect width="34" height="34" rx="9" fill="#E40000"/><path d="M13.2 13.6c.9-3.6 6.6-4.6 8.4-1.6 1 1.7-.2 3.4-2 3.9" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/><text x="17" y="25.5" text-anchor="middle" font-family="Arial,sans-serif" font-weight="700" font-size="8.4" fill="#fff" letter-spacing="-.2">airtel</text></svg>'
+      ? '<svg viewBox="0 0 34 34" aria-hidden="true"><rect width="34" height="34" rx="9" fill="#E40000"/><g transform="translate(5 4.9) scale(.314)" fill="#fff"><path d="m 45.31305,52.114374 -4.94125,0.8062 0.0487,17.9475 c 0.0138,4.0238 2.3675,5.92 6.30625,5.9075 0.94625,0 1.835,-0.1825 1.835,-0.1825 l -0.009,-2.9875 c -0.0538,-0.01 -0.4175,-0.01 -0.69375,-0.015 -2.0775,-0.067 -2.49,-1.21 -2.495,-2.5275 l -0.0275,-10.1012 3.18125,-0.01 -0.01,-3.5425 -3.17875,0.01 -0.0163,-5.305 z m 30.56937,21.3862 c -2.0075,-0.1462 -2.43,-1.025 -2.4325,-2.4925 l -0.0537,-18.9987 -4.8275,0.8375 0.0487,17.8637 c 0.01,4.2313 2.31375,6.0388 6.16,6.0275 0.825,0 1.845,-0.1987 1.845,-0.1987 l -0.007,-3.0325 c 0,0 -0.4525,0.014 -0.7325,-0.01 m -48.33,-12.603 0.0362,15.7787 4.915,-0.014 -0.04,-14.855 c 0.64375,-0.6238 2.005,-1.1788 3.29375,-1.235 1.19875,-0.05 1.9775,0.1987 1.9775,0.1987 l 1.3525,-3.06 c -0.53125,-0.2537 -1.79,-0.5787 -3.25125,-0.575 -2.1175,0.01 -5.36625,0.6363 -8.28375,3.7613 m 31.66313,12.638 c -1.3225,0 -2.22,-0.4275 -2.8025,-1.0538 -0.87125,-0.9375 -1.2625,-2.8662 -1.165,-4.91 l 10.3975,-0.029 0,-0.4788 c -0.11,-6.8087 -2.44125,-9.8962 -7.52125,-9.8825 -5.6675,0.016 -7.86375,5.23 -7.8925,10.1363 -0.025,3.0962 1.15,6.2112 3.3025,7.985 1.295,1.0787 3.105,1.67 5.19625,1.665 1.1425,0 2.335,-0.1725 3.41875,-0.5113 2.0825,-0.6525 3.62,-1.7725 3.62,-1.7725 l -1.37125,-2.795 c -0.24125,0.1838 -2.31625,1.6388 -5.1825,1.6463 m -1.08375,-12.7675 c 2.145,-0.01 2.465,2.32 2.4675,3.7637 l -5.215,0.014 c 0.0788,-1.8575 0.84375,-3.7725 2.7475,-3.7775 m -49.778,-3.6008 c -2.305,0.01 -4.3725,0.6638 -6.49625,1.7313 l -0.5425,0.275 1.30375,2.89 0.7325,-0.3475 c 1.49875,-0.68 3.1075,-1.135 4.55,-1.0788 1.745,0.068 2.46375,0.8663 2.46875,2.54 l 0.002,0.9788 -2.85875,0.01 c -4.59375,0.011 -7.44125,2.4575 -7.51375,6.235 0.0113,3.5887 3.015,6.6787 7.17875,6.6662 3.3575,-0.01 6.20125,-1.1112 8.11625,-3.0362 l -0.0263,-10.2488 c -0.015,-4.9912 -3.585,-6.6237 -6.915,-6.6137 m 2.03875,15.915 c -0.47375,0.3337 -1.44375,0.625 -2.5025,0.6275 -1.93875,0.01 -2.81875,-1.4775 -2.79125,-3.21 0.0312,-1.4388 0.9225,-3.0688 3.34375,-3.075 l 1.93375,-0.01 0.0163,5.6625 z m 8.52087,3.601 4.82125,-0.014 -0.0538,-19.2012 -4.81875,0.8 0.0512,18.415 z m 2.3865,-26.8852 c -1.7125,0 -3.10875,1.3838 -3.10125,3.0738 0.002,1.7237 1.3575,3.0712 3.07625,3.065 1.7175,0 3.05875,-1.3538 3.0525,-3.06 0.0263,-0.815 -0.27375,-1.585 -0.84,-2.1625 -0.57375,-0.5938 -1.3525,-0.9188 -2.1875,-0.9163"/><path d="m 57.01467,8.7188745 c -0.81,-2.565 -2.3725,-4.6738 -4.635,-6.2625 -0.265,-0.215 -3.09375,-2.47130005 -8.41375,-2.456300047333 C 39.09842,0.01407445 33.76717,1.9050745 28.11842,5.6325745 l -0.1775,0.1188 -0.0275,0.015 -0.505,0.3187 -0.435,0.2963 c -1.15375,0.7862 -2.2575,1.6375 -3.28375,2.545 -2.38375,2.3199995 -5.1,6.1924995 -4.91875,9.4736995 0.075,1.3963 0.65875,2.53 1.735,3.3688 0.96875,0.7587 2.18,1.1387 3.59,1.1337 2.9025,-0.01 6.075,-1.5937 8.24375,-2.9337 l 0.41,-0.2825 c 0.37875,-0.2475 0.75625,-0.5013 1.1325,-0.7588 l 0.37375,-0.2487 c 3.08125,-2.0788 6.2725,-4.2288 9.86625,-5.49 0.9325,-0.3263 1.7475,-0.4838 2.5,-0.4863 0.37125,0 0.7325,0.036 1.08,0.12 1.09375,0.2488 1.89875,0.8675 2.37875,1.845 0.84,1.7013 0.64875,4.3838 -0.48,6.8425 -1.54125,3.3513 -4.19125,6.655 -7.8825,9.8263 -1.87375,1.61 -3.615,2.8575 -5.1625,3.7062 l -0.13875,0.074 c -0.71875,0.4 -1.5325,0.8462 -2.38875,1.1762 l -0.1175,0.044 c -0.25625,0.096 -0.4725,0.1837 -0.66875,0.2487 -2.3325,0.6325 -2.29375,-0.4562 -1.93625,-1.32 0.1925,-0.4725 0.845,-1.2887 1.6375,-2.1187 0.4325,-0.4388 0.875,-0.8538 1.3325,-1.2838 0.49125,-0.4575 0.995,-0.9287 1.50125,-1.4462 l 0.1125,-0.1088 c 0.6275,-0.635 1.49,-1.5025 1.43625,-2.745 -0.0763,-1.645 -1.7525,-2.6662 -3.3225,-2.7062 l -0.11375,0 c -1.5125,0 -2.9375,0.8925 -3.87,1.64 -0.93125,0.7512 -1.92875,1.8787 -2.58875,2.9375 -0.95375,1.5287 -2.97125,5.4237 -0.9925,8.5287 0.795,1.2425 2.1125,1.87 3.92125,1.865 1.265,0 2.7575,-0.315 4.44125,-0.93 2.51875,-0.92 4.51,-2.185 6.43625,-3.41 l 0.51875,-0.3312 c 2.04,-1.2913 4.0225,-2.7938 6.0725,-4.5925 4.52375,-3.9825 7.23625,-7.8763 8.7825,-12.6375 0.625,-1.9288 1.51125,-5.6875 0.40375,-9.2074995"/></g></svg>'
       : `<svg viewBox="0 0 34 34" aria-hidden="true"><rect width="34" height="34" rx="9" fill="#1F2A44"/><rect x="11" y="7" width="12" height="20" rx="2.6" fill="none" stroke="#fff" stroke-width="2"/><circle cx="17" cy="23.2" r="1.2" fill="#fff"/></svg>`;
 
-  // "Pay with Mobile Money": choose MTN or Airtel, then the number on that network, then send the prompt.
-  // `send({ network, phone })` starts the payment and returns what the server answered; this then shows
-  // "Check your phone". Resolves like K.awaitPayment: 'success' | 'failed' | 'pending' | 'redirect' | null (closed).
+  // A line in someone's money history, in plain words (payment references stay in Flytte's own records).
+  K.txNote = (x) => String(x.note || x.type || '').replace(/ \((?:FLY|KWT)-[^)]*\)/, '').replace(/^Top-up (?:FLY|KWT)-\S+$/, 'Wallet top-up').replace(/^Paid by momo$/, 'Paid by Mobile Money');
+
+  K.momoTile = (net) => `<span class="paylogo ${net || 'momo'}">${K.momoLogo(net)}</span>`;
+  K.momoPair = () => `<span class="pay-duo">${K.momoTile('mtn')}${K.momoTile('airtel')}</span>`;
+
+  // One box for the number: the network shows itself (with its logo) from the first three digits, so nobody
+  // has to choose it. Once complete, it shows the name the number is registered to, so a typo is caught.
+  K.momoField = (id) => `<label for="${id}">Mobile Money number</label>
+    <div class="momo-field"><span class="momo-tag" data-tag>${K.momoPair()}</span><input id="${id}" type="tel" inputmode="tel" autocomplete="tel" placeholder="0772 123456" aria-describedby="${id}-hint"></div>
+    <p class="small muted momo-hint" id="${id}-hint" role="status">MTN and Airtel numbers both work.</p>
+    <p class="small momo-who" data-who aria-live="polite" hidden></p>`;
+  K.bindMomoField = (root, id, saved) => {
+    const inp = K.$('#' + id, root), hint = K.$(`#${id}-hint`, root), tag = K.$('[data-tag]', root), who = K.$('[data-who]', root);
+    let asked = '', timer = null, shown;
+    const local = () => inp.value.replace(/\D/g, '').replace(/^(00)?256/, '').replace(/^0/, '');
+    const netOf = (d) => (/^7[678]/.test(d) ? 'mtn' : /^7[045]/.test(d) ? 'airtel' : null);
+    const lookup = (phone) => {
+      if (phone === asked) return;
+      asked = phone; clearTimeout(timer); who.hidden = true; who.classList.remove('error');
+      if (!phone) return;
+      timer = setTimeout(async () => {
+        let r = null;
+        try { r = await K.api('/payments/momo-name', { phone }); } catch {}
+        if (asked !== phone || !r) return;
+        if (r.invalid) { who.textContent = 'This number isn’t registered for Mobile Money. Check it before sending.'; who.classList.add('error'); who.hidden = false; }
+        else if (r.name) { who.innerHTML = `${K.ic('check', 'sm')}<span><span>Registered to</span> <b>${K.esc(r.name)}</b></span>`; who.hidden = false; }
+      }, 350);
+    };
+    // `final`: they have left the box or pressed the button, so say what is wrong.
+    const check = (final) => {
+      const d = local(), net = netOf(d), good = !!net && /^7\d{8}$/.test(d);
+      if (net !== shown) { shown = net; tag.innerHTML = net ? K.momoTile(net) : K.momoPair(); tag.parentNode.classList.toggle('one', !!net); }
+      const bad = good || (!final && d.length < 9) ? '' : !d ? 'Enter a Mobile Money number.' : d.length < 9 ? 'This number is too short. Check that all the digits are there.' : 'Enter an MTN (076, 077, 078) or Airtel (070, 074, 075) number.';
+      hint.textContent = bad || (net ? K.momoName(net) : 'MTN and Airtel numbers both work.');
+      hint.classList.toggle('error', !!bad); inp.classList.toggle('bad', !!bad);
+      if (bad) inp.setAttribute('aria-invalid', 'true'); else inp.removeAttribute('aria-invalid');
+      lookup(good ? '+256' + d : '');
+      return good ? { network: net, phone: '+256' + d } : null;
+    };
+    if (K.momoNet(saved)) inp.value = K.prettyPhone(saved);
+    inp.addEventListener('input', () => check(false));
+    inp.addEventListener('blur', () => setTimeout(() => { if (inp.isConnected && document.activeElement !== inp && inp.value.trim()) { const v = check(true); if (v) inp.value = K.prettyPhone(v.phone); } }, 180));
+    check(false);
+    return { value: () => { const v = check(true); if (!v) inp.focus(); return v; } };
+  };
+
+  // "Pay with Mobile Money": check the number, press Pay, approve on the phone.
+  // `send({ network, phone })` starts the payment and returns what the server answered; this then shows the
+  // wait. Resolves like K.awaitPayment: 'success' | 'failed' | 'pending' | 'redirect' | null (closed).
   K.payMomo = function ({ amount, title, saved, send }) {
     return new Promise((resolve) => {
-      let net = K.momoNet(saved), settled = false;
-      const NET = { mtn: { re: /^7[678]\d{7}$/, eg: '0772 123456', hint: 'MTN numbers start with 076, 077 or 078' }, airtel: { re: /^7[045]\d{7}$/, eg: '0701 234567', hint: 'Airtel numbers start with 070, 074 or 075' } };
+      let settled = false;
+      const label = amount ? `Pay ${K.ugx(amount)}` : 'Send payment request';
       const m = K.modal(`<h2>${K.esc(title || 'Pay with Mobile Money')}</h2>
-        ${amount ? `<p class="money" style="margin:2px 0 10px">${K.ugx(amount)}</p>` : ''}
-        <p class="set-h" style="margin:4px 0 8px">Choose your network</p>
-        <div class="momo-nets" role="radiogroup" aria-label="Mobile Money network">
-          ${['mtn', 'airtel'].map((n) => `<button type="button" class="momo-net" data-net="${n}" role="radio" aria-checked="${net === n}"><span class="paylogo ${n}">${K.momoLogo(n)}</span><b>${n === 'mtn' ? 'MTN MoMo' : 'Airtel Money'}</b></button>`).join('')}
-        </div>
-        <div id="numBox" ${net ? '' : 'hidden'}>
-          <label for="momoNum" id="numLbl"></label>
-          <input id="momoNum" type="tel" inputmode="tel" autocomplete="tel" placeholder="">
-          <p class="small muted" id="numHint" style="margin:6px 0 0"></p>
-          <p class="small momo-who" id="numName" aria-live="polite" hidden></p>
-        </div>
+        ${amount ? `<p class="money" style="margin:2px 0 6px">${K.ugx(amount)}</p>` : ''}
+        ${K.momoField('momoNum')}
         <p class="error" id="err" role="alert"></p>
-        <button class="btn btn-primary btn-block btn-lg" id="go" ${net ? '' : 'disabled'}>Send payment prompt</button>
-        <p class="tiny faint" style="text-align:center;margin-top:8px">You approve it on your phone with your Mobile Money PIN.</p>`,
+        <button class="btn btn-primary btn-block btn-lg" id="go">${label}</button>
+        <p class="pay-safe">${K.ic('lock', 'sm')}<span>You’ll approve on your phone with your Mobile Money PIN. Flytte never asks for that PIN.</span></p>`,
       { onClose: () => { if (!settled) { settled = true; resolve(null); } } });
-      const inp = K.$('#momoNum', m.el), hint = K.$('#numHint', m.el), err = K.$('#err', m.el), go = K.$('#go', m.el), who = K.$('#numName', m.el);
-      // Once the number is complete, show the name Mobile Money has for it, so a typo is caught before the prompt.
-      let asked = '', whoTimer = null;
-      const lookup = (phone) => {
-        if (phone === asked) return;
-        asked = phone; clearTimeout(whoTimer); who.hidden = true; who.classList.remove('error');
-        if (!phone) return;
-        whoTimer = setTimeout(async () => {
-          let r = null;
-          try { r = await K.api('/payments/momo-name', { phone }); } catch {}
-          if (asked !== phone || !r) return;
-          if (r.invalid) { who.textContent = 'This number isn’t registered for Mobile Money. Check it before sending.'; who.classList.add('error'); who.hidden = false; }
-          else if (r.name) { who.innerHTML = `${K.ic('check', 'sm')}<span>Registered to <b>${K.esc(r.name)}</b></span>`; who.hidden = false; }
-        }, 350);
-      };
-      const digits = () => inp.value.replace(/\D/g, '').replace(/^256/, '').replace(/^0/, '');
-      const check = () => {
-        if (!net) return false;
-        const d = digits(), okNet = NET[net].re.test(d), other = net === 'mtn' ? 'airtel' : 'mtn';
-        hint.textContent = !d ? NET[net].hint : okNet ? `${K.momoName(net)} · ${K.prettyPhone('+256' + d)}` : d.length >= 9 && NET[other].re.test(d) ? `That’s an ${K.momoName(other)} number. Choose ${other === 'mtn' ? 'MTN' : 'Airtel'} above, or enter your ${net === 'mtn' ? 'MTN' : 'Airtel'} number.` : d.length >= 9 ? NET[net].hint : '';
-        hint.classList.toggle('error', d.length >= 9 && !okNet);
-        go.disabled = !okNet;
-        lookup(okNet ? '+256' + d : '');
-        return okNet;
-      };
-      const pickNet = (n) => {
-        net = n;
-        m.el.querySelectorAll('[data-net]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.net === n)));
-        K.$('#numBox', m.el).hidden = false;
-        K.$('#numLbl', m.el).textContent = `Your ${n === 'mtn' ? 'MTN' : 'Airtel'} number`;
-        inp.placeholder = NET[n].eg;
-        if (K.momoNet(saved) === n && !inp.value) inp.value = K.prettyPhone(saved);
-        else if (K.momoNet(inp.value) && K.momoNet(inp.value) !== n) inp.value = K.momoNet(saved) === n ? K.prettyPhone(saved) : '';
-        err.textContent = ''; check();
-        setTimeout(() => inp.focus({ preventScroll: true }), 50);
-      };
-      m.el.querySelectorAll('[data-net]').forEach((b) => b.onclick = () => pickNet(b.dataset.net));
-      if (net) pickNet(net);
-      inp.oninput = check;
+      const field = K.bindMomoField(m.el, 'momoNum', saved), err = K.$('#err', m.el), go = K.$('#go', m.el);
       go.onclick = async () => {
-        if (!check()) return;
-        go.disabled = true; go.innerHTML = '<span class="spin"></span> Sending…'; err.textContent = '';
+        const v = field.value(); if (!v) return;
+        const free = K.busy(go, 'Sending the request…'); err.textContent = '';
         let out;
-        try { out = await send({ network: net, phone: '+256' + digits() }); }
-        catch (e) { err.textContent = e.message; go.disabled = false; go.textContent = 'Send payment prompt'; return; }
+        try { out = await send(v); }
+        catch (e) { err.textContent = e.message; free(); return; }
         settled = true; m.close();
-        resolve(await K.awaitPayment(out));
+        const r = await K.awaitPayment(out, { retry: true });
+        resolve(r === 'retry' ? await K.payMomo({ amount, title, saved: v.phone, send }) : r);
       };
     });
   };
 
   // After a payment is started: a Flutterwave link opens its checkout; a Mobile Money prompt (Relworx)
-  // shows "Check your phone" and waits for the payer to approve. Resolves 'success', 'failed', 'pending'
-  // (still waiting when they closed it) or 'redirect'.
-  K.awaitPayment = function (out) {
+  // shows the steps and waits for the payer to approve. Resolves 'success', 'failed', 'pending'
+  // (still waiting when they closed it), 'redirect', or 'retry' (they pressed Try again; only if `retry` is set).
+  K.awaitPayment = function (out, { retry = false } = {}) {
     if (!out) return Promise.resolve('failed');
     // In the store apps the pages are packed inside, so a card page's return to flytte.co can't land back
     // here: open it in a sheet over the app and wait for the payment like a Mobile Money prompt.
@@ -681,43 +682,59 @@
     else if (!out.pending) return Promise.resolve('success');
     const net = card ? null : K.momoNet(out.phone);
     return new Promise((resolve) => {
-      let done = false, timer = null;
+      let done = false, answer = null, timer = null, clock = null;
       const started = Date.now();
-      const m = card ? K.modal(`<div class="momo-wait" aria-live="polite">
+      const m = card ? K.modal(`<div class="momo-wait" data-wait aria-live="polite">
           <h2>Finish paying by card</h2>
           <p class="muted">Enter your card details on the secure payment page. This updates by itself once the payment goes through.</p>
-          <p class="small muted" id="mwState"><span class="spin"></span> Waiting for the card payment…</p>
+          <p class="small muted" id="mwState"><span class="spin"></span> <span>Waiting for the card payment…</span></p>
           <button class="btn btn-block" data-reopen style="margin-top:6px">Open the card page again</button>
         </div>
-        <button class="btn btn-block" data-close style="margin-top:6px">Close</button>`, { onClose: () => finish(null) }) : K.modal(`<div class="momo-wait" aria-live="polite">
+        <button class="btn btn-block" data-close style="margin-top:6px">Close</button>`, { onClose: () => finish(null) }) : K.modal(`<div class="momo-wait" data-wait>
           <div class="momo-phone" aria-hidden="true"><span class="momo-mark">${K.momoLogo(net)}</span><i></i></div>
-          <h2>Check your phone</h2>
-          <p class="muted">We sent ${net ? 'an' : 'a'} ${K.momoName(net)} prompt for <b>${K.ugx(out.amount)}</b> to <b>${K.esc(K.prettyPhone(out.phone))}</b>. Enter your PIN on your phone to approve it.</p>
-          <p class="small muted" id="mwState"><span class="spin"></span> Waiting for you to approve…</p>
+          <h2>Approve on your phone</h2>
+          <p class="money" style="margin:2px 0 14px">${K.ugx(out.amount)}</p>
+          <ol class="pay-steps">
+            <li class="ok"><span>Request sent to</span> <b>${K.esc(K.prettyPhone(out.phone))}</b></li>
+            <li class="now" aria-current="step"><span>Enter your Mobile Money PIN on that phone</span></li>
+            <li><span>Payment confirmed here</span></li>
+          </ol>
+          <p class="small muted" id="mwState" role="status"><span class="spin"></span> <span>Waiting for your approval</span> <span class="mw-time" id="mwTime" aria-hidden="true">0:00</span></p>
           <p class="small muted wait-help">${K.momoUssd(net) ? `No prompt yet? Dial ${K.momoUssd(net)} and check your pending approvals.` : 'No prompt yet? Check your Mobile Money menu for pending approvals.'}</p>
         </div>
         <button class="btn btn-block" data-close style="margin-top:6px">Close</button>`, { onClose: () => finish(null) });
       const reopen = K.$('[data-reopen]', m.el);
       if (reopen) reopen.onclick = () => (K.openPage || ((u) => window.open(u, '_blank')))(out.link);
+      clock = setInterval(() => {
+        const el = K.$('#mwTime', m.el); if (!el) { clearInterval(clock); return; }
+        const s = Math.floor((Date.now() - started) / 1000); el.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+      }, 1000);
+      const stop = () => { done = true; clearTimeout(timer); clearInterval(clock); document.removeEventListener('visibilitychange', back); if (card && K.closePage) K.closePage(); };
       const finish = (result) => {
-        if (done) return; done = true; clearTimeout(timer);
-        if (card && result && K.closePage) K.closePage();
-        if (result) m.close();
-        resolve(result || 'pending');
+        if (answer) { resolve(answer); return; }   // closed after a clear answer was shown
+        if (done) return;
+        stop(); resolve(result || 'pending');
         if (!result) K.toast('We’ll keep checking. This updates when the payment is approved.', 5000);
+      };
+      const box = K.$('[data-wait]', m.el);
+      const success = () => {
+        stop(); answer = 'success'; K.haptic && K.haptic('success');
+        box.innerHTML = `<div class="pay-result ok" aria-hidden="true">${K.ic('check')}</div><h2 role="status">Payment received</h2>${out.amount ? `<p class="money" style="margin:2px 0 6px">${K.ugx(out.amount)}</p>` : ''}`;
+        setTimeout(() => m.close(), 1300);
+      };
+      const failed = (message) => {
+        stop(); answer = 'failed';
+        box.innerHTML = `<div class="pay-result no" aria-hidden="true">${K.ic('x')}</div><h2>Payment not completed</h2><p class="muted" role="alert">${K.esc(message || 'The payment didn’t go through.')}</p>
+          ${retry ? '<button class="btn btn-primary btn-block btn-lg" data-retry>Try again</button>' : ''}`;
+        const b = K.$('[data-retry]', box); if (b) { b.onclick = () => { answer = 'retry'; m.close(); }; b.focus(); }
       };
       const tick = async () => {
         if (done) return;
         let s = null;
         try { s = await K.api('/payments/' + encodeURIComponent(out.tx_ref) + '/status'); } catch {}
         if (done) return;
-        if (s && s.status === 'successful') { K.haptic && K.haptic(); return finish('success'); }
-        if (s && s.status === 'failed') {
-          const st = K.$('#mwState', m.el);
-          if (st) st.innerHTML = `<span class="error">${K.esc(s.message || 'The payment didn’t go through.')}</span>`;
-          if (card && K.closePage) K.closePage();
-          done = true; resolve('failed'); return;
-        }
+        if (s && s.status === 'successful') return success();
+        if (s && s.status === 'failed') return failed(s.message);
         if (Date.now() - started > 4 * 60e3) {
           const st = K.$('#mwState', m.el);
           if (st) st.textContent = 'Still waiting. If you’ve approved it, this updates automatically within a few minutes.';
@@ -730,8 +747,6 @@
       // background). Check again the moment Flytte is back on screen, so the answer shows at once.
       const back = () => { if (document.visibilityState === 'visible' && !done) { clearTimeout(timer); tick(); } };
       document.addEventListener('visibilitychange', back);
-      const unwatch = () => document.removeEventListener('visibilitychange', back);
-      const doneWatch = setInterval(() => { if (done) { unwatch(); clearInterval(doneWatch); } }, 1000);
     });
   };
 
@@ -1211,7 +1226,7 @@
         <label for="mk">Make and model</label><input id="mk" name="vehicleMake" autocomplete="off"><div data-makes></div>
         <label for="co">Colour</label><input id="co" name="vehicleColor" autocomplete="off">${K.picks(K.COLOURS, 'co', 'Common colours')}
         <label for="lc">Driving permit number</label><input id="lc" name="licenseNo" autocapitalize="characters" autocomplete="off" required>
-        <p class="payto" id="payTo">${K.ic('wallet', 'sm')}<span>Earnings are paid to <b class="nowrap">${K.esc(K.prettyPhone(draft.e164))}</b> on Mobile Money.</span><button type="button" class="link-btn" id="mmToggle">Change</button></p>
+        <p class="payto" id="payTo">${K.momoNet(draft.e164) ? K.momoTile(K.momoNet(draft.e164)) : K.ic('wallet', 'sm')}<span>Earnings are paid to <b class="nowrap">${K.esc(K.prettyPhone(draft.e164))}</b> on Mobile Money.</span><button type="button" class="link-btn" id="mmToggle">Change</button></p>
         <div id="mmWrap" hidden><label for="mm">Mobile Money number for earnings</label><input id="mm" name="momoNumber" type="tel" inputmode="tel" placeholder="0772 123456"></div>
         </div>
         <p class="error" role="alert"></p>

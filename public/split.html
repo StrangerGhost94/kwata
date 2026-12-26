@@ -28,7 +28,7 @@
   <a class="split-brand" href="/about">
     <svg class="fl-mark" width="12.7" height="24" viewBox="0 0 76.82 145.05" aria-hidden="true"><path class="f1" fill="#073B42" d="M76.82 0V21.29C76.82 27.37 73.58 32.99 68.31 36.03L26.95 59.91C23.05 62.16 7.5 68.5 0 86.42V57.23C0 49.27 4.25 41.9 11.15 37.92L26.95 28.8Z"/><path class="f2" fill="#0E6E73" d="M68.7 52.48V72.14C68.7 79.23 64.92 85.78 58.78 89.33L38.18 101.22C31.23 105.24 26.95 112.65 26.95 120.68V145.05H0V116.04C0 101.26 7.89 87.6 20.69 80.2L26.95 76.59Z"/></svg><span class="fl-word">flytte</span></a>
   <div class="split-card" id="card" aria-live="polite"><i class="sk" style="width:70%;height:22px"></i><i class="sk" style="width:90%;height:12px;margin-top:12px"></i></div>
-  <p class="tiny muted" style="text-align:center;margin-top:16px">Payments are handled securely by Flutterwave. Flytte never sees your PIN.</p>
+  <p class="tiny muted" style="text-align:center;margin-top:16px">You approve the payment on your own phone. Flytte never asks for your Mobile Money PIN.</p>
 </main>
 <script>
 (function () {
@@ -39,8 +39,9 @@
   const RIDE = { boda: 'boda ride', car: 'car ride', comfort: 'Comfort ride', airport: 'airport ride', parcel: 'parcel delivery' };
   const outcome = new URLSearchParams(location.search).get('payment');
 
+  const OK = '<path d="M5 12.5l4.5 4.5L19 7.5"/>', NO = '<path d="M7 7l10 10M17 7L7 17"/>', WAIT = '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>';
   function done(icon, title, text) {
-    card.innerHTML = `<div class="split-done"><div class="big" aria-hidden="true">${icon}</div><h2>${esc(title)}</h2><p class="muted">${esc(text)}</p></div>`;
+    card.innerHTML = `<div class="split-done"><div class="pay-result ${icon === OK ? 'ok' : icon === NO ? 'no' : ''}" aria-hidden="true"><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">${icon}</svg></div><h2>${esc(title)}</h2><p class="muted">${esc(text)}</p></div>`;
   }
 
   async function load() {
@@ -48,12 +49,12 @@
     try {
       const r = await fetch('/api/split/' + encodeURIComponent(token));
       s = await r.json();
-      if (!r.ok) return done('🔗', 'Link not found', s.error || 'This link isn’t valid any more.');
-    } catch { return done('📶', 'No connection', 'Check your data or Wi-Fi and open the link again.'); }
-    if (outcome === 'success') return done('✅', 'Thank you', `You’ve paid your share. ${s.name} has been told.`);
-    if (outcome === 'pending') return done('⏳', 'Payment is being confirmed', 'If you approved it on your phone, it will be confirmed in a few minutes. You don’t need to pay again.');
-    if (!s.open) return done('🙌', 'All paid', `Everyone has paid their share of ${s.name}’s ride. Thank you.`);
-    if (!s.payments) return done('🕒', 'Not available yet', 'Paying by Mobile Money isn’t available yet. Settle up with your friend directly.');
+      if (!r.ok) return done(NO, 'Link not found', s.error || 'This link isn’t valid any more.');
+    } catch { return done(NO, 'No connection', 'Check your data or Wi-Fi and open the link again.'); }
+    if (outcome === 'success') return done(OK, 'Thank you', `You’ve paid your share. ${s.name} has been told.`);
+    if (outcome === 'pending') return done(WAIT, 'Payment is being confirmed', 'If you approved it on your phone, it will be confirmed in a few minutes. You don’t need to pay again.');
+    if (!s.open) return done(OK, 'All paid', `Everyone has paid their share of ${s.name}’s ride. Thank you.`);
+    if (!s.payments) return done(WAIT, 'Not available yet', 'Paying by Mobile Money isn’t available yet. Settle up with your friend directly.');
     const left = s.people - 1 - s.paid;
     card.innerHTML = `
       <h1 style="font-size:1.35rem;margin:0">${esc(s.name)} asked you to split a Flytte ${esc(RIDE[s.service] || 'ride')}</h1>
@@ -63,11 +64,16 @@
       ${outcome === 'failed' ? '<p class="error">The payment didn’t go through. You can try again.</p>' : ''}
       <form id="f" novalidate>
         <label for="nm">Your name</label><input id="nm" name="name" autocomplete="name" required>
-        <label for="ph">Mobile Money number (MTN or Airtel)</label><input id="ph" name="phone" type="tel" inputmode="tel" placeholder="0772 123456" autocomplete="tel" required>
+        <label for="ph">Mobile Money number</label><div class="momo-field"><span class="momo-tag"><span class="pay-duo"><img id="lm" src="/img/mtn.svg" alt="MTN" width="34" height="34"><img id="la" src="/img/airtel.svg" alt="Airtel" width="34" height="34"></span></span><input id="ph" name="phone" type="tel" inputmode="tel" placeholder="0772 123456" autocomplete="tel" required></div>
         <p class="error" id="err" role="alert"></p>
         <button class="btn btn-primary btn-block btn-lg" type="submit">Pay ${ugx(s.share)} with Mobile Money</button>
       </form>`;
     const f = document.getElementById('f');
+    // The network shows itself from the first digits.
+    f.phone.oninput = () => {
+      const d = f.phone.value.replace(/\D/g, '').replace(/^256/, '').replace(/^0/, ''), m = /^7[678]/.test(d), a = /^7[045]/.test(d);
+      document.getElementById('lm').hidden = a; document.getElementById('la').hidden = m; f.querySelector('.momo-field').classList.toggle('one', m || a);
+    };
     f.onsubmit = async (e) => {
       e.preventDefault();
       const err = document.getElementById('err'), btn = f.querySelector('button');
@@ -78,21 +84,21 @@
         if (!r.ok) throw new Error(out.error || 'Something went wrong. Try again.');
         if (out.link) { location.href = out.link; return; }
         if (out.pending) {
-          card.innerHTML = `<div class="split-done" aria-live="polite"><div class="big" aria-hidden="true">📱</div><h2>Check your phone</h2>
+          card.innerHTML = `<div class="split-done" aria-live="polite"><div class="momo-phone" aria-hidden="true"><span class="momo-mark"><img src="/img/${/^(\+?256|0)?7[678]/.test(String(out.phone || f.phone.value).replace(/[^\d+]/g, '')) ? 'mtn' : 'airtel'}.svg" width="44" height="44" alt=""></span><i></i></div><h2>Approve on your phone</h2>
             <p class="muted">Enter your Mobile Money PIN to approve ${ugx(out.amount)}.</p><p class="small muted" id="st">Waiting for you to approve…</p>
             <p class="tiny muted">No prompt? Dial *165# (MTN) or *185# (Airtel) and check Approvals.</p></div>`;
           const t0 = Date.now();
           const tick = async () => {
             let r = null;
             try { r = await fetch('/api/payments/' + encodeURIComponent(out.tx_ref) + '/status').then((x) => x.json()); } catch {}
-            if (r && r.status === 'successful') return done('✅', 'Thank you', `You’ve paid your share. ${s.name} has been told.`);
-            if (r && r.status === 'failed') return done('❌', 'Payment didn’t go through', (r.message || 'Check your balance and PIN.') + ' Open the link again to retry.');
+            if (r && r.status === 'successful') return done(OK, 'Thank you', `You’ve paid your share. ${s.name} has been told.`);
+            if (r && r.status === 'failed') return done(NO, 'Payment didn’t go through', (r.message || 'Check your balance and PIN.') + ' Open the link again to retry.');
             setTimeout(tick, Date.now() - t0 > 4 * 60e3 ? 10000 : 3000);
           };
           setTimeout(tick, 3000);
           return;
         }
-        done('✅', 'Thank you', `You’ve paid your share. ${s.name} has been told.`);
+        done(OK, 'Thank you', `You’ve paid your share. ${s.name} has been told.`);
       } catch (x) { err.textContent = x.message; btn.disabled = false; btn.textContent = `Pay ${ugx(s.share)} with Mobile Money`; }
     };
   }

@@ -18,6 +18,7 @@ const mock = http.createServer((req, res) => {
   req.on('end', () => {
     const u = new URL(req.url, 'http://x'), send = (j) => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(j)); };
     if (u.pathname.endsWith('/request-payment')) { const b = JSON.parse(body), id = 'r' + sent.length; tx.set(id, { ...b, status: 'pending' }); sent.push(id); return send({ success: true, internal_reference: id }); }
+    if (u.pathname.endsWith('/validate')) return send({ success: true, customer_name: 'MOSES OKELLO' });
     const t = tx.get(u.searchParams.get('internal_reference'));
     send(t ? { success: true, status: t.status, customer_reference: t.reference, currency: 'UGX', amount: t.amount } : { success: false });
   });
@@ -72,6 +73,38 @@ const mock = http.createServer((req, res) => {
   ok(/Received UGX [\d,]+ in cash\?/.test(await dp.textContent('.modal')), 'the driver confirms cash with one short question');
   await dp.click('#yes'); await rp.waitForSelector('#pay', { state: 'detached', timeout: 10000 });
   ok((await api('/trips/unpaid', null, rider.token)) === null, 'and the rider owes nothing');
+
+  // 3. Paying from scratch (a wallet top-up): the number is checked, a declined payment can be tried again, then paid.
+  if (await rp.$('#rate')) await rp.click('#rate'); await sleep(500);
+  for (const lang of ['en', 'lg', 'sw']) {
+    const was = sent.length;
+    const p = await open('rider', rider, '/rider');
+    if (lang !== 'en') { await p.evaluate((l) => localStorage.setItem('flytte_lang', l), lang); await p.reload(); }
+    await p.waitForSelector('[data-tab="account"]', { timeout: 20000 }); await sleep(2500);
+    await p.click('[data-tab="account"]'); await p.click('[data-a="pay"]'); await p.waitForSelector('#momoCh'); await shot(p, `m-methods-${lang}`);
+    if (lang === 'en') {
+      await p.click('#momoCh'); await p.fill('#mmNum', '0752 123456'); await p.click('#sv'); await p.waitForSelector('#mmNum', { state: 'detached' });
+      const all = (await p.locator('.pay-item').allTextContents()).join(' ');
+      ok(/Airtel Money/.test(all) && /752 ?123 ?456/.test(all) && await p.$('.pay-item .paylogo.airtel'), 'the saved Mobile Money number can be changed, and shows with its network');
+    }
+    await p.click('#top'); await p.waitForSelector('#amt'); await shot(p, `m-wallet-${lang}`);
+    await p.click('[data-m="momo"]'); await p.waitForSelector('#momoNum');
+    await p.fill('#momoNum', '0772 12'); await p.click('#go'); await sleep(250);
+    const note = await p.textContent('#momoNum-hint');
+    ok(sent.length === was && note.length > 10 && (lang === 'en') === /too short/.test(note), `${lang}: a short number is explained, and nothing is sent (${note})`);
+    await shot(p, `m-short-${lang}`);
+    await p.fill('#momoNum', '0772 123456'); await p.waitForSelector('[data-who]:not([hidden])');
+    ok(/Moses/i.test(await p.textContent('[data-who]')) && await p.$('[data-tag] .paylogo.mtn') && !(await p.$('[data-tag] .pay-duo')), `${lang}: an MTN number shows MTN’s logo and the registered name`);
+    await shot(p, `m-number-${lang}`);
+    await p.click('#go'); await p.waitForSelector('.pay-steps'); await sleep(1200); await shot(p, `m-wait-${lang}`);
+    tx.get(sent[was]).status = 'failed'; await p.waitForSelector('[data-retry]', { timeout: 12000 }); await shot(p, `m-declined-${lang}`);
+    await p.click('[data-retry]'); await p.waitForSelector('#momoNum');
+    ok(/772 ?123 ?456/.test(await p.inputValue('#momoNum')), `${lang}: after a declined payment, Try again keeps the number`);
+    await p.click('#go'); await p.waitForSelector('.pay-steps'); tx.get(sent[was + 1]).status = 'success';
+    await p.waitForSelector('.pay-result.ok', { timeout: 12000 }); await shot(p, `m-paid-${lang}`);
+    await p.waitForSelector('.pay-result', { state: 'detached', timeout: 6000 }); ok(sent.length === was + 2, `${lang}: paid, and the window closes by itself`);
+    await p.context().close();
+  }
 
   for (const w of [390, 1280]) {
     const p = await open('admin', admin, '/admin#performance', w); await p.waitForSelector('.perf', { timeout: 15000 }); await sleep(300);
