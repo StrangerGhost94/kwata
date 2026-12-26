@@ -50,7 +50,7 @@ function shell({ bio }) {
     const p = await c.newPage(); p.on('pageerror', (e) => errs.push(e.message));
     await p.addInitScript(shell, opts);
     await p.addInitScript((s) => { localStorage.setItem('flytte_rider', s); localStorage.setItem('flytte_opened', String(Date.now())); localStorage.setItem('flytte_onboarded', '1'); localStorage.setItem('flytte_loc_asked', '1'); }, JSON.stringify(user));
-    await p.goto(BASE + '/'); await p.waitForSelector('#whereBtn', { timeout: 20000 }); await p.waitForTimeout(800);
+    await p.goto(BASE + '/rider'); await p.waitForSelector('#whereBtn', { timeout: 20000 }); await p.waitForTimeout(800);
     return p;
   }
 

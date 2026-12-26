@@ -8,7 +8,7 @@
 //   so they're served straight from the phone ("cache first") with no network wait.
 //   A new deploy has new ?v= links, so the new files are fetched once and kept.
 // - Maps, payments and live data are never cached.
-const VERSION = 'flytte-v106';
+const VERSION = 'flytte-v107';
 const ASSETS = 'flytte-assets';        // versioned js/css; kept across releases, trimmed below
 const SHELL = [
   '/offline.html', '/socket.io/socket.io.js', '/fonts/inter-latin-wght-normal.woff2', '/fonts/plus-jakarta-sans-latin-wght-normal.woff2',
@@ -68,7 +68,8 @@ self.addEventListener('fetch', (e) => {
       const net = (async () => {
         const pre = e.preloadResponse && await e.preloadResponse;
         const res = pre || await fetch(req);
-        if (res.ok) { const copy = res.clone(); caches.open(VERSION).then((c) => c.put(new URL(req.url).pathname, copy)); }
+        // The front page is for visitors: "/" saved on the phone is always the rider app.
+        if (res.ok && res.headers.get('X-Flytte-Page') !== 'home') { const copy = res.clone(); caches.open(VERSION).then((c) => c.put(new URL(req.url).pathname, copy)); }
         return res;
       })();
       const saved = await caches.match(new URL(req.url).pathname);

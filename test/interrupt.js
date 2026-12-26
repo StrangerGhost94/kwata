@@ -38,7 +38,7 @@ async function askCode(p, phone) {
 
   // ---- 1. Leaving to copy the code: the page is closed meanwhile, reopening goes back to the code
   {
-    const { c, p } = await fresh('/');
+    const { c, p } = await fresh('/rider');
     await p.waitForSelector('#ph', { timeout: 20000 });
     const phone = '078' + rnd().slice(1);
     const code = await askCode(p, phone);
@@ -56,7 +56,7 @@ async function askCode(p, phone) {
 
   // ---- 2. Old code step is not brought back after the code has run out
   {
-    const { c, p } = await fresh('/', () => localStorage.setItem('flytte_code_rider', JSON.stringify({ phone: '0781234567', e164: '+256781234567', channel: 'sms', resendAt: 0, at: Date.now() - 6 * 60e3 })));
+    const { c, p } = await fresh('/rider', () => localStorage.setItem('flytte_code_rider', JSON.stringify({ phone: '0781234567', e164: '+256781234567', channel: 'sms', resendAt: 0, at: Date.now() - 6 * 60e3 })));
     await p.waitForSelector('#ph, #otp', { timeout: 20000 });
     ok(!!(await p.$('#ph')) && !(await p.$('#otp')), 'a code step older than 5 minutes opens on the number screen instead');
     await c.close();
@@ -84,7 +84,7 @@ async function askCode(p, phone) {
 
   // Signed-in rider for the rest.
   const reg = await (await fetch(BASE + '/api/auth/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Interrupt Rider', phone: '077' + rnd().slice(1), password: 'secret12' }) })).json();
-  const { c: rc, p } = await fresh('/', (s) => { localStorage.setItem('flytte_rider', s); localStorage.setItem('flytte_opened', String(Date.now())); }, JSON.stringify(reg));
+  const { c: rc, p } = await fresh('/rider', (s) => { localStorage.setItem('flytte_rider', s); localStorage.setItem('flytte_opened', String(Date.now())); }, JSON.stringify(reg));
   await p.waitForSelector('#whereBtn', { timeout: 20000 });
 
   // ---- 4. A call (or the Mobile Money PIN screen) covers Flytte mid-payment

@@ -89,7 +89,7 @@ function fakeCapacitor([version, platform]) {
       const errors = []; p.on('pageerror', (e) => errors.push(e.message));
       await p.addInitScript(fakeCapacitor, [version, platform]);
       await p.addInitScript(([a, s]) => { localStorage.setItem('flytte_' + a, s); localStorage.setItem('flytte_opened', String(Date.now())); localStorage.setItem('flytte_onboarded', '1'); localStorage.setItem('flytte_loc_asked', '1'); }, [app, JSON.stringify(session)]);
-      await p.goto(BASE + (app === 'driver' ? '/driver' : '/'));
+      await p.goto(BASE + (app === 'driver' ? '/driver' : '/rider'));
       return { c, p, errors };
     }
 

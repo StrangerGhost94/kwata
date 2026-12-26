@@ -39,8 +39,11 @@ function readCookie(req, name) {
 function setSessionCookie(req, res, user, token) {
   const secure = (req.headers['x-forwarded-proto'] || req.protocol) === 'https';
   res.append('Set-Cookie', `${cookieName(user.role)}=${encodeURIComponent(token)}; Path=/api/auth; Max-Age=${isStaff(user) ? STAFF_HOURS * 3600 : SESSION_DAYS * 86400}; HttpOnly; ${isStaff(user) ? 'SameSite=Strict' : 'SameSite=Lax'}${secure ? '; Secure' : ''}`);
+  // The session cookie is only ever sent to /api/auth. This one says nothing but "rides with Flytte", so flytte.co/ opens the app instead of the front page.
+  if (cookieName(user.role) === 'fs_rider') res.append('Set-Cookie', `flytte_app=1; Path=/; Max-Age=${SESSION_DAYS * 86400}; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}`);
 }
 function clearSessionCookie(req, res, role) {
+  if (cookieName(role) === 'fs_rider') res.append('Set-Cookie', 'flytte_app=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax');
   res.append('Set-Cookie', `${cookieName(role)}=; Path=/api/auth; Max-Age=0; HttpOnly; SameSite=Lax`);
 }
 // Issue a session: the token for the app, plus the cookie copy.

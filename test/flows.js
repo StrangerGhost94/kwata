@@ -108,7 +108,7 @@ const A = { lat: 0.3136, lng: 32.5811, address: 'Kampala Road' }, B = { lat: 0.3
   ok(forged.status === 401, 'a forged token is rejected');
 
   // ---- security headers
-  const page = await fetch(BASE + '/');
+  const page = await fetch(BASE + '/rider');
   ok(page.headers.get('x-frame-options') === 'DENY' && /geolocation=\(self\)/.test(page.headers.get('permissions-policy') || ''), 'pages send anti-framing and permissions headers');
   ok(/\?v=/.test(await page.text()), 'scripts are version-stamped per deploy');
 

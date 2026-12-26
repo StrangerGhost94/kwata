@@ -6,7 +6,8 @@ One Node.js app serves everything:
 
 | Address | What it is |
 |---|---|
-| `/` | The Flytte app itself: logo splash → phone sign in / sign up → services. Installable to the home screen (PWA). |
+| `/` | Front page for new visitors; the rider app for signed-in riders, the installed icon, and invite, payment and Business links |
+| `/rider` | The Flytte app itself: logo splash → phone sign in / sign up → services. Installable to the home screen (PWA). |
 | `/driver` | Flytte Driver app (installs separately, teal icon) |
 | `/about` | Marketing page for sharing on social media |
 | `/admin` | Operations console (approve drivers, live map, pricing, SOS, payouts) |

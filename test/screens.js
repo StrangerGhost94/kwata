@@ -44,7 +44,7 @@ const mock = http.createServer((req, res) => {
     await p.addInitScript(([s, a]) => { localStorage.setItem('flytte_opened', String(Date.now())); for (const k of ['onboarded', 'loc_asked', 'install_dismissed', 'install_dismissed_' + a]) localStorage.setItem('flytte_' + k, '1'); localStorage.setItem('flytte_' + a, s); sessionStorage.setItem('flytte_' + a, s); }, [JSON.stringify(sess), app]);
     await p.goto(BASE + path); return p;
   };
-  const dp = await open('driver', driver, '/driver'), rp = await open('rider', rider, '/');
+  const dp = await open('driver', driver, '/driver'), rp = await open('rider', rider, '/rider');
   await rp.waitForSelector('#whereBtn', { timeout: 20000 }); await sleep(2500);   // past the splash
   const ride = async () => {
     const t = await api('/trips', { service: 'boda', paymentMethod: 'momo', pickup: { lat: 0.3136, lng: 32.5811, address: 'Kampala Road' }, drop: { lat: 0.3366, lng: 32.5877, address: 'Acacia Mall' }, distanceKm: 3.5, durationMin: 10 }, rider.token);
