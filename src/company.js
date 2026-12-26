@@ -186,7 +186,7 @@ ${c.directors.length ? `
     <div class="foot-brand">${logo('/')}<p>Bodas, cars and parcel delivery in Kampala.</p></div>
     <nav aria-label="Ride"><h2>Ride</h2><ul><li><a href="/rider">Rider sign in</a></li><li><a href="/business">For business</a></li><li><a href="/shops">For shops</a></li></ul></nav>
     <nav aria-label="Drive"><h2>Drive</h2><ul><li><a href="/home#drive">Drive with us</a></li><li><a href="/driver">Driver sign in</a></li></ul></nav>
-    <nav aria-label="Flytte"><h2>Flytte</h2><ul><li><a href="/company" aria-current="page">Company</a></li><li><a href="/support">Support</a></li><li><a href="https://www.instagram.com/flytteug/" rel="noopener">Instagram</a></li></ul></nav>
+    <nav aria-label="Flytte"><h2>Flytte</h2><ul><li><a href="/about">About</a></li><li><a href="/company" aria-current="page">Company</a></li><li><a href="/support">Support</a></li><li><a href="https://www.instagram.com/flytteug/" rel="noopener">Instagram</a></li></ul></nav>
     <nav aria-label="Legal"><h2>Legal</h2><ul><li><a href="/terms">Terms</a></li><li><a href="/privacy">Privacy</a></li><li><a href="/delete-account">Delete account</a></li></ul></nav>
   </div>
   <p class="legal">© ${new Date().getFullYear()} ${esc(name)}</p>
@@ -196,4 +196,4 @@ ${c.directors.length ? `
 `;
 }
 
-module.exports = { details, html };
+module.exports = { details, html, showPhone };

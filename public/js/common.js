@@ -836,7 +836,7 @@
   };
 
   // Signed out: the launch photo becomes the sign-in page. The page is drawn underneath in the same
-  // pose as the splash (full-screen photo, wordmark in the middle), the splash steps aside, and the
+  // pose as the splash (full-screen photo, wordmark in the sky), the splash steps aside, and the
   // page settles into place: photo shrinks to its header, wordmark glides up, the card slides in.
   function settleIntoSignIn(sp, quick) {
     const img = sp.querySelector('.sp-photo img');
@@ -1029,7 +1029,7 @@
       // The very first screen arrives from the launch photo, so it doesn't also slide in.
       const first = !!document.querySelector('#splash:not(.out)');
       root.innerHTML = `<div class="auth2 ${first ? '' : dir === 'back' ? 'nav-back' : 'nav-fwd'}">
-        <div class="auth-hero"><img src="/img/welcome.jpg?v=2" alt="" decoding="async"><div class="auth-shade"></div>
+        <div class="auth-hero"><img src="/img/launch.webp" alt="" decoding="async"><div class="auth-shade"></div>
           ${back ? `<button class="glass-back" data-back aria-label="Back">${K.ic('back')}</button>` : ''}
           <div class="auth-logo">${K.wordmark(role === 'driver')}</div></div>
         <div class="auth-card">${inner}</div></div>`;

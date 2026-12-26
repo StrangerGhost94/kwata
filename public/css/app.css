@@ -808,10 +808,10 @@ html.standalone .app { position: fixed; inset: 0; }
 .auth2 { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; background: #07090E; }
 html.standalone .auth2 { min-height: 100%; }
 .auth-hero { position: relative; height: 31vh; min-height: 210px; max-height: 300px; flex: none; overflow: hidden; }
-.auth-hero img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 42%; animation: drift 24s ease-in-out infinite alternate; }
-.auth-shade { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(4,8,16,.82) 0%, rgba(4,8,16,.35) 45%, rgba(4,8,16,.55) 100%); }
+.auth-hero img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 43%; animation: drift 24s ease-in-out infinite alternate; }
+.auth-shade { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(4,24,28,.6) 0%, rgba(4,24,28,.42) 50%, rgba(4,24,28,.08) 100%); }
 .auth-logo { position: absolute; left: 0; right: 0; top: calc(env(safe-area-inset-top) + 22px); display: grid; place-items: center; font-size: 46px; }
-.auth-logo .wm-tag { font-size: .2em; }
+.auth-logo .wm-tag { font-size: .2em; margin-top: 1.5em; }
 .glass-back { position: absolute; z-index: 2; left: 14px; top: calc(env(safe-area-inset-top) + 12px); width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center; color: #fff; cursor: pointer;
   background: rgba(255,255,255,.16); border: 1px solid rgba(255,255,255,.28); -webkit-backdrop-filter: blur(16px) saturate(180%); backdrop-filter: blur(16px) saturate(180%); }
 .auth-card { position: relative; flex: 1; display: flex; flex-direction: column; background: var(--bg); margin-top: -28px; border-radius: 28px 28px 0 0;
@@ -836,7 +836,7 @@ html.standalone .auth2 { min-height: 100%; }
 .auth2 input:focus, .auth2 .phone-field:focus-within { background: #fff; }
 .spin { width: 16px; height: 16px; border-radius: 50%; border: 2.5px solid rgba(0,0,0,.2); border-top-color: currentColor; animation: spin .7s linear infinite; display: inline-block; }
 @media (max-height: 720px) { .auth-hero { height: 24vh; min-height: 160px; } .auth-logo { font-size: 38px; top: calc(env(safe-area-inset-top) + 14px); } .auth-body .lead { margin-bottom: 10px; } }
-@media (min-width: 760px) { .auth-card { border-radius: 28px; margin: -28px auto 24px; width: 480px; flex: none; } }
+@media (min-width: 760px) { .auth2 { background: #073B42; } .auth-card { border-radius: 28px; margin: -28px auto 24px; width: 480px; flex: none; } }
 
 /* ---------- Skeleton placeholders ---------- */
 .sk { display: block; border-radius: 10px; background: linear-gradient(90deg, #EFEFF2 0%, #F7F7F9 40%, #EFEFF2 80%); background-size: 300% 100%; animation: shimmer 1.4s ease-in-out infinite; }
@@ -1602,28 +1602,28 @@ html.top-dark .sb-scrim { opacity: 0; }
 .ch-sms .ch-ic { background: #F2F2F5; color: var(--ink); }
 
 /* ---------- Signed-out launch: the photo splash that settles into the sign-in page ----------
-   The launch screen shows the sign-in photo full screen with the wordmark in the middle. When the
+   The launch screen shows the sign-in photo full screen with the wordmark in its open sky. When the
    sign-in page is ready underneath (in the same "intro" pose), the splash steps aside and the page
    settles: photo shrinks to its header, the wordmark glides up, the white card slides in. */
 .sp-photo, .sp-mark { display: none; }
 html.launch-dark .splash { background: #07090E; }
 html.launch-dark .splash .sp-center, html.launch-dark .splash .sp-load { display: none; }
 html.launch-dark .sp-photo { display: block; position: absolute; inset: 0; overflow: hidden;
-  background: #07090E url("data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAA0JCgsKCA0LCgsODg0PEyAVExISEyccHhcgLikxMC4pLSwzOko+MzZGNywtQFdBRkxOUlNSMj5aYVpQYEpRUk//2wBDAQ4ODhMREyYVFSZPNS01T09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT0//wAARCAAXABgDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDl9IgkeYQ3ioYiM72I4qxCLKW5SE4BaUoCpyAOxNVYbW+MHlyRbFAOWxgisyQssjjzNwTBOBg+1Zxq3uos1dNJJtHoVjptms6wm4jfIz14orAtYna0WVblTMU3EUVySU5PSZ1JpLYw31ZjkLGOe7Esf1rOVhuLNyfSiiu5QjHY4XJvc27G6PlmPoCoXPoKKKKwqNqWh0w1Wp//2Q==") 50% 42% / cover no-repeat; }
-html.launch-dark .sp-photo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 42%; transform: scale(1.02); animation: spZoom 1.1s cubic-bezier(.33,0,.2,1) both; }
+  background: #07090E url("data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/4gHYSUNDX1BST0ZJTEUAAQEAAAHIAAAAAAQwAABtbnRyUkdCIFhZWiAH4AABAAEAAAAAAABhY3NwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAA9tYAAQAAAADTLQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAlkZXNjAAAA8AAAACRyWFlaAAABFAAAABRnWFlaAAABKAAAABRiWFlaAAABPAAAABR3dHB0AAABUAAAABRyVFJDAAABZAAAAChnVFJDAAABZAAAAChiVFJDAAABZAAAAChjcHJ0AAABjAAAADxtbHVjAAAAAAAAAAEAAAAMZW5VUwAAAAgAAAAcAHMAUgBHAEJYWVogAAAAAAAAb6IAADj1AAADkFhZWiAAAAAAAABimQAAt4UAABjaWFlaIAAAAAAAACSgAAAPhAAAts9YWVogAAAAAAAA9tYAAQAAAADTLXBhcmEAAAAAAAQAAAACZmYAAPKnAAANWQAAE9AAAApbAAAAAAAAAABtbHVjAAAAAAAAAAEAAAAMZW5VUwAAACAAAAAcAEcAbwBvAGcAbABlACAASQBuAGMALgAgADIAMAAxADb/2wBDAA0JCgsKCA0LCgsODg0PEyAVExISEyccHhcgLikxMC4pLSwzOko+MzZGNywtQFdBRkxOUlNSMj5aYVpQYEpRUk//2wBDAQ4ODhMREyYVFSZPNS01T09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT0//wAARCAAgABIDASIAAhEBAxEB/8QAGAAAAwEBAAAAAAAAAAAAAAAAAAQFAwb/xAAqEAABAwIEBQMFAAAAAAAAAAABAgMRAAQFEiFBEzFRYZEUIoEyQlKh0f/EABgBAAMBAQAAAAAAAAAAAAAAAAACAwEE/8QAHBEAAgICAwAAAAAAAAAAAAAAAAEEERNhAhIx/9oADAMBAAIRAxEAPwBc2h/GsXLWNq6JbuGokKvLcFOhHFTp+6n3WIYY24Gw+lRO6QVDyNOlHGQn4QcZojen7UU2cUwwEgvjTqhX8op8uhcGzm5XbHO0c6FuAErCZPmY5kT81QcS27hiHg264VOKQXVOe105QTKQdMubYxr2IpG5UldottIIB6b6zy3+d6zYfcQjhrVLafoSATlTJMAkTzPLuTzmpNWdadDMWZMlm7ST9qXEwOwkzFFL8XsfFFHUyz//2Q==") 50% 43% / cover no-repeat; }
+html.launch-dark .sp-photo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 43%; transform: scale(1.02); animation: spZoom 1.1s cubic-bezier(.33,0,.2,1) both; }
 @keyframes spZoom { from { transform: scale(1.06); } to { transform: scale(1.02); } }
 
-html.launch-dark .sp-photo .auth-shade, .auth2.intro .auth-shade { background: linear-gradient(180deg, rgba(4,8,16,.62) 0%, rgba(4,8,16,.38) 45%, rgba(4,8,16,.7) 100%); }
-html.launch-dark .sp-mark { display: grid; place-items: center; position: absolute; left: 0; right: 0; top: 50%; transform: translateY(-50%); font-size: 56px; color: #fff; }
-html.launch-dark .sp-mark .wm-tag { font-size: .2em; }
+html.launch-dark .sp-photo .auth-shade, .auth2.intro .auth-shade { background: linear-gradient(180deg, rgba(4,24,28,.42) 0%, rgba(4,24,28,.16) 42%, rgba(4,24,28,.3) 100%); }
+html.launch-dark .sp-mark { display: grid; place-items: center; position: absolute; left: 0; right: 0; top: 26%; transform: translateY(-50%); font-size: 56px; color: #fff; }
+html.launch-dark .sp-mark .wm-tag { font-size: .2em; margin-top: 1.5em; }
 html.launch-dark .splash.out { transform: none; filter: none; transition: opacity .22s linear, visibility .22s; }
 /* the sign-in page's photo shows its blurred preview until the sharp photo arrives */
-.auth-hero { background: #07090E url("data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAA0JCgsKCA0LCgsODg0PEyAVExISEyccHhcgLikxMC4pLSwzOko+MzZGNywtQFdBRkxOUlNSMj5aYVpQYEpRUk//2wBDAQ4ODhMREyYVFSZPNS01T09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT0//wAARCAAXABgDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDl9IgkeYQ3ioYiM72I4qxCLKW5SE4BaUoCpyAOxNVYbW+MHlyRbFAOWxgisyQssjjzNwTBOBg+1Zxq3uos1dNJJtHoVjptms6wm4jfIz14orAtYna0WVblTMU3EUVySU5PSZ1JpLYw31ZjkLGOe7Esf1rOVhuLNyfSiiu5QjHY4XJvc27G6PlmPoCoXPoKKKKwqNqWh0w1Wp//2Q==") 50% 42% / cover no-repeat; }
+.auth-hero { background: #07090E url("data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/4gHYSUNDX1BST0ZJTEUAAQEAAAHIAAAAAAQwAABtbnRyUkdCIFhZWiAH4AABAAEAAAAAAABhY3NwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAA9tYAAQAAAADTLQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAlkZXNjAAAA8AAAACRyWFlaAAABFAAAABRnWFlaAAABKAAAABRiWFlaAAABPAAAABR3dHB0AAABUAAAABRyVFJDAAABZAAAAChnVFJDAAABZAAAAChiVFJDAAABZAAAAChjcHJ0AAABjAAAADxtbHVjAAAAAAAAAAEAAAAMZW5VUwAAAAgAAAAcAHMAUgBHAEJYWVogAAAAAAAAb6IAADj1AAADkFhZWiAAAAAAAABimQAAt4UAABjaWFlaIAAAAAAAACSgAAAPhAAAts9YWVogAAAAAAAA9tYAAQAAAADTLXBhcmEAAAAAAAQAAAACZmYAAPKnAAANWQAAE9AAAApbAAAAAAAAAABtbHVjAAAAAAAAAAEAAAAMZW5VUwAAACAAAAAcAEcAbwBvAGcAbABlACAASQBuAGMALgAgADIAMAAxADb/2wBDAA0JCgsKCA0LCgsODg0PEyAVExISEyccHhcgLikxMC4pLSwzOko+MzZGNywtQFdBRkxOUlNSMj5aYVpQYEpRUk//2wBDAQ4ODhMREyYVFSZPNS01T09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT0//wAARCAAgABIDASIAAhEBAxEB/8QAGAAAAwEBAAAAAAAAAAAAAAAAAAQFAwb/xAAqEAABAwIEBQMFAAAAAAAAAAABAgMRAAQFEiFBEzFRYZEUIoEyQlKh0f/EABgBAAMBAQAAAAAAAAAAAAAAAAACAwEE/8QAHBEAAgICAwAAAAAAAAAAAAAAAAEEERNhAhIx/9oADAMBAAIRAxEAPwBc2h/GsXLWNq6JbuGokKvLcFOhHFTp+6n3WIYY24Gw+lRO6QVDyNOlHGQn4QcZojen7UU2cUwwEgvjTqhX8op8uhcGzm5XbHO0c6FuAErCZPmY5kT81QcS27hiHg264VOKQXVOe105QTKQdMubYxr2IpG5UldottIIB6b6zy3+d6zYfcQjhrVLafoSATlTJMAkTzPLuTzmpNWdadDMWZMlm7ST9qXEwOwkzFFL8XsfFFHUyz//2Q==") 50% 43% / cover no-repeat; }
 
 .auth2.intro { height: 100vh; height: 100dvh; overflow: hidden; }
 .auth2.intro .auth-hero { height: 100vh; height: 100dvh; max-height: 100vh; max-height: 100dvh; }
 .auth2.intro .auth-hero img { animation: none; transform: scale(1.02); }
-.auth2.intro .auth-logo { top: 50%; transform: translateY(-50%) scale(1.217); }
+.auth2.intro .auth-logo { top: 26%; transform: translateY(-50%) scale(1.217); }
 .auth2.intro .auth-card { margin-top: 0; }
 .auth2.settle .auth-card { transition: margin-top 1.15s cubic-bezier(.65,0,.35,1); }
 .auth2.intro .auth-body > *, .auth2.intro .glass-back { opacity: 0; transform: translateY(16px); }
@@ -1632,7 +1632,7 @@ html.launch-dark .splash.out { transform: none; filter: none; transition: opacit
 .auth2.settle .auth-logo { transition: top 1.15s cubic-bezier(.65,0,.35,1), transform 1.15s cubic-bezier(.65,0,.35,1); will-change: top, transform; }
 
 .auth2.settle .auth-body > *, .auth2.settle .glass-back { transition: opacity .55s ease, transform .75s cubic-bezier(.22,1,.36,1); transition-delay: calc(.62s + var(--i, 0) * .07s); }
-@media (max-height: 720px) { .auth2.intro .auth-logo { transform: translateY(-50%) scale(1.474); } }
+@media (max-height: 720px) { html.launch-dark .sp-photo img, .auth-hero img { object-position: 50% 48%; } .auth2.intro .auth-logo { transform: translateY(-50%) scale(1.474); } }
 @media (prefers-reduced-motion: reduce) {
   html.launch-dark .sp-photo img, html.launch-dark .sp-mark .wm { animation: none; }
   .auth2.settle .auth-hero, .auth2.settle .auth-logo, .auth2.settle .auth-card, .auth2.settle .auth-shade { transition: none; }
@@ -2100,9 +2100,9 @@ html.is-offline #map { filter: grayscale(.65) brightness(1.02); transition: filt
 
 /* Launch and sign-in photo follow the time of day: bright in the morning and day, golden at sunset,
    city lights at night (the photo itself). */
-html.tod-morning .sp-photo img, html.tod-morning .auth-hero img { filter: brightness(1.18) saturate(1.08) sepia(.1); }
-html.tod-day .sp-photo img, html.tod-day .auth-hero img { filter: brightness(1.28) saturate(1.04) contrast(.94); }
-html.tod-evening .sp-photo img, html.tod-evening .auth-hero img { filter: brightness(1.06) saturate(1.2) sepia(.22); }
+html.tod-morning .sp-photo img, html.tod-morning .auth-hero img { filter: brightness(1.12) saturate(1.05); }
+html.tod-day .sp-photo img, html.tod-day .auth-hero img { filter: brightness(1.16) saturate(1.05); }
+html.tod-evening .sp-photo img, html.tod-evening .auth-hero img { filter: saturate(1.12); }
 
 /* One motion language: pages, sheets and dialogs move on the same spring. */
 .page, .overlay .modal, .overlay .drawer, .sheet { transition-timing-function: var(--spring, cubic-bezier(.32,.72,0,1)); animation-timing-function: var(--spring, cubic-bezier(.32,.72,0,1)); }

@@ -149,6 +149,8 @@ p { text-wrap: pretty; }
 .split small { display: block; margin-top: 7px; font-size: .92rem; text-align: right; }
 .talk { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 20px; }
 .btn[hidden] { display: none; }
+.btn-edge { background: none; color: var(--teal); box-shadow: inset 0 0 0 2px var(--teal); }
+.btn-edge:hover { background: none; box-shadow: inset 0 0 0 3px var(--teal); }
 .drive-pic { display: none; position: relative; }
 .drive-pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 40%; }
 @media (min-width: 900px) { .drive { grid-template-columns: 1fr 1.4fr; } .drive-pic { display: block; order: -1; } .drive-copy { padding-left: clamp(40px, 6vw, 88px); } }
@@ -169,8 +171,24 @@ footer a:not(.logo) { min-height: 40px; display: inline-flex; align-items: cente
 footer a:not(.logo):hover { text-decoration: underline; text-underline-offset: 5px; }
 .legal { margin-top: 28px; padding-top: 18px; border-top: 1px solid rgba(255,255,255,.2); font-size: .92rem; }
 @media (min-width: 760px) { .foot { grid-template-columns: 1.7fr 1fr 1fr .8fr .6fr; } .foot-brand { grid-column: auto; } }
-@media (max-width: 620px) { .top { gap: 18px; } .top nav { gap: 18px; } .top nav .wide { display: none; } .store { flex: 1; justify-content: center; padding: 0 8px; } .where .btn { padding: 0 18px; } }
+@media (max-width: 620px) { .top nav { display: none; } .store { flex: 1; justify-content: center; padding: 0 8px; } .where .btn { padding: 0 18px; } }
 @media (max-width: 374px) { .store { gap: 8px; padding: 0 4px; font-size: .92rem; white-space: nowrap; } .store svg { width: 22px; height: 22px; } }
+/* The offer to install the web app. It never takes over the page, and steps aside while someone types. */
+.get { position: fixed; z-index: 8; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); display: grid; grid-template-columns: 52px 1fr; gap: 4px 14px; align-items: start; padding: 18px; border-radius: 22px; background: #fff; color: var(--ink); box-shadow: 0 18px 50px rgba(4, 32, 36, .38); }
+.get[hidden], body:has(#dest:focus) .get { display: none; }
+.get img { width: 52px; height: 52px; border-radius: 13px; }
+.get h2 { font-size: 1.2rem; letter-spacing: -.02em; }
+.get p { color: var(--ink-2); font-size: .95rem; line-height: 1.45; margin-top: 4px; }
+.get p svg { display: inline; width: 19px; height: 19px; vertical-align: -3px; color: var(--teal); }
+.get p b { color: var(--ink); }
+.get-do { grid-column: 1 / -1; display: flex; gap: 10px; margin-top: 12px; }
+.get-do .btn { flex: 1; min-height: 48px; }
+.get-do .btn[hidden] { display: none; }
+.get-no { background: var(--mist); color: var(--teal); }
+.get-no:hover { background: #D6E4E4; }
+@media (max-width: 374px) { .get { grid-template-columns: 1fr; padding: 14px 16px; } .get img { display: none; } }
+@media (min-width: 620px) { .get { left: auto; right: 24px; bottom: 24px; width: 390px; } }
+@media (prefers-reduced-motion: no-preference) { .get { animation: get-in .35s cubic-bezier(.2, .8, .3, 1); } @keyframes get-in { from { transform: translateY(calc(100% + 30px)); } } }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
 </style>
 </head>
@@ -179,10 +197,10 @@ footer a:not(.logo):hover { text-decoration: underline; text-underline-offset: 5
 <div class="hero">
   <header class="top">
     <a class="logo" href="/" aria-label="Flytte home"><svg viewBox="0 0 76.82 145.05" aria-hidden="true" fill="#F2B544"><path d="M76.82 0V21.29C76.82 27.37 73.58 32.99 68.31 36.03L26.95 59.91C23.05 62.16 7.5 68.5 0 86.42V57.23C0 49.27 4.25 41.9 11.15 37.92L26.95 28.8Z"/><path d="M68.7 52.48V72.14C68.7 79.23 64.92 85.78 58.78 89.33L38.18 101.22C31.23 105.24 26.95 112.65 26.95 120.68V145.05H0V116.04C0 101.26 7.89 87.6 20.69 80.2L26.95 76.59Z"/></svg>flytte</a>
-    <nav aria-label="Main"><a class="wide" href="#safety">Safety</a><a href="#drive">Drive</a><a class="wide" href="#business">Business</a><a href="/rider">Sign in</a></nav>
+    <nav aria-label="Main"><a href="#safety">Safety</a><a href="#business">Business</a></nav>
   </header>
-  <div class="hero-copy">
-    <h1>Kampala, know the price before you ride.</h1>
+  <section class="hero-copy" aria-labelledby="title">
+    <h1 id="title">Kampala, know the price before you ride.</h1>
     <p>Bodas, cars and parcel delivery. You see what it costs, then you decide.</p>
     <form class="where" id="where" action="/rider"><input id="dest" aria-label="Where are you going?" placeholder="Where are you going?" autocomplete="off"><button class="btn btn-gold">See prices</button></form>
     <div class="stores">
@@ -190,8 +208,8 @@ footer a:not(.logo):hover { text-decoration: underline; text-underline-offset: 5
       <a class="store" data-store="ios"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#fff" d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"/></svg><span><small>Coming soon</small>App Store</span></a>
     </div>
     <p class="launch-date">We launch on Tuesday 6 April 2027.</p>
-  </div>
-  <div class="hero-pic"><img src="/site/ride.jpg" srcset="/site/ride-small.jpg 720w, /site/ride.jpg 1068w" sizes="(min-width: 900px) 42vw, 100vw" width="1068" height="1900" alt="A Flytte boda carrying a passenger through Kampala in the evening, both wearing helmets" fetchpriority="high"></div>
+  </section>
+  <div class="hero-pic"><img src="/site/ride.jpg" srcset="/site/ride-small.jpg 720w, /site/ride.jpg 1068w" sizes="(min-width: 900px) 42vw, 100vw" width="1068" height="1900" alt="" fetchpriority="high"></div>
 </div>
 
 <main id="main">
@@ -227,7 +245,7 @@ footer a:not(.logo):hover { text-decoration: underline; text-underline-offset: 5
     <div class="drive-copy">
       <h2>Drivers keep <span id="keep">92%</span> of every trip</h2>
       <div class="split" id="split"><span>On a UGX 10,000 trip</span><div><b>UGX <span id="mine" style="margin-left:.28em">9,200</span>&nbsp;is yours</b></div><small>UGX <span id="ours">800</span> goes to Flytte</small></div>
-      <p>Want to drive? Send us your name, your phone number and whether you ride a boda or drive a car.</p>
+      <p>Want to drive? Tell us your name, your phone number and whether you ride a boda or drive a car.</p>
       <div class="talk"><a class="btn btn-teal" id="callUs" hidden></a><a class="btn btn-teal" id="mailUs" href="mailto:support@flytte.co?subject=I%20want%20to%20drive%20with%20Flytte">Email support@flytte.co</a></div>
     </div>
     <div class="drive-pic"><img src="/site/driver.jpg" width="956" height="1700" loading="lazy" alt="A Flytte boda rider in a branded vest and helmet"></div>
@@ -244,12 +262,38 @@ footer a:not(.logo):hover { text-decoration: underline; text-underline-offset: 5
     <div class="foot-brand"><a class="logo" href="/" aria-label="Flytte home"><svg viewBox="0 0 76.82 145.05" aria-hidden="true" fill="#F2B544"><path d="M76.82 0V21.29C76.82 27.37 73.58 32.99 68.31 36.03L26.95 59.91C23.05 62.16 7.5 68.5 0 86.42V57.23C0 49.27 4.25 41.9 11.15 37.92L26.95 28.8Z"/><path d="M68.7 52.48V72.14C68.7 79.23 64.92 85.78 58.78 89.33L38.18 101.22C31.23 105.24 26.95 112.65 26.95 120.68V145.05H0V116.04C0 101.26 7.89 87.6 20.69 80.2L26.95 76.59Z"/></svg>flytte</a><p>Bodas, cars and parcel delivery in Kampala.</p></div>
     <nav aria-label="Ride"><h2>Ride</h2><ul><li><a href="/rider">Rider sign in</a></li><li><a href="/business">For business</a></li><li><a href="/shops">For shops</a></li></ul></nav>
     <nav aria-label="Drive"><h2>Drive</h2><ul><li><a href="#drive">Drive with us</a></li><li><a href="/driver">Driver sign in</a></li></ul></nav>
-    <nav aria-label="Flytte"><h2>Flytte</h2><ul><li><a href="/company">Company</a></li><li><a href="/support">Support</a></li><li><a href="https://www.instagram.com/flytteug/" rel="noopener">Instagram</a></li></ul></nav>
+    <nav aria-label="Flytte"><h2>Flytte</h2><ul><li><a href="/about">About</a></li><li><a href="/company">Company</a></li><li><a href="/support">Support</a></li><li><a href="https://www.instagram.com/flytteug/" rel="noopener">Instagram</a></li></ul></nav>
     <nav aria-label="Legal"><h2>Legal</h2><ul><li><a href="/terms">Terms</a></li><li><a href="/privacy">Privacy</a></li></ul></nav>
   </div>
   <p class="legal">© 2026 Flytte Technologies Limited, Kampala, Uganda</p>
 </footer>
+<aside class="get" id="get" aria-labelledby="getTitle" hidden>
+  <img src="/icons/flytte-icon-192.png?v=5" width="52" height="52" alt="">
+  <div><h2 id="getTitle">Install Flytte</h2>
+    <p id="getAny">It opens like any other app. No app store needed.</p>
+    <p id="getIos" hidden>Tap <b>Share</b> <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3m-4 4 4-4 4 4M7 11H5v10h14V11h-2"/></svg> in your browser, then <b>Add to Home Screen</b>. If you can’t see Share, tap the three dots first.</p></div>
+  <div class="get-do"><button class="btn get-no" id="getNo" type="button">Not now</button><button class="btn btn-teal" id="getYes" type="button">Install</button></div>
+</aside>
 <script>
+// Offer the web app to people who don't have it. Chrome, Edge and Samsung Internet say when it can be
+// installed (never when it already is). iPhones can't say, so they get the steps. Browsers inside
+// Instagram, Facebook and TikTok can't install anything, so nothing shows there. "Not now" lasts a week.
+(function () {
+  var $ = function (id) { return document.getElementById(id); }, ua = navigator.userAgent, KEY = 'flytte_install_later', ask = null;
+  var ios = /iphone|ipad|ipod/i.test(ua) || (/macintosh/i.test(ua) && navigator.maxTouchPoints > 1);
+  var inside = /instagram|fban|fbav|fb_iab|tiktok|musical_ly|bytedance|snapchat|whatsapp|; wv\)/i.test(ua);
+  var has = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+  var inStore = (document.documentElement.dataset.apps || '').split(' ').indexOf(ios ? 'ios' : /android/i.test(ua) ? 'android' : '-') >= 0;
+  var later = 0; try { later = +localStorage.getItem(KEY) || 0; } catch (x) {}
+  function hide(days) { $('get').hidden = true; if (days) try { localStorage.setItem(KEY, Date.now() + days * 864e5); } catch (x) {} }
+  function show() { setTimeout(function () { $('get').hidden = false; }, 1500); }
+  $('getNo').onclick = function () { hide(7); };
+  if (has || inside || inStore || Date.now() < later) return;
+  if (ios) { $('getAny').hidden = true; $('getIos').hidden = false; $('getYes').hidden = true; $('getNo').textContent = 'OK'; return show(); }
+  addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); if (!ask) show(); ask = e; });
+  addEventListener('appinstalled', function () { hide(365); });
+  $('getYes').onclick = function () { if (!ask) return; var e = ask; hide(); e.prompt(); e.userChoice.then(function (r) { hide(r.outcome === 'accepted' ? 365 : 7); }); };
+})();
 // The rider app picks the destination up from here (flytte_q).
 document.getElementById('where').onsubmit = function (e) {
   e.preventDefault();
@@ -273,7 +317,9 @@ fetch('/api/config').then(function (r) { return r.json(); }).then(function (c) {
     var a = document.querySelector('[data-store="' + k + '"]');
     a.href = store[k]; a.querySelector('small').textContent = k === 'ios' ? 'Download on the' : 'Get it on';
   });
-  if (c.supportPhone) { $('callUs').href = 'tel:' + c.supportPhone.replace(/\s/g, ''); $('callUs').textContent = 'Call ' + c.supportPhone; $('callUs').hidden = false; }
+  // Drivers call the support line, or the company's number while there isn't one.
+  var phone = c.supportPhone || c.companyPhone;
+  if (phone) { $('callUs').href = 'tel:' + phone.replace(/[^+\d]/g, ''); $('callUs').textContent = 'Call ' + phone; $('callUs').hidden = false; $('mailUs').classList.add('btn-edge'); }
 }).catch(function () {});
 </script>
 </body>

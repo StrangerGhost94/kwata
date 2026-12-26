@@ -133,7 +133,7 @@ app.get(['/home', '/home.html'], (req, res) => { res.setHeader('X-Robots-Tag', '
 const siteUrl = (req) => (process.env.PUBLIC_URL || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '');
 app.get('/robots.txt', (req, res) => res.type('text/plain').send(`User-agent: *\nAllow: /\n\nSitemap: ${siteUrl(req)}/sitemap.xml\n`));
 app.get('/sitemap.xml', (req, res) => {
-  const urls = ['/', '/driver', '/company', '/support', '/terms', '/privacy'].map((u) => `  <url><loc>${siteUrl(req)}${u}</loc></url>`).join('\n');
+  const urls = ['/', '/about', '/driver', '/company', '/support', '/terms', '/privacy'].map((u) => `  <url><loc>${siteUrl(req)}${u}</loc></url>`).join('\n');
   res.type('application/xml').send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`);
 });
 app.get('/driver', page('driver.html'));
