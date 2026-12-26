@@ -25,7 +25,7 @@ const EXE = process.env.CHROME || ['/opt/google/chrome/chrome', '/opt/pw-browser
   const app = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], {
     cwd: dir, stdio: ['ignore', 'pipe', 'pipe'],
     env: { ...process.env, PORT: String(PORT), DATABASE_URL: '', APPLE_TEAM_ID: 'ABCDE12345', ANDROID_CERT_SHA256: CERT, MIN_APP_VERSION_DRIVER: '1.2.0', APPSTORE_ID_RIDER: '6400000001', SUPPORT_EMAIL: 'help@flytte.co',
-      COMPANY_NAME: 'Flytte Technologies Ltd', COMPANY_REG_NO: '80020001234567', COMPANY_ADDRESS: 'Plot 12 Kampala Road | Kampala', COMPANY_TIN: '' },
+      COMPANY_NAME: 'Flytte Technologies Ltd', COMPANY_REG_NO: '80020001234567', COMPANY_ADDRESS: 'Plot 12 Kampala Road | Kampala', COMPANY_TIN: '', COMPANY_PHONE: '+256700000401', SUPPORT_PHONE: '' },
   });
   let log = ''; app.stdout.on('data', (d) => { log += d; }); app.stderr.on('data', (d) => { log += d; });
   try {
@@ -44,7 +44,8 @@ const EXE = process.env.CHROME || ['/opt/google/chrome/chrome', '/opt/pw-browser
     ok(aasa.body.webcredentials.apps.length === 2, 'passkeys work in both iPhone apps');
 
     // ---- /api/config for the apps
-    const cfg = (await call('/api/config')).body.apps;
+    const all = (await call('/api/config')).body, cfg = all.apps;
+    ok(all.companyPhone === '+256 700 000 401' && all.supportPhone === null, 'the company phone is given separately from the support line');
     ok(cfg.minVersion.driver === '1.2.0' && cfg.minVersion.rider === null, 'minimum versions per app');
     ok(cfg.store.rider.ios === 'https://apps.apple.com/app/id6400000001' && cfg.store.driver.ios === null && /id=co\.flytte\.driver$/.test(cfg.store.driver.android), 'store links (App Store only once its id is set)');
     ok(cfg.supportEmail === 'help@flytte.co', 'support email');

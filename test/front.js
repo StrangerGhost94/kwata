@@ -39,14 +39,38 @@ const isHome = (x) => /know the price before you ride/.test(x.t), isApp = (x) =>
     ok(true, 'the drivers’ share comes from the live commission');
     ok(await visitor.evaluate(() => { const s = [...document.querySelectorAll('.store')]; return s.length === 2 && s.every((x) => x.offsetParent && !x.href && /Coming soon/.test(x.textContent)); }), 'both store buttons say “Coming soon” and go nowhere until the apps are live');
     ok(await visitor.evaluate(() => /^mailto:support@flytte\.co/.test(document.querySelector('#mailUs').href) && !document.querySelector('.hero a[href="/driver"], #drive a[href="/driver"]')), 'drivers are asked to contact Flytte directly');
+    for (const [name, extra, want] of [['the company number', { supportPhone: null, companyPhone: '+256 700 000 401' }, 'tel:+256700000401'], ['the support line first', { supportPhone: '+256 700 000 402', companyPhone: '+256 700 000 401' }, 'tel:+256700000402'], ['no number', { supportPhone: null, companyPhone: null }, null]]) {
+      const p = await ctx(); await p.route('**/api/config', (r) => r.fulfill({ json: { ...cfg, ...extra } }));
+      await p.goto(BASE + '/'); await p.waitForTimeout(400);
+      ok(want ? (await p.isVisible('#callUs')) && (await p.evaluate(() => document.querySelector('#callUs').href)) === want : !(await p.isVisible('#callUs')) && await p.isVisible('#mailUs'), `call button for drivers: ${name}`);
+      await p.close();
+    }
+    const about = await ctx(); await about.route('**/api/config', (r) => r.fulfill({ json: { ...cfg, commissionPct: 11, services: cfg.services.filter((x) => x.id !== 'errand') } }));
+    await about.goto(BASE + '/about'); await about.waitForFunction(() => document.getElementById('keep').textContent === '89%');
+    ok(!(await about.isVisible('[data-service="errand"]')) && await about.isVisible('[data-service="boda"]') && await about.textContent('#ours') === '11%', 'About shows only the services that are on, and the live commission');
+    ok(await about.evaluate(() => document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('.book li:not([hidden]) img')].every((i) => i.getBoundingClientRect().right <= innerWidth)), 'and its pictures fit a phone'); await about.close();
     const live = await ctx();
     await live.goto(BASE + '/home?preview=launch'); await live.waitForSelector('[data-store="android"][href^="https://play.google.com/"]');
     ok(/Get it on/.test(await live.textContent('[data-store="android"]')) && !(await live.$('[data-store="ios"][href]')), 'once live, a button opens its store; with no App Store page yet, that one still waits');
     await live.fill('#dest', 'Acacia Mall'); await live.click('#where button'); await live.waitForSelector('.phone-first #ph', { timeout: 20000 });
     ok(await live.evaluate(() => sessionStorage.getItem('flytte_q')) === 'Acacia Mall', 'the destination is kept while a new rider signs in');
     ok(await visitor.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'nothing runs off the side of a phone');
-    await visitor.click('.top nav a[href="/rider"]'); await visitor.waitForSelector('.phone-first #ph', { timeout: 20000 });
-    ok(true, 'Sign in opens the phone number screen');
+    ok(await visitor.evaluate(() => !document.querySelector('.top a[href="/rider"], .top a[href="#drive"]')), 'no Drive or Sign in at the top');
+    // The offer to install the web app.
+    const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1';
+    const canInstall = (outcome) => { const e = new Event('beforeinstallprompt', { cancelable: true }); e.prompt = () => { window.asked = true; }; e.userChoice = Promise.resolve({ outcome }); dispatchEvent(e); };
+    const visit = async (userAgent, url = '/') => { const c = await b.newContext({ viewport: { width: 390, height: 844 }, userAgent }); const p = await c.newPage(); p.on('pageerror', (e) => errors.push(e.message)); await p.goto(BASE + url); return p; };
+    ok(!(await visitor.isVisible('#get')), 'no install offer in a browser that can’t install, or already has it');
+    const droid = await visit(); await droid.evaluate(canInstall, 'accepted'); await droid.waitForSelector('#getYes', { state: 'visible' });
+    await droid.focus('#dest'); ok(!(await droid.isVisible('#get')), 'the offer steps aside while typing a destination'); await droid.evaluate(() => document.activeElement.blur());
+    await droid.click('#getYes'); ok(await droid.evaluate(() => window.asked) && !(await droid.isVisible('#get')), 'Install opens the phone’s own install window');
+    const iph = await visit(IPHONE); await iph.waitForSelector('#getIos', { state: 'visible' });
+    ok(/Add to Home Screen/.test(await iph.textContent('#getIos')) && !(await iph.isVisible('#getYes')), 'an iPhone gets the steps instead');
+    await iph.click('#getNo'); await iph.reload(); await iph.waitForTimeout(1900); ok(!(await iph.isVisible('#get')), 'once closed, it stays away');
+    const quiet = await Promise.all([[IPHONE + ' Instagram 350.0', '/'], [IPHONE, '/home?preview=launch']].map(async ([ua, u]) => { const p = await visit(ua, u); await p.waitForTimeout(1900); return !(await p.isVisible('#get')); }));
+    ok(quiet[0], 'nothing shows inside Instagram, which can’t install'); ok(quiet[1], 'nor once the store app is live');
+    await visitor.click('footer a[href="/rider"]'); await visitor.waitForSelector('.phone-first #ph', { timeout: 20000 });
+    ok(true, 'Rider sign in, at the bottom, opens the phone number screen');
 
     const rider = await ctx((s) => { localStorage.setItem('flytte_rider', s); localStorage.setItem('flytte_onboarded', '1'); localStorage.setItem('flytte_loc_asked', '1'); }, JSON.stringify(user));
     await rider.goto(BASE + '/'); await rider.waitForSelector('#whereBtn', { timeout: 20000 });

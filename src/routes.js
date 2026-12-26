@@ -99,6 +99,7 @@ r.get('/app/web', wrap(async (req, res) => {
 }));
 
 r.get('/config', wrap(async (req, res) => {
+  const company = require('./company');
   const s = await getSettings();
   res.json({
     services: Object.entries(s.services).filter(([, v]) => v.enabled).map(([id, v]) => ({ id, name: v.name, icon: v.icon, vehicle: v.vehicle, seats: v.seats, blurb: v.blurb })),
@@ -113,6 +114,7 @@ r.get('/config', wrap(async (req, res) => {
     commissionPct: s.commissionPct,
     version: APP_VERSION,
     supportPhone: supportPhone(s),
+    companyPhone: company.showPhone(company.details('').phone) || null,   // COMPANY_PHONE, public on /company; the front page's call button for drivers
     apps: require('./apps').config(),          // store apps: oldest allowed version, store links, support email
     minWithdrawal: s.minWithdrawal,
     stopFee: s.stopFee || 0,
