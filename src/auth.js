@@ -107,6 +107,9 @@ function normalizePhone(raw, defaultCc = '256') {
   let d = s.replace(/\D/g, '');
   if (!d) return null;
   if (s.startsWith('00')) d = d.slice(2);
+  // Country code and the leading 0 together (+256 0772 123456): the 0 is dropped.
+  const z = Object.keys(COUNTRIES).find((c) => d.startsWith(c + '0') && d.length === c.length + 10);
+  if (z) d = z + d.slice(z.length + 1);
   let cc = Object.keys(COUNTRIES).find((c) => d.startsWith(c) && d.length === c.length + 9);
   let nsn;
   if (cc) nsn = d.slice(cc.length);

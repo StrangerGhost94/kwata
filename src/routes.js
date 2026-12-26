@@ -122,6 +122,7 @@ r.get('/config', wrap(async (req, res) => {
     errand: { shopFee: s.errand.shopFee, maxBudget: s.errand.maxBudget },
     pass: { enabled: s.pass.enabled, price: s.pass.price, days: s.pass.days, percent: s.pass.percent, maxDiscount: s.pass.maxDiscount },
     growth: { firstRide: s.growth.firstRide, referral: s.growth.referral, rewards: s.growth.rewards },
+    searchSecs: rt.SEARCH_SECS,
     drivers: { freeWaitMin: s.drivers.freeWaitMin, noShowFee: s.drivers.noShowFee, cancelFee: s.drivers.cancelFee, cancelGraceMin: s.drivers.cancelGraceMin, debtBoda: s.drivers.debtBoda, debtCar: s.drivers.debtCar, debtNew: s.drivers.debtNew, newDays: s.drivers.newDays, headingHomePerDay: s.drivers.headingHomePerDay },
   });
 }));
@@ -162,7 +163,7 @@ async function createAccount(body, role, { approved = false } = {}) {
     const services = Object.entries(s.services).filter(([, v]) => v.vehicle === vehicleType).map(([id]) => id);
     if (momoNumber && !auth.normalizePhone(momoNumber, auth.ccOf(p))) return { error: 'Enter a valid Mobile Money number, or leave it empty to use your phone number.' };
     driverInfo = {
-      vehicleType, services: services.join(','), plate: clean(plate, 12).toUpperCase(),
+      vehicleType, services: services.join(','), plate: normPlate(plate),
       vehicleMake: clean(vehicleMake, 60), vehicleColor: clean(vehicleColor, 30),
       licenseNo: clean(licenseNo, 40), momo: auth.normalizePhone(momoNumber, auth.ccOf(p)) || p,
       woman: body.woman === true,   // for riders who ask for a woman driver; the team confirms it against the ID
@@ -304,7 +305,8 @@ r.get('/driver/changes', auth.requireAuth('driver'), wrap(async (req, res) => {
 }));
 
 // Plate (and make/colour) changes go to the team with a live photo of the vehicle showing the plate.
-const normPlate = (v) => clean(v, 12).toUpperCase().replace(/\s+/g, ' ');
+// "ufa123x", "UFA-123X" and "UFA 123 X" are all UFA 123X.
+function normPlate(v) { const s = clean(v, 14).toUpperCase().replace(/-/g, ' ').replace(/\s+/g, ' ').trim(), m = /^([A-Z]{2,3})(\d{3})([A-Z]{1,2})$/.exec(s.replace(/ /g, '')); return m ? `${m[1]} ${m[2]}${m[3]}` : s.slice(0, 12); }
 r.post('/driver/vehicle-change', auth.requireAuth('driver'), wrap(async (req, res) => {
   const b = req.body || {};
   const plate = normPlate(b.plate);
@@ -868,7 +870,7 @@ r.post('/fare/estimate', auth.requireAuth(), wrap(async (req, res) => {
     o.etaMin = near ? Math.max(2, Math.round(((near.km * 1.3) / 20) * 60)) : null;
   }
   // Discounts (first ride or promo code). Flytte pays them; the driver still earns on the full fare.
-  const code = req.body.promoCode ? String(req.body.promoCode).trim().toUpperCase() : null;
+  const code = req.body.promoCode ? String(req.body.promoCode).toUpperCase().replace(/[^A-Z0-9]/g, '') || null : null;
   const memo = {};
   for (const o of q.options) {
     const d = await growth.discountFor(req.user.id, o.id, o.fare, code, memo);
@@ -1234,8 +1236,8 @@ r.post('/trips/:id/report', auth.requireAuth('rider'), wrap(async (req, res) => 
 // Help with a trip: lost items, fare questions, behaviour and safety. Goes to the Flytte team
 // with the trip attached; the reply comes back in the app and as an alert.
 const ISSUES = {
-  rider: { lost_item: 'I lost an item', fare: 'I was charged the wrong amount', route: 'The route was longer than it should be', driver: 'Driver behaviour', safety: 'Safety concern', other: 'Something else' },
-  driver: { lost_item: 'A rider left an item', payment: 'I wasn’t paid for this trip', rider: 'Rider behaviour', safety: 'Safety concern', other: 'Something else' },
+  rider: { lost_item: 'I lost an item', fare: 'I was charged the wrong amount', route: 'The route was longer than it should be', driver: 'Driver behaviour', safety: 'Safety concern', other: 'Another issue' },
+  driver: { lost_item: 'A rider left an item', payment: 'I wasn’t paid for this trip', rider: 'Rider behaviour', safety: 'Safety concern', other: 'Another issue' },
 };
 const issueView = (x, role) => ({ id: x.id, tripId: x.trip_id, kind: x.kind, label: (ISSUES[role || x.role] || {})[x.kind] || x.kind, details: x.details, status: x.status, reply: x.reply, at: x.created_at, resolvedAt: x.resolved_at });
 r.get('/trips/:id/help', auth.requireAuth('rider', 'driver'), wrap(async (req, res) => {
@@ -1552,7 +1554,7 @@ r.post('/trips/:id/tip', auth.requireAuth('rider'), wrap(async (req, res) => {
   let out;
   await db.tx(async (tx) => { out = await ledger.tipDriver(tx, t, amount, method); });
   if (out.error) return bad(res, out.error);
-  rt.notify(t.driver_id, 'toast', { text: `💛 ${String(req.user.name).split(' ')[0]} tipped you UGX ${amount.toLocaleString()}${method === 'cash' ? ' in cash' : ''}` });
+  rt.notify(t.driver_id, 'toast', { text: `${String(req.user.name).split(' ')[0]} tipped you UGX ${amount.toLocaleString()}${method === 'cash' ? ' in cash' : ''}` });
   await rt.broadcast(t.id);
   res.json({ ok: true });
 }));
@@ -1649,8 +1651,8 @@ r.post('/wallet/topup', auth.requireAuth('rider'), limit(10, 10 * 60e3, (req) =>
 }));
 
 // ---------- Payments (Flutterwave) ----------
-const paidText = (p) => p.purpose === 'pass' ? 'Flytte Pass is on ✨ Enjoy your rides.' : p.purpose === 'company_topup' ? `UGX ${Number(p.amount).toLocaleString()} added to the company wallet ✅` : p.purpose === 'split'
-  ? `${p.payer_name || 'A friend'} paid their share. UGX ${Number(p.amount).toLocaleString()} is in your Flytte Wallet.` : 'Payment received ✅';
+const paidText = (p) => p.purpose === 'pass' ? 'Your Flytte Pass is active.' : p.purpose === 'company_topup' ? `UGX ${Number(p.amount).toLocaleString()} added to the company wallet` : p.purpose === 'split'
+  ? `${p.payer_name || 'A friend'} paid their share. UGX ${Number(p.amount).toLocaleString()} is in your Flytte Wallet.` : 'Payment received';
 // A Mobile Money payment just went through: update the trip and tell the person.
 async function paymentSettled(p) {
   if (p.trip_id) await rt.broadcast(p.trip_id).catch(() => {});

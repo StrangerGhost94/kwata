@@ -68,9 +68,10 @@ async function askCode(p, phone) {
     await p.waitForSelector('#ph', { timeout: 20000 });
     const phone = '078' + rnd().slice(1);
     await p.fill('#otp', await askCode(p, phone));
-    await p.waitForSelector('#pl', { timeout: 15000 });
-    await p.fill('#nm', 'Interrupt Driver'); await p.fill('#pl', 'UBA 777Z'); await p.fill('#lc', 'DL-998877');
-    await p.selectOption('#vt', 'car'); await p.check('[name=woman]');
+    await p.waitForSelector('#nm', { timeout: 15000 });
+    await p.fill('#nm', 'Interrupt Driver'); await p.selectOption('#vt', 'car'); await p.check('[name=woman]');
+    await p.click('#f [type=submit]');                  // step 2 of 2: the vehicle
+    await p.fill('#pl', 'UBA 777Z'); await p.fill('#lc', 'DL-998877');
     await p.reload();                                   // the phone died / iOS closed the app
     await p.waitForSelector('#ph', { timeout: 20000 });
     await sleep(31000);                                 // a new code is allowed after 30 seconds

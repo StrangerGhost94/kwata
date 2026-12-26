@@ -92,7 +92,7 @@ const api = async (path, body, token) => {
   ok(!(await p2.$('.onboard, #go, #li')) && /Continue/.test(await p2.textContent('.phone-first button[type=submit]')), 'a first-time rider opens straight on the phone screen (no Get Started / Log In page)');
   ok(!(await p2.$('[data-google]')) && !(await p2.$('.phone-first #pw')), 'sign-in starts with just the phone number (no Google, no password yet)');
   await p2.fill('#ph', '12345'); await p2.click('button[type=submit]');
-  ok(/valid Uganda mobile number/.test(await p2.textContent('.error')), 'phone step checks the number before sending');
+  ok(/too short/.test(await p2.textContent('#ph-note')), 'phone step checks the number before sending');
   // registered number: SMS code, then straight in
   let lastCode = null;
   p2.on('response', async (r) => { if (r.url().endsWith('/api/auth/otp/send')) { try { lastCode = (await r.json()).demoCode; } catch {} } });

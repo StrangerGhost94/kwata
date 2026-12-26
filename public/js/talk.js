@@ -58,7 +58,7 @@
           ${inc ? '' : over ? `<button class="cc-b" data-cc="close" aria-label="Close">${svg(IC.x)}</button>`
             : `<button class="cc-b${c.muted ? ' on' : ''}" data-cc="mute" aria-pressed="${!!c.muted}" aria-label="Mute">${svg(c.muted ? IC.micOff : IC.mic)}</button><button class="cc-b end" data-cc="end" aria-label="End call">${K.ic('phone')}</button>`}</div>
         ${inc ? `<div class="cc-acts"><button class="cc-wide no" data-cc="end">Decline</button><button class="cc-wide yes" data-cc="answer">${K.ic('phone', 'sm')} Answer</button></div>` : ''}
-        ${over && (phone || c.offerAgain) ? `<div class="cc-acts">${c.offerAgain ? '<button class="cc-wide no" data-cc="again">Call again</button>' : ''}${phone ? `<a class="cc-wide yes" href="tel:${K.esc(phone)}" data-cc="phone">${K.ic('phone', 'sm')} Phone call</a>` : ''}</div>${phone ? '<p class="cc-note">A phone call uses airtime.</p>' : ''}` : ''}`;
+        ${over && (phone || c.offerAgain) ? `<div class="cc-acts">${c.offerAgain ? '<button class="cc-wide no" data-cc="again">Call again</button>' : ''}${phone ? `<a class="cc-wide yes" href="tel:${K.esc(phone)}" data-cc="phone">${K.ic('phone', 'sm')} Phone call</a>` : ''}</div>${phone ? '<p class="cc-note">Standard network rates apply to phone calls.</p>' : ''}` : ''}`;
       room(el.offsetHeight + 10);
       el.querySelectorAll('[data-cc]').forEach((b) => b.onclick = () => ({ close: clear, end: hangUp, mute, answer, again: () => { clear(); start(); }, phone: () => setTimeout(clear, 400) })[b.dataset.cc]());
     }
@@ -98,15 +98,19 @@
       return true;
     }
 
-    // The call button. When the ride was booked for someone else, ask which of the two to reach.
+    // The call button asks how to call: free inside Flytte, or a normal phone call.
+    // When the ride was booked for someone else, only the booker has the app and the passenger is phoned.
     function press() {
-      const x = o.other();
-      if (!x.booker) return start();
-      const m = K.modal(`<h2>Who do you want to call?</h2>
-        ${x.phone ? `<a class="lrow" href="tel:${K.esc(x.phone)}" data-p><span class="ic">${K.ic('phone')}</span><span class="grow"><span class="t">${K.esc(K.first(x.name))}, the passenger</span><span class="s" style="display:block">Phone call, uses airtime</span></span></a>` : ''}
-        <button class="lrow" data-b><span class="ic">${K.ic('msg')}</span><span class="grow"><span class="t">${K.esc(K.first(x.booker))}, who booked the ride</span><span class="s" style="display:block">Free call in Flytte</span></span></button>`);
-      const p = K.$('[data-p]', m.el); if (p) p.addEventListener('click', () => setTimeout(m.close, 300));
-      K.$('[data-b]', m.el).onclick = () => { m.close(); start(); };
+      if (call && call.state !== 'over') return;
+      const x = o.other(), inApp = canCall(), who = K.first(x.name);
+      if (!x.booker && !(inApp && x.phone)) return start();   // only one way to call: no need to ask
+      const m = K.modal(`<h2>${x.booker ? 'Who do you want to call?' : `Call ${K.esc(who)}`}</h2><div class="call-ways">
+        ${inApp ? `<button class="call-way main" data-b><span class="cw-ic">${K.logo('#073B42', '#F2B544', 34)}</span><span class="grow"><b>${x.booker ? `${K.esc(K.first(x.booker))}, who booked` : 'Call in Flytte'}</b><span>${x.booker ? 'Free call in Flytte' : 'Free over data or Wi-Fi'}</span></span></button>` : ''}
+        ${x.phone ? `<a class="call-way" href="tel:${K.esc(x.phone)}" data-p><span class="cw-ic">${K.ic('phone')}</span><span class="grow"><b>${x.booker ? `${K.esc(who)}, the passenger` : 'Phone call'}</b><span>${x.booker ? 'Phone call, standard rates' : 'Standard network rates apply'}</span></span></a>` : ''}
+        </div><button class="btn btn-ghost btn-block" data-close>Cancel</button>`);
+      const p = K.$('[data-p]', m.el), b = K.$('[data-b]', m.el);
+      if (p) p.addEventListener('click', () => setTimeout(m.close, 300));
+      if (b) b.onclick = () => { m.close(); start(); };
     }
     async function start() {
       if (call && call.state !== 'over') return;
@@ -205,7 +209,7 @@
       const c = call; if (!c || c.id !== id) return;
       if (why === 'elsewhere') { if (!c.busy) finish(c, '', { quiet: true }); return; }
       if (why === 'missed') return finish(c, c.out ? 'No answer' : 'Missed call', { phone: c.out, again: true });
-      if (why === 'declined') return c.out ? finish(c, `${c.name} can’t talk now`, { phone: false }) : finish(c, '', { quiet: true });
+      if (why === 'declined') return c.out ? finish(c, `${c.name} is unavailable right now`, { phone: false }) : finish(c, '', { quiet: true });
       if (why === 'cancelled') return finish(c, 'Missed call', { again: !c.out });
       if (why === 'trip_over') return finish(c, 'The trip is over, so the call ended');
       if (why === 'lost') return finish(c, 'The connection was lost.', { phone: true, again: true });

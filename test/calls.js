@@ -55,7 +55,13 @@ const next = (s, ev, ms = 8000) => new Promise((r, j) => { const t = setTimeout(
 
   // ---- a call, both ways, with sound
   const heard = (p) => p.evaluate(async () => { const pc = window.pcs[window.pcs.length - 1]; if (!pc) return 0; let n = 0; (await pc.getStats()).forEach((s) => { if (s.type === 'inbound-rtp' && s.kind === 'audio') n = s.packetsReceived; }); return n; });
-  await rp.click('[data-call]'); await dp.waitForSelector('[data-cc="answer"]', { timeout: 8000 });
+  await rp.click('[data-call]'); await rp.waitForSelector('.call-way');
+  ok(/Call in Flytte/.test(await rp.textContent('.modal [data-b]')) && await rp.getAttribute('.modal [data-p]', 'href') === 'tel:' + (await api('/trips/active', null, rider.token)).driver.phone && !(await dp.$('#callCard')), 'Call asks first: free in Flytte, or a phone call with the number ready');
+  await shot(rp, 't0-rider-choice');
+  if (process.env.SHOTS) { await rp.evaluate(() => { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = '/css/dark.css'; l.id = 'dk'; document.head.append(l); document.documentElement.classList.add('theme-dark'); }); await shot(rp, 't0-rider-choice-dark'); await rp.evaluate(() => { document.documentElement.classList.remove('theme-dark'); document.getElementById('dk').remove(); }); }
+  await rp.click('.modal [data-close]'); await rp.waitForSelector('.modal', { state: 'detached' }); ok(!(await rp.$('#callCard')), 'Cancel calls nobody');
+  const dial = async (p) => { await p.click('[data-call]'); await p.click('.modal [data-b]'); };
+  await dial(rp); await dp.waitForSelector('[data-cc="answer"]', { timeout: 8000 });
   await rp.waitForFunction(() => /Ringing/.test(document.getElementById('callCard').textContent));
   ok(/Amina/.test(await dp.textContent('#callCard')) && /Ringing/.test(await rp.textContent('#callCard')), 'the rider calls: the driver’s app rings with the rider’s name');
   await shot(dp, 't2-driver-ringing'); await shot(rp, 't2-rider-ringing');
@@ -72,13 +78,13 @@ const next = (s, ev, ms = 8000) => new Promise((r, j) => { const t = setTimeout(
   ok(await rp.evaluate(() => window.pcs.every((x) => x.connectionState === 'closed')), 'and the microphone line is closed');
   await rp.waitForSelector('#callCard', { state: 'detached', timeout: 6000 }); await dp.waitForSelector('#callCard', { state: 'detached', timeout: 6000 });
 
-  await dp.click('[data-call]'); await rp.waitForSelector('[data-cc="answer"]', { timeout: 8000 }); await rp.click('.cc-wide.no');
-  await dp.waitForFunction(() => /can’t talk now/.test((document.getElementById('callCard') || {}).textContent || ''), null, { timeout: 5000 });
+  await dp.click('[data-call]'); await dp.waitForSelector('.call-way'); await shot(dp, 't0-driver-choice'); await dp.click('.modal [data-b]'); await rp.waitForSelector('[data-cc="answer"]', { timeout: 8000 }); await rp.click('.cc-wide.no');
+  await dp.waitForFunction(() => /is unavailable right now/.test((document.getElementById('callCard') || {}).textContent || ''), null, { timeout: 5000 });
   await rp.waitForSelector('#callCard', { state: 'detached', timeout: 1500 }).catch(() => {}); const left = await rp.evaluate(() => (document.getElementById('callCard') || {}).textContent);
   ok(!left, 'the driver calls back and the rider declines ' + (left || ''));
   await dp.waitForSelector('#callCard', { state: 'detached', timeout: 6000 });
 
-  await rp.click('[data-call]'); await rp.waitForFunction(() => /No answer/.test((document.getElementById('callCard') || {}).textContent || ''), null, { timeout: 12000 });
+  await dial(rp); await rp.waitForFunction(() => /No answer/.test((document.getElementById('callCard') || {}).textContent || ''), null, { timeout: 12000 });
   ok(await rp.getAttribute('[data-cc="phone"]', 'href') === 'tel:' + (await api('/trips/active', null, rider.token)).driver.phone, 'no answer: a normal phone call is offered'); await shot(rp, 't4-rider-no-answer');
   await rp.click('[data-cc="close"]'); ok((await api(`/trips/${trip.id}/messages`, null, driver.token)).some((m) => m.kind === 'missed'), 'the missed call is noted in the chat');
   await dp.evaluate(() => { const x = document.querySelector('[data-cc="close"]'); if (x) x.click(); });
@@ -87,6 +93,7 @@ const next = (s, ev, ms = 8000) => new Promise((r, j) => { const t = setTimeout(
   await rp.click('#chatBtn'); await rp.waitForSelector('#ci'); await rp.fill('#ci', 'I am by the blue gate'); await rp.press('#ci', 'Enter');
   await dp.waitForSelector('#msgBanner', { timeout: 5000 }); ok(/blue gate/.test(await dp.textContent('#msgBanner')) && await dp.$('#chatBtn .dot.n'), 'a message shows on the driver’s screen, with a count'); await shot(dp, 't5-driver-message');
   await dp.click('#msgBanner'); await rp.waitForFunction(() => /Seen/.test(document.querySelector('#log').textContent), null, { timeout: 5000 }); ok(true, 'tapping it opens the chat, and the rider sees “Seen”');
+  await dp.click('#chatPage [data-call]'); ok(await dp.isVisible('.modal [data-b]'), 'the choice opens from the chat too'); await dp.click('.modal [data-close]'); await dp.waitForSelector('.modal', { state: 'detached' });
   await dp.click('[data-spot]'); await rp.waitForSelector('[data-map]', { timeout: 5000 }); ok(/from you/.test(await rp.textContent('#log')), 'the driver sends their exact spot, with the distance'); await shot(rp, 't6-rider-chat');
   const cid = 'same-id'; const two = await Promise.all([rs.emitWithAck('chat:send', { tripId: trip.id, text: 'once', cid }), rs.emitWithAck('chat:send', { tripId: trip.id, text: 'once', cid })]);
   ok(two[0].message.id === two[1].message.id && (await api(`/trips/${trip.id}/messages`, null, rider.token)).filter((m) => m.text === 'once').length === 1, 'a message sent twice by a bad connection arrives once');

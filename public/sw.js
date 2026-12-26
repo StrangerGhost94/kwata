@@ -12,7 +12,7 @@
 // - Pictures, fonts and the map library come from the phone and are not fetched again until VERSION
 //   changes: re-fetching them on every opening used up data and slowed everything else down.
 // - Payments and live data are never cached.
-const VERSION = 'flytte-v109';
+const VERSION = 'flytte-v110';
 const ASSETS = 'flytte-assets';        // versioned js/css; kept across releases, trimmed below
 const SHELL = [
   '/offline.html', '/vendor/socket.io/socket.io.min.js', '/fonts/inter-latin-wght-normal.woff2', '/fonts/plus-jakarta-sans-latin-wght-normal.woff2',

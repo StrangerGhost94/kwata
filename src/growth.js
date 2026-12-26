@@ -23,7 +23,7 @@ async function ensureReferralCode(user, q = db) {
 }
 async function userByReferral(code) {
   if (!code) return null;
-  return db.one('SELECT id, name FROM users WHERE referral_code = $1 AND role = $2', [String(code).trim().toUpperCase(), 'rider']);
+  return db.one('SELECT id, name FROM users WHERE referral_code = $1 AND role = $2', [String(code).toUpperCase().replace(/[^A-Z0-9]/g, ''), 'rider']);
 }
 
 // ---------- discounts ----------

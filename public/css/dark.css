@@ -69,3 +69,9 @@ html.theme-dark .unlock-ic { color: var(--accent-ink, #F2B544); }
 html.theme-dark .ic-lock { color: var(--accent-ink, #F2B544); }
 html.theme-dark .night-how { color: #F5F5F7; }
 html.theme-dark .momo-num button { color: var(--link, #F2B544); }
+html.theme-dark .call-way:not(.main) { background: #2C2C2E; }
+html.theme-dark .call-way:not(.main) .cw-ic { background: #3A3A3C; }
+html.theme-dark .done-ic { background: #173A27; color: #7FD6A2; }
+html.theme-dark .overlay .picks .chip { background: #3A3A3C; }
+html.theme-dark input.good:not(.pin-input) { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%237FD6A2' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E") !important; background-repeat: no-repeat !important; background-position: right 14px center !important; background-size: 18px !important; }
+html.theme-dark .pw-field input.good { background-image: none !important; }
