@@ -1016,7 +1016,7 @@
 
   const pwField = (id, auto, ph = '') => `<div class="pw-field"><input id="${id}" name="password" type="password" autocomplete="${auto}" minlength="6" placeholder="${ph}" required><button type="button" class="eye" aria-label="Show password">${K.ic('eye')}</button></div>`;
 
-  // "Keep 88% of every fare", using the commission actually set in Admin.
+  // "Keep 92% of every fare", using the commission actually set in Admin.
   const fillKeep = (root) => root.querySelectorAll('[data-keep]').forEach((x) => K.cfg().then((c) => {
     if (Number.isFinite(c.commissionPct)) x.textContent = `${x.dataset.keep} ${100 - c.commissionPct}% of every fare`;
   }).catch(() => {}));
