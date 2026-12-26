@@ -295,7 +295,7 @@ module.exports = function mount(r, { wrap, bad, limit, clean, baseUrl, point }) 
     if (!p) bad(res, 'School run not found.', 404);
     return p;
   };
-  const cancelFuture = (planId) => db.query("UPDATE trips SET status = 'cancelled', cancelled_by = 'rider', cancel_reason = 'School run paused' WHERE plan_id = $1 AND status = 'scheduled'", [planId]);
+  const cancelFuture = (planId) => db.query("UPDATE trips SET status = 'cancelled', cancelled_by = 'rider', cancel_reason = 'School run changed' WHERE plan_id = $1 AND status = 'scheduled'", [planId]);
 
   r.get('/school/plans', auth.requireAuth('rider'), wrap(async (req, res) => {
     const { rows } = await db.query('SELECT * FROM ride_plans WHERE parent_id = $1 AND (active OR created_at > NOW() - INTERVAL \'90 days\') ORDER BY id', [req.user.id]);

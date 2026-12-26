@@ -13,6 +13,9 @@ async function connect() {
       ? false
       : { rejectUnauthorized: false };
     client = new Pool({ connectionString: process.env.DATABASE_URL, ssl, max: 10 });
+    // A connection that breaks while idle (the database restarting) is replaced by the pool. Without this
+    // listener Node treats it as a crash and the whole server stops.
+    client.on('error', (e) => console.error('database connection lost:', e.message));
     kind = 'postgres';
   } else {
     const { PGlite } = require('@electric-sql/pglite');
@@ -49,7 +52,7 @@ async function tx(fn) {
       await c.query('COMMIT');
       return out;
     } catch (e) {
-      await c.query('ROLLBACK');
+      await c.query('ROLLBACK').catch(() => {});   // the connection itself may be gone; the first error is the one to report
       throw e;
     } finally {
       c.release();
@@ -395,7 +398,10 @@ async function migrate() {
   );
   ALTER TABLE trips ADD COLUMN IF NOT EXISTS plan_id INTEGER;
   ALTER TABLE trips ADD COLUMN IF NOT EXISTS plan_leg TEXT;
-  CREATE UNIQUE INDEX IF NOT EXISTS trips_plan_leg_idx ON trips(plan_id, plan_leg, scheduled_for) WHERE plan_id IS NOT NULL;
+  -- Each school ride is booked once. Rides cancelled because the parent changed the plan do not count, so
+  -- the new version can be booked. A ride the parent cancelled themselves does count, so it stays cancelled.
+  DROP INDEX IF EXISTS trips_plan_leg_idx;
+  CREATE UNIQUE INDEX IF NOT EXISTS trips_plan_ride_idx ON trips(plan_id, plan_leg, scheduled_for) WHERE plan_id IS NOT NULL AND cancel_reason IS DISTINCT FROM 'School run changed';
   ALTER TABLE trips ADD COLUMN IF NOT EXISTS goods_total INTEGER;
   CREATE TABLE IF NOT EXISTS errand_receipts (
     trip_id INTEGER PRIMARY KEY,

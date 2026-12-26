@@ -116,7 +116,10 @@ async function applyPayment(t, p) {
     await t.query("INSERT INTO company_ledger(company_id, user_id, amount, kind, note) VALUES ($1,$2,$3,'topup',$4)", [p.company_id, p.user_id, -p.amount, `Wallet top-up by Mobile Money (${p.tx_ref})`]);
     return;
   }
-  await t.query('UPDATE companies SET balance_due = GREATEST(0, balance_due - $1) WHERE id = $2', [p.amount, p.company_id]);
+  // Paid more than was still owed (two people paid the same bill): the rest goes into the company wallet.
+  const c = await t.one('SELECT balance_due FROM companies WHERE id = $1 FOR UPDATE', [p.company_id]);
+  const extra = Math.max(0, p.amount - (c ? c.balance_due : 0));
+  await t.query('UPDATE companies SET balance_due = balance_due - $1, wallet_balance = wallet_balance + $2 WHERE id = $3', [p.amount - extra, extra, p.company_id]);
   await t.query("INSERT INTO company_ledger(company_id, user_id, amount, kind, note) VALUES ($1,$2,$3,'payment',$4)", [p.company_id, p.user_id, -p.amount, `Bill paid by Mobile Money (${p.tx_ref})`]);
 }
 

@@ -293,7 +293,7 @@ async function activateScheduled() {
     const busy = !t.plan_id && (t.on_trip || started.has(t.rider_id));
     if (busy) {
       if (new Date(t.scheduled_for).getTime() < Date.now() - 15 * 60e3) {
-        await db.query("UPDATE trips SET status = 'cancelled', cancelled_by = 'system', cancel_reason = 'Rider was on another trip' WHERE id = $1", [t.id]);
+        await db.query("UPDATE trips SET status = 'cancelled', cancelled_by = 'system', cancel_reason = 'Rider was on another trip' WHERE id = $1 AND status = 'scheduled'", [t.id]);
         rt.notify(t.rider_id, 'toast', { text: 'Your scheduled ride was cancelled because you were on another trip.' });
       }
       continue;

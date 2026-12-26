@@ -264,6 +264,21 @@
     set(name, value) { try { const c = this.all(); c.d[name] = value; localStorage.setItem(KEY + '_cache', JSON.stringify(c)); } catch {} },
   };
 
+  // Back after a lost connection, a locked screen or another app: bring the trip on screen up to date.
+  // shown(): the trip on screen. onTrip: takes the news. gone(): the trip is no longer this person's.
+  // Without a connection nothing changes; the next reconnect tries again.
+  K.LIVE = ['requested', 'accepted', 'arrived', 'in_progress'];
+  K.catchUp = async function ({ shown, onTrip, gone }) {
+    let a; try { a = await K.api('/trips/active'); } catch { return; }
+    const t = shown();
+    if (t && K.LIVE.includes(t.status) && (!a || a.id !== t.id)) {
+      try { onTrip(await K.api(`/trips/${t.id}/now`), true); }
+      catch (e) { if (e.status === 403 || e.status === 404) gone(); else return; }
+    }
+    if (a) onTrip(a);
+    return a;
+  };
+
   // Photos and documents: switching to another app (or a call) mid-upload can cut the connection.
   // Send it again by itself once Flytte is back on screen (up to twice), so the photo isn't lost.
   // Only for uploads the server stores as "the latest one" (saving twice changes nothing).
