@@ -12,7 +12,7 @@ const { TEAL, GOLD, F, W, H, APP_COLORS, tile, jakartaFontFace, chromiumPath } =
 const ROOT = path.join(__dirname, '..');
 const APPS = {
   rider: { name: 'flytte', sub: '', tagline: 'Ride light. Arrive sure.', points: ['Boda', 'Car', 'Parcel', 'Airport'] },
-  driver: { name: 'flytte', sub: 'Driver', tagline: 'Earn · Drive · Grow', points: ['Keep 88% of every fare', 'Cash out to Mobile Money'] },
+  driver: { name: 'flytte', sub: 'Driver', tagline: 'Earn · Drive · Grow', points: ['Keep 92% of every fare', 'Cash out to Mobile Money'] },
 };
 
 // Width and height of an existing PNG (from its header), so launch images keep their sizes.

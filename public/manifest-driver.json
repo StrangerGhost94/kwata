@@ -1,7 +1,7 @@
 {
  "name": "Flytte Driver",
  "short_name": "Flytte Driver",
- "description": "Drive with Flytte and keep 88% of every fare.",
+ "description": "Drive with Flytte and keep 92% of every fare.",
  "id": "/driver",
  "start_url": "/driver?source=pwa",
  "scope": "/driver",
