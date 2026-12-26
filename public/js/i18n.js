@@ -1906,6 +1906,9 @@
     "Cancellation fee, paid by Flytte (the rider has Flytte Pass)": ["Ez’okusazaamu, zisasuddwa Flytte (omusaabaze alina Flytte Pass)", "Ada ya kughairi, imelipwa na Flytte (abiria ana Flytte Pass)"],
     "No-show fee: the driver waited at your pickup": ["Ez’obutalabika: omuvuzi yalinda w’okimirwa", "Ada ya kutofika: dereva alisubiri mahali pa kukuchukua"],
     "No-show fee from the rider": ["Ez’obutalabika okuva eri omusaabaze", "Ada ya kutofika kutoka kwa abiria"],
+    "Flytte cancelled this trip.": ["Flytte esazizzaamu olugendo luno.", "Flytte imeghairi safari hii."],
+    "This trip is no longer assigned to you.": ["Olugendo luno terukyali lulwo.", "Safari hii si yako tena."],
+    "This trip hasn’t been paid yet, so there is nothing to refund.": ["Olugendo luno terunnasasulwa, n’olwekyo tewali kya kuddiza.", "Safari hii bado haijalipwa, kwa hiyo hakuna cha kurejesha."],
   };
   // Sentences with a name or amount in the middle. $1 is put in as it is; @1 is translated first
   // (@1c with a capital letter, @1s for more than one).
@@ -2092,6 +2095,7 @@
     [/^Split from (.+) \(trip #(\d+)\)$/, "Ekitundu okuva eri $1 (olugendo #$2)", "Mgao kutoka kwa $1 (safari #$2)"],
     [/^Bonus: (.+)$/, "Bboonasi: $1", "Bonasi: $1"],
     [/^Refund: (.+)$/, "Ssente ezizziddwa: $1", "Marejesho: $1"],
+    [/^Your courier is already shopping with UGX ([\d,]+)\. You can raise the budget, not lower it\.$/u, "Omutambuze atandise okugula ne UGX $1. Osobola okuzongeza, si kuzikendeeza.", "Mjumbe tayari ananunua kwa UGX $1. Unaweza kuongeza bajeti, si kuipunguza."],
   ];
   const LI = lang === 'lg' ? 0 : 1;
   const DICT = lang === 'lg' ? LG : SW, PATS = lang === 'lg' ? LG_PAT : PAT;

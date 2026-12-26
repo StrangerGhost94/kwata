@@ -31,16 +31,17 @@ async function iceServers() {
   const id = process.env.TURN_KEY_ID, key = process.env.TURN_KEY_API_TOKEN;
   if (!id || !key) return stun;
   if (relay.servers && Date.now() < relay.until) return relay.servers;
-  try {
+  for (const wait of [2500, 3500]) try {   // a second try: one slow answer shouldn't cost the call its relay
     const r = await fetch(`${process.env.TURN_API_BASE || 'https://rtc.live.cloudflare.com'}/v1/turn/keys/${encodeURIComponent(id)}/credentials/generate-ice-servers`, {
-      method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' }, body: JSON.stringify({ ttl: 7200 }), signal: AbortSignal.timeout(4000),
+      method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' }, body: JSON.stringify({ ttl: 7200 }), signal: AbortSignal.timeout(wait),
     });
     if (!r.ok) throw new Error('status ' + r.status);
     const servers = (await r.json()).iceServers;
     if (!Array.isArray(servers) || !servers.length) throw new Error('no servers');
     relay = { servers, until: Date.now() + 3600e3 };   // handed out for an hour, good for two
     return servers;
-  } catch (e) { console.error('call relay:', e.message); return stun; }
+  } catch (e) { console.error('call relay:', e.message); }
+  return relay.servers && Date.now() < relay.until + 1800e3 ? relay.servers : stun;   // the last ones still have half an hour left
 }
 
 async function liveTrip(tripId, userId) {

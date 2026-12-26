@@ -116,11 +116,12 @@ async function createCheckout({ user, amount, purpose, tripId, method, baseUrl, 
 }
 
 // Confirm with Flutterwave directly — never trust the redirect alone.
-async function verifyAndApply(tx_ref) {
+// again: ask even about one already marked failed (the admin's "Ask Relworx").
+async function verifyAndApply(tx_ref, { again = false } = {}) {
   const p = await db.one('SELECT * FROM payments WHERE tx_ref = $1', [tx_ref]);
   if (!p) return { ok: false, reason: 'unknown payment' };
   if (p.status === 'successful') return { ok: true, payment: p };
-  if (p.provider === 'relworx' || p.provider === 'relworx_card') return relworxVerify(p);
+  if (p.provider === 'relworx' || p.provider === 'relworx_card') return relworxVerify(p, again);
   if (!enabled()) return { ok: false, reason: 'payments disabled' };
 
   let data;
@@ -300,11 +301,14 @@ async function momoName(phone) {
 }
 
 // Ask Relworx how the payment went. Only its "success" in UGX for at least the amount asked credits anything.
-async function relworxVerify(p) {
-  if (p.status !== 'pending') return { ok: false, reason: p.status, message: p.message };
+// A prompt can be paid after we stopped waiting (expired), or reach the phone although our request to
+// Relworx got no answer (unreachable). Both are still asked about, so money that was paid is never lost.
+const openEnded = (p) => p.status === 'expired' || (p.status === 'failed' && p.message === 'unreachable');
+async function relworxVerify(p, again) {
+  if (p.status !== 'pending' && !again && !openEnded(p)) return { ok: false, reason: p.status, message: p.message };
   const card = p.provider === 'relworx_card';
   // A card session gives back no reference of its own: Relworx looks it up by ours ("or customer reference").
-  const ref = p.provider_internal || (card ? p.tx_ref : null);
+  const ref = p.provider_internal || (card || p.status !== 'pending' ? p.tx_ref : null);
   if (!ref) return { ok: false, reason: 'pending' };
   let res;
   try { res = await relworxCall(`/api/mobile-money/check-request-status?${new URLSearchParams({ internal_reference: ref, account_no: RW_ACC })}`); }
@@ -329,7 +333,7 @@ async function relworxVerify(p) {
   if (d.success && status === 'success') {
     if (String(d.currency).toUpperCase() !== 'UGX' || Number(d.amount) < p.amount) {
       console.error('Relworx payment did not match', p.tx_ref, d.currency, d.amount, p.amount);
-      await db.query("UPDATE payments SET status = 'failed', message = 'amount mismatch' WHERE tx_ref = $1 AND status = 'pending'", [p.tx_ref]);
+      await db.query("UPDATE payments SET status = 'failed', message = 'amount mismatch' WHERE tx_ref = $1 AND status <> 'successful'", [p.tx_ref]);
       return { ok: false, reason: 'failed', message: 'The payment didn’t match. Contact Flytte support.' };
     }
     const fee = feeOf(d);
@@ -339,7 +343,7 @@ async function relworxVerify(p) {
   }
   if (status === 'failed' || status === 'cancelled' || status === 'declined') {
     const message = String(d.message || 'The payment didn’t go through.').slice(0, 200);
-    await db.query("UPDATE payments SET status = 'failed', message = $2 WHERE tx_ref = $1 AND status = 'pending'", [p.tx_ref, message]);
+    await db.query("UPDATE payments SET status = 'failed', message = $2 WHERE tx_ref = $1 AND status <> 'successful'", [p.tx_ref, message]);
     if (p.purpose === 'trip' && p.trip_id) tripPaymentFailed(p.trip_id);
     return { ok: false, reason: 'failed', message };
   }
@@ -374,7 +378,10 @@ async function checkPending(settled) {
   if (!relworx()) return;
   await db.query("UPDATE payments SET status = 'expired' WHERE provider IN ('relworx','relworx_card') AND status = 'pending' AND created_at < NOW() - INTERVAL '30 minutes'");
   const { rows } = await db.query("SELECT tx_ref FROM payments WHERE provider IN ('relworx','relworx_card') AND status = 'pending' AND (checked_at IS NULL OR checked_at < NOW() - INTERVAL '15 seconds') ORDER BY created_at LIMIT 25");
-  for (const r of rows) {
+  // The ones we stopped waiting for: often at first, then every 10 minutes for a day.
+  const { rows: late } = await db.query(`SELECT tx_ref FROM payments WHERE provider IN ('relworx','relworx_card') AND (status = 'expired' OR (status = 'failed' AND message = 'unreachable')) AND created_at > NOW() - INTERVAL '1 day'
+    AND (checked_at IS NULL OR checked_at < NOW() - INTERVAL '10 minutes' OR (created_at > NOW() - INTERVAL '10 minutes' AND checked_at < NOW() - INTERVAL '30 seconds')) ORDER BY checked_at NULLS FIRST LIMIT 10`);
+  for (const r of [...rows, ...late]) {
     const out = await verifyAndApply(r.tx_ref).catch((e) => { console.error('payment check', e.message); return null; });
     if (out && out.ok && out.payment && out.payment.newly && settled) settled(out.payment);
   }

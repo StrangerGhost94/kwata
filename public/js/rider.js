@@ -124,7 +124,7 @@
       if (S.view === 'none' && S.trip && S.trip.id === tripId) { S.trip.waiting = false; S.trip.freeNow = true; K.hapticNotify('SUCCESS'); chime(); vNone(); return; }
       K.toast(`A ${svcName(service).replace('Flytte ', '')} driver is available near you. Request your ride now.`, 7000);
     });
-    sock.on('connect', async () => { sock.emit('rider:visible', document.visibilityState === 'visible'); const a = await K.api('/trips/active').catch(() => null); if (a) onTrip(a); });
+    sock.on('connect', async () => { sock.emit('rider:visible', document.visibilityState === 'visible'); catchUp(); });
     // Trip alerts go to the lock screen only while Flytte isn't on screen.
     let hiddenAt = 0;
     document.addEventListener('visibilitychange', () => {
@@ -132,7 +132,7 @@
       sock.emit('rider:visible', vis);
       if (!vis) { hiddenAt = Date.now(); return; }
       // Back after the screen locked, a call or another app: catch up with the trip at once.
-      if (hiddenAt && Date.now() - hiddenAt > 5000) K.api('/trips/active').then((a) => { if (a) onTrip(a); }).catch(() => {});
+      if (hiddenAt && Date.now() - hiddenAt > 5000) catchUp();
       hiddenAt = 0;
     });
     if (active) onTrip(active); else {
@@ -1758,11 +1758,15 @@
   }
 
   // ---------- trip events ----------
-  function onTrip(t) {
+  const catchUp = () => K.catchUp({ shown: () => S.trip, onTrip, gone: reset });
+  // missed: the news comes late, after a lost connection, so the server's own message about it was missed too.
+  function onTrip(t, missed) {
     try { K.cache.set('active', t && ['requested', 'accepted', 'arrived', 'in_progress'].includes(t.status) ? t : null); } catch {}
     if (!t) return;
-    if (S.trip && t.id < S.trip.id) return;
-    const prev = S.trip && S.trip.status;
+    // Late news about an older trip is ignored, unless that trip is under way and the newer one is over: a
+    // scheduled ride keeps the number from the day it was booked.
+    if (S.trip && t.id < S.trip.id && (K.LIVE.includes(S.trip.status) || !K.LIVE.includes(t.status))) return;
+    const prev = S.trip && S.trip.id === t.id && S.trip.status;
     S.trip = t;
     K.onTrip(t);   // store apps: the trip on the lock screen (and gone when it ends or is cancelled)
     if (t.status === 'scheduled') {
@@ -1773,7 +1777,7 @@
     else if (['accepted', 'arrived', 'in_progress'].includes(t.status)) S.view = 'trip';
     else if (t.status === 'completed') S.view = 'done';
     else if (t.status === 'no_drivers') S.view = 'none';
-    else if (t.status === 'cancelled') { if (t.cancelledBy === 'rider') { reset(); return; } S.view = 'none'; K.toast(`Your ${who(t)} cancelled. Try again.`); }
+    else if (t.status === 'cancelled') { if (t.cancelledBy !== 'driver') { if (missed && t.cancelledBy !== 'rider') K.toast('Flytte cancelled this trip.', 5000); reset(); return; } S.view = 'none'; K.toast(`Your ${who(t)} cancelled. Try again.`); }
     nightToast(t);
     if (prev !== t.status) {
       if (t.status === 'accepted') { K.hapticNotify('SUCCESS', [120, 80, 120]); }

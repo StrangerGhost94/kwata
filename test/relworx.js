@@ -17,6 +17,7 @@ const ok = (c, m) => { console.log(c ? '✓' : '✗', m); if (!c) failed++; };
 
 // ---------- simulated Relworx ----------
 const MOCK_PORT = 3402, APP_PORT = 3401, BASE = `http://localhost:${APP_PORT}`;
+let hang = false;   // true: Relworx sends the prompt, but its answer never reaches us
 const reqs = [], tx = new Map();   // internal_reference -> { reference, msisdn, amount, status, payAmount }
 const mock = http.createServer((req, res) => {
   let body = '';
@@ -29,6 +30,7 @@ const mock = http.createServer((req, res) => {
       const b = JSON.parse(body || '{}'); reqs.push(b);
       const id = require('crypto').randomBytes(16).toString('hex');
       tx.set(id, { ...b, status: 'pending' });
+      if (hang) return req.socket.destroy();
       return send(200, { success: true, message: 'Request payment in progress.', internal_reference: id });
     }
     if (req.method === 'POST' && u.pathname === '/api/visa/request-session') {
@@ -184,6 +186,19 @@ const statusOf = async (ref) => { await sleep(3100); return (await call('/paymen
     n = reqs.length; await ride('cash'); await sleep(400);
     ok(reqs.length === n, 'a cash trip never sends a prompt');
     ds.close();
+
+    // 10. The prompt reached the phone but Relworx's answer never reached us: the money still counts.
+    const before = (await call('/wallet', null, tr.token)).body.balance, nReq = reqs.length;
+    hang = true;
+    const lost = await call('/wallet/topup', { amount: 2500, method: 'momo' }, tr.token);
+    hang = false;
+    ok(lost.status === 503 && reqs.length === nReq + 1, 'no answer from Relworx: the rider is told to try again');
+    byRef(reqs[nReq].reference).status = 'success';
+    let got = 0;
+    for (let i = 0; i < 20 && got !== before + 2500; i++) { await sleep(500); got = (await call('/wallet', null, tr.token)).body.balance; }
+    ok(got === before + 2500, 'they paid that prompt anyway: it is found and credited');
+    await call('/payments/relworx/webhook', { customer_reference: reqs[nReq].reference });
+    ok((await call('/wallet', null, tr.token)).body.balance === before + 2500, 'once only');
   } finally {
     app.kill(); mock.close();
     fs.rmSync(dir, { recursive: true, force: true });

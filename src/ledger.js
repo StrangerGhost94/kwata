@@ -60,6 +60,9 @@ async function settleCompletedTrip(t, trip) {
 // Tip after the trip: from the wallet (goes straight to the driver, no commission)
 // or in cash (recorded so the driver sees it).
 async function tipDriver(t, trip, amount, method) {
+  // One tip per trip, however many times the button is tapped.
+  const now = await t.one('SELECT tip FROM trips WHERE id = $1 FOR UPDATE', [trip.id]);
+  if (!now || now.tip) return { error: 'You already tipped on this trip. Thank you!' };
   if (method === 'wallet') {
     const rider = await t.one('SELECT wallet_balance FROM users WHERE id = $1 FOR UPDATE', [trip.rider_id]);
     if (rider.wallet_balance < amount) return { error: 'Not enough in your wallet for that tip.' };

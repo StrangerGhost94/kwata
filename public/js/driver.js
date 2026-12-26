@@ -204,8 +204,7 @@
     sock.on('connect', async () => {
       if (S.loc) sock.emit('driver:location', S.loc);   // position first: the server needs it to go online
       if (S.online) sock.emit('driver:online', true, (r) => { if (r && !r.ok) { S.online = false; K.toast(r.error); render(); } });
-      const a = await K.api('/trips/active').catch(() => null);
-      if (a) onTrip(a);
+      catchUp();
     });
     sock.on('trip:offer', onOffer);
     sock.on('trip:offer_expired', ({ id }) => { if (S.offer && S.offer.id === id) closeOffer(); });
@@ -234,7 +233,7 @@
       if (!vis) { hiddenAt = Date.now(); return; }
       if (!S.trip) loadOverview();
       // Back after the screen locked, a call or another app: catch up with the trip and position at once.
-      else if (hiddenAt && Date.now() - hiddenAt > 5000) K.api('/trips/active').then((a) => { if (a) onTrip(a); }).catch(() => {});
+      else if (hiddenAt && Date.now() - hiddenAt > 5000) catchUp();
       if (S.online && S.loc) sock.emit('driver:location', S.loc);
       // The phone drops "keep the screen on" whenever it locks or another app opens: ask again.
       if (S.online && (!wakeLock || wakeLock.released)) keepAwake();
@@ -515,7 +514,14 @@
     });
   }
 
-  function onTrip(t) {
+  function dropTrip() { S.trip = S.next || null; S.next = null; routedFor = null; clearTarget(); render(); if (!S.trip) loadOverview(); }
+  async function catchUp() {
+    const a = await K.catchUp({ shown: () => S.trip, onTrip, gone: () => { K.toast('This trip is no longer assigned to you.', 5000); dropTrip(); } });
+    // The lined-up next trip may have been cancelled meanwhile too.
+    if (a !== undefined && S.next && (!a || (a.next || a).id !== S.next.id)) { K.toast(`Your next ${customer(S.next)} cancelled.`); S.next = null; render(); }
+  }
+  // missed: the news comes late, after a lost connection, so the server's own message about it was missed too.
+  function onTrip(t, missed) {
     if (t.next) { S.next = t.next; delete t.next; }
     // The lined-up next trip lives beside the current one until the current trip is finished.
     const isNext = S.next && t.id === S.next.id;
@@ -529,8 +535,8 @@
       if (S.trip && S.trip.id === t.id) {
         if (t.cancelReason === 'no_show') K.toast(t.noShowFee ? `Marked as a no-show. ${K.ugx(t.noShowFee)} was added to your balance.` : 'Marked as a no-show. You’re free for the next trip.', 5000);
         else if (t.cancelledBy === 'rider') K.toast(t.cancelFee ? `The ${customer(t)} cancelled. ${K.ugx(t.cancelFee)} cancellation fee was added to your balance.` : `The ${customer(t)} cancelled this trip.`, t.cancelFee ? 5000 : undefined);
-        S.trip = S.next || null; S.next = null; routedFor = null; clearTarget(); render();
-        if (!S.trip) loadOverview();
+        else if (missed) K.toast('Flytte cancelled this trip.', 5000);
+        dropTrip();
       }
       return;
     }
@@ -737,16 +743,16 @@
     const m = K.modal(`<h2>Report a no-show?</h2><p class="muted">Only do this if you’ve tried calling or messaging the ${customer(t)}. The trip is cancelled${fee ? ` and you get ${K.ugx(fee)} if their wallet covers it` : ''}. It doesn’t count against your cancellation rate.</p>
       <button class="btn btn-danger btn-block btn-lg" id="ns">Cancel as no-show</button><button class="btn btn-block" style="margin-top:8px" data-close>Keep waiting</button><p class="error" id="nerr"></p>`);
     K.$('#ns', m.el).onclick = async (ev) => {
-      ev.currentTarget.disabled = true;
+      const b = ev.currentTarget; b.disabled = true;
       try { await K.api(`/trips/${t.id}/noshow`, {}); m.close(); }
-      catch (e) { ev.currentTarget.disabled = false; K.$('#nerr', m.el).textContent = e.message; }
+      catch (e) { b.disabled = false; K.$('#nerr', m.el).textContent = e.message; }
     };
   }
 
   async function step(action, body) {
     K.$('#err').textContent = '';
     try { await K.api(`/trips/${S.trip.id}/${action}`, body || {}); }
-    catch (e) { K.$('#err').textContent = e.message; const s = K.$('#action'); if (s && s.reset) s.reset(); }
+    catch (e) { const er = K.$('#err'); if (er) er.textContent = e.message; else K.toast(e.message); const s = K.$('#action'); if (s && s.reset) s.reset(); }
   }
 
   function cancelTrip() {
@@ -955,7 +961,8 @@
       const amount = K.amount(K.$('#wamt', el).value);
       if (!(amount >= S.config.minWithdrawal)) { K.$('#err', el).textContent = `The minimum cash out is ${K.ugx(S.config.minWithdrawal)}.`; return; }
       if (amount > e.balance) { K.$('#err', el).textContent = `You can cash out up to ${K.ugx(e.balance)}.`; return; }
-      const fee = feeFor(amount);
+      const fee = feeFor(amount), wd = K.$('#wd', el);
+      wd.disabled = true;   // one tap, one cash out
       try {
         await K.api('/driver/withdraw', { amount, fee });
         K.hapticNotify('SUCCESS');
@@ -964,7 +971,7 @@
           <button class="btn btn-primary btn-block btn-lg" data-close>Done</button></div>`);
         drawEarnings(el, true);
       }
-      catch (err) { K.$('#err', el).textContent = err.message; }
+      catch (err) { K.$('#err', el).textContent = err.message; wd.disabled = false; }
     };
     const pd = K.$('#payd', el); if (pd) pd.onclick = async () => { if (!S.ov) await loadOverview(); if (S.ov) payDebt(); };
     K.$('#goalBtn', el).onclick = () => {

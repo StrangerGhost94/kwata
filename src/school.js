@@ -38,7 +38,7 @@ async function scheduleDue(now = new Date()) {
         const r = await db.query(`INSERT INTO trips(rider_id, service, pickup_lat, pickup_lng, pickup_address, drop_lat, drop_lng, drop_address,
             distance_km, duration_min, fare, payment_method, pin, share_token, notes, scheduled_for, passenger, drop_code, status, plan_id, plan_leg)
           VALUES ($1,'car',$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,'scheduled',$18,$19)
-          ON CONFLICT (plan_id, plan_leg, scheduled_for) WHERE plan_id IS NOT NULL DO NOTHING RETURNING id`,
+          ON CONFLICT (plan_id, plan_leg, scheduled_for) WHERE plan_id IS NOT NULL AND cancel_reason IS DISTINCT FROM 'School run changed' DO NOTHING RETURNING id`,
         [p.parent_id, from.lat, from.lng, from.address, to.lat, to.lng, to.address, q.distanceKm, o.durationMin, o.regularFare, p.payment_method,
           leg === 'morning' ? code() : handover, crypto.randomBytes(12).toString('base64url'),
           `School run: ${p.child_name}. ${leg === 'morning' ? `Hand ${p.child_name} to ${p.school_contact_name || 'the school'} and ask them for the handover code.` : `Ask ${p.school_contact_name || 'the school'} for the handover code before ${p.child_name} gets in.`}`,
