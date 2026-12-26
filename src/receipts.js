@@ -5,8 +5,8 @@ const db = require('./db');
 const email = require('./email');
 
 const DELAY_SEC = Number(process.env.RECEIPT_DELAY_SEC || 300);
-const SVC = { boda: 'Flytte Boda', car: 'Flytte Car', comfort: 'Flytte Comfort', parcel: 'Flytte Parcel', airport: 'Flytte Airport' };
-const PAY = { cash: 'Cash', wallet: 'Flytte Wallet', momo: 'Mobile Money', card: 'Card' };
+const SVC = { boda: 'Flytte Boda', car: 'Flytte Car', comfort: 'Flytte Comfort', parcel: 'Flytte Parcel', errand: 'Flytte Errand', airport: 'Flytte Airport' };
+const PAY = { cash: 'Cash', wallet: 'Flytte Wallet', momo: 'Mobile Money', card: 'Card', business: 'Company account' };
 const ugx = (n) => 'UGX ' + Math.round(Number(n) || 0).toLocaleString('en-UG');
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 // Links and the logo in emails point at the public site (never a *.railway.app address).
@@ -18,9 +18,9 @@ function build(t) {
   const no = `FLY-${String(t.id).padStart(6, '0')}`;
   const when = new Date(t.completed_at || t.created_at);
   const date = when.toLocaleString('en-GB', { timeZone: 'Africa/Kampala', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-  const discount = t.discount || 0, tip = t.tip || 0;
-  const total = t.fare - discount + tip;
-  const rows = [['Trip fare', ugx(t.fare)], ...(discount ? [[t.promo_label || 'Discount', '−' + ugx(discount)]] : []), ...(tip ? [['Tip for ' + String(t.driver_name || 'your driver').split(' ')[0], ugx(tip)]] : [])];
+  const discount = t.discount || 0, tip = t.tip || 0, goods = t.goods_total || 0;
+  const total = t.fare - discount + goods + tip;
+  const rows = [['Trip fare', ugx(t.fare)], ...(discount ? [[t.promo_label || 'Discount', '−' + ugx(discount)]] : []), ...(goods ? [['Items bought for you', ugx(goods)]] : []), ...(tip ? [['Tip for ' + String(t.driver_name || 'your driver').split(' ')[0], ugx(tip)]] : [])];
   const first = String(t.rider_name || '').trim().split(/\s+/)[0] || 'there';
   const subject = `Your Flytte receipt · ${date}`;
   const text = [`Hi ${first}, thanks for riding with Flytte.`, '', `Receipt ${no} · ${date}`, `${SVC[t.service] || 'Flytte'}: ${t.pickup_address} → ${t.drop_address}`,

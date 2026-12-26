@@ -8,13 +8,14 @@
 const { spawn } = require('child_process');
 const fs = require('fs'), os = require('os'), path = require('path');
 const ROOT = path.join(__dirname, '..');
-const BROWSER = ['a11y', 'opening', 'calls', 'forms', 'native', 'ui', 'android', 'screens', 'catchup'];   // npm run test:ui (needs Chrome)
+const BROWSER = ['a11y', 'opening', 'calls', 'forms', 'native', 'ui', 'android', 'screens', 'catchup', 'driverprofile', 'walk'];   // npm run test:ui (needs Chrome)
 // Slowest first, so the lanes finish at about the same time.
 const FIRST = ['reliability', 'nightshare', 'review', 'drivers', 'flows', 'walletlock', 'security', 'school', 'e2e'];
 const ui = process.argv.includes('--ui'), only = process.argv.slice(2).filter((x) => x !== '--ui');
 const files = fs.readdirSync(__dirname).filter((f) => f.endsWith('.js') && !f.startsWith('_') && f !== 'run.js').map((f) => f.slice(0, -3))
   .filter((f) => BROWSER.includes(f) === ui && (!only.length || only.some((x) => f.includes(x))))
   .sort((a, b) => ((FIRST.indexOf(a) + 99) % 99) - ((FIRST.indexOf(b) + 99) % 99) || a.localeCompare(b));
+const PORT = ui ? 3340 : 3300;   // so both can run at the same time
 const JOBS = Math.min(files.length, Number(process.env.JOBS) || Math.max(1, Math.min(4, os.cpus().length)));
 const run = (args, opts) => spawn(process.execPath, args, { stdio: ['ignore', 'pipe', 'pipe'], ...opts });
 
@@ -40,10 +41,10 @@ const one = (file, base) => new Promise((resolve) => {
   if (!files.length) { console.log('No test files match.'); process.exit(1); }
   const t0 = Date.now(), queue = [...files], bad = [];
   let checks = 0;
-  if (files.filter(needsServer).length > 3) { const s = await server(3300); await s.stop(true); template = s.dir; }
+  if (files.filter(needsServer).length > 3) { const s = await server(PORT); await s.stop(true); template = s.dir; }
   await Promise.all(Array.from({ length: JOBS }, async (_, i) => {
     for (let f; (f = queue.shift());) {
-      const s = needsServer(f) ? await server(3300 + i) : null, t1 = Date.now(), r = await one(f, s ? s.base : ''), n = (r.out.match(/✓/g) || []).length;
+      const s = needsServer(f) ? await server(PORT + i) : null, t1 = Date.now(), r = await one(f, s ? s.base : ''), n = (r.out.match(/✓/g) || []).length;
       checks += n;
       console.log(`${r.code === 0 ? '✓' : '✗'} ${f.padEnd(14)} ${String(n).padStart(3)} checks  ${((Date.now() - t1) / 1000).toFixed(1)}s`);
       if (r.code !== 0) { bad.push(f); console.log(r.out.split('\n').filter((l) => !l.startsWith('✓')).slice(-25).join('\n')); }

@@ -32,13 +32,14 @@ async function vapidKeys() {
   return vapid;
 }
 
-async function subscribe(userId, sub) {
+// sid: the sign-in on that phone, so signing it out also stops its alerts.
+async function subscribe(userId, sub, sid = null) {
   const endpoint = String(sub && sub.endpoint || '');
   const keys = (sub && sub.keys) || {};
   if (!/^https:\/\//.test(endpoint) || endpoint.length > 1000 || !keys.p256dh || !keys.auth) return false;
-  await db.query(`INSERT INTO push_subscriptions(user_id, endpoint, p256dh, auth) VALUES ($1,$2,$3,$4)
-    ON CONFLICT (endpoint) DO UPDATE SET user_id = EXCLUDED.user_id, p256dh = EXCLUDED.p256dh, auth = EXCLUDED.auth`,
-  [userId, endpoint, String(keys.p256dh).slice(0, 200), String(keys.auth).slice(0, 100)]);
+  await db.query(`INSERT INTO push_subscriptions(user_id, endpoint, p256dh, auth, sid) VALUES ($1,$2,$3,$4,$5)
+    ON CONFLICT (endpoint) DO UPDATE SET user_id = EXCLUDED.user_id, p256dh = EXCLUDED.p256dh, auth = EXCLUDED.auth, sid = EXCLUDED.sid`,
+  [userId, endpoint, String(keys.p256dh).slice(0, 200), String(keys.auth).slice(0, 100), sid]);
   return true;
 }
 async function unsubscribe(userId, endpoint) {

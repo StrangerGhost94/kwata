@@ -159,14 +159,19 @@ async function unlockPin(user, pin) {
   if (!user.wallet_pin_hash) throw err('Create your Wallet PIN first.', 403, 'WALLET_SETUP');
   const mins = lockedFor(user);
   if (mins) throw err(`Too many wrong PINs. Your wallet is locked for ${mins} more minute${mins === 1 ? '' : 's'}.`, 429, 'PIN_LOCKED');
+  // The try is counted before the PIN is checked, so many guesses at the same moment still get only five.
+  const lockNow = () => db.query('UPDATE users SET wallet_pin_fails = 0, wallet_pin_locked_until = $1 WHERE id = $2', [new Date(Date.now() + PIN_LOCK_MS), user.id]);
+  const tried = await db.one(`UPDATE users SET wallet_pin_fails = COALESCE(wallet_pin_fails, 0) + 1 WHERE id = $1 AND COALESCE(wallet_pin_fails, 0) < $2
+    AND (wallet_pin_locked_until IS NULL OR wallet_pin_locked_until <= NOW()) RETURNING wallet_pin_fails`, [user.id, PIN_TRIES]);
+  if (!tried) { await lockNow(); throw err('Too many wrong PINs. Your wallet is locked for 15 minutes.', 429, 'PIN_LOCKED'); }
   if (!/^\d{4}$/.test(String(pin || '')) || !(await bcrypt.compare(String(pin), user.wallet_pin_hash))) {
-    const fails = (user.wallet_pin_fails || 0) + 1, lock = fails >= PIN_TRIES;
-    await db.query('UPDATE users SET wallet_pin_fails = $1, wallet_pin_locked_until = $2 WHERE id = $3', [lock ? 0 : fails, lock ? new Date(Date.now() + PIN_LOCK_MS) : null, user.id]);
+    const fails = tried.wallet_pin_fails, lock = fails >= PIN_TRIES;
+    if (lock) await lockNow();
     if (lock) throw err('Too many wrong PINs. Your wallet is locked for 15 minutes.', 429, 'PIN_LOCKED');
     const left = PIN_TRIES - fails;
     throw err(`Wrong PIN. ${left} ${left === 1 ? 'try' : 'tries'} left.`, 400, 'PIN_WRONG');
   }
-  if (user.wallet_pin_fails) await db.query('UPDATE users SET wallet_pin_fails = 0, wallet_pin_locked_until = NULL WHERE id = $1', [user.id]);
+  await db.query('UPDATE users SET wallet_pin_fails = 0, wallet_pin_locked_until = NULL WHERE id = $1', [user.id]);
   return { ok: true, pass: auth.signWalletPass(user.id) };
 }
 

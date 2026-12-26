@@ -119,7 +119,7 @@
     idcard: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2.2"/><path d="M6 16c.6-1.6 1.7-2.3 3-2.3s2.4.7 3 2.3M14 10h4M14 13h3"/>',
     tag: '<path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1.3"/>',
     settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.8 1.2V21a2 2 0 1 1-4 0v-.1A1.7 1.7 0 0 0 7 19.4a1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 3.6 15 1.7 1.7 0 0 0 2 14H2a2 2 0 1 1 0-4h.1A1.7 1.7 0 0 0 3.6 9a1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 9 4.6 1.7 1.7 0 0 0 10 3V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
-    chart: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+    chart: '<rect x="3.5" y="12.5" width="4.4" height="8" rx="1.3"/><rect x="9.8" y="3.5" width="4.4" height="17" rx="1.3"/><rect x="16.1" y="8.5" width="4.4" height="12" rx="1.3"/>',
     eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
     eyeOff: '<path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4.2M6.6 6.6C3.9 8.4 2 12 2 12s3.6 7 10 7a9.6 9.6 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
     power: '<path d="M12 3v9M6.3 7.3a8 8 0 1 0 11.4 0"/>',
@@ -243,7 +243,7 @@
   // Log out only when the person chooses to.
   K.logout = async function () {
     try { localStorage.setItem(KEY + '_out', '1'); } catch {}
-    try { await fetch(K.url('/api/auth/logout'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ app: APP }) }); } catch {}
+    try { await fetch(K.url('/api/auth/logout'), { method: 'POST', headers: { 'Content-Type': 'application/json', ...(K.token() ? { Authorization: 'Bearer ' + K.token() } : {}) }, body: JSON.stringify({ app: APP }) }); } catch {}
     K.session.clear(); location.reload();
   };
   // Start the app: signed in → start(); otherwise try to resume, then show sign-in.
@@ -440,6 +440,9 @@
   };
   // A button that says what it's doing. Returns a function that puts it back.
   K.busy = (btn, label) => { const was = btn.innerHTML; btn.disabled = true; btn.innerHTML = `<span class="spin" aria-hidden="true"></span> ${K.esc(label)}`; return () => { btn.disabled = false; btn.innerHTML = was; }; };
+  // Names typed all in capitals read as shouting: "JACOB KAMATE" is shown as "Jacob Kamate". Anything with small
+  // letters is left as typed, and so are model codes ("TVS", "CB125").
+  K.tidy = (s) => { s = String(s || ''); if (/\p{Ll}/u.test(s)) return s; return s.replace(/[\p{L}\p{N}]+/gu, (w) => (/\d/.test(w) || (w.length < 5 && !/[AEIOUY]/.test(w)) ? w : w[0] + w.slice(1).toLowerCase())); };
   K.initials = (name) => String(name || '?').split(/\s+/).map((p) => p[0]).slice(0, 2).join('').toUpperCase();
   K.first = (name) => String(name || '').split(' ')[0];
   K.when = (d) => new Date(d).toLocaleString('en-UG', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
@@ -1543,8 +1546,9 @@
       const b = root.querySelector('[data-back]'); if (b) b.onclick = back;
       root.querySelectorAll('input[type=file]').forEach((inp) => inp.onchange = async () => {
         const file = inp.files[0]; if (!file) return;
-        const st = inp.closest('.doc').querySelector('.st'); st.textContent = 'Uploading…';
-        if (file.size > 25e6) { root.querySelector('#err').textContent = 'That file is too large. Choose a photo.'; return; }
+        const st = inp.closest('.doc').querySelector('.st');
+        if (file.size > 25e6) { root.querySelector('#err').textContent = 'That file is too large. Choose a photo.'; inp.value = ''; return; }
+        st.textContent = 'Uploading…';
         try { await K.upload('/driver/documents', { kind: inp.dataset.k, image: await K.compressImage(file) }); draw(); }
         catch (ex) { root.querySelector('#err').textContent = ex.message; st.textContent = 'Try again'; }
       });
@@ -2068,16 +2072,31 @@
     await add('script', { src: '/vendor/maplibre-leaflet/leaflet-maplibre-gl.js' });
     return !!L.maplibreGL;
   })().catch(() => { mapLib = null; return false; }));
+  // id: the box's id, or the box itself (a page still closing can have one with the same id).
   K.map = function (id, center = K.KAMPALA, zoom = 16) {
     const m = L.map(id, { zoomControl: false, attributionControl: true, zoomSnap: 0.25 }).setView([center.lat, center.lng], zoom);
     const osm = () => L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(m);
-    let gone = false; m.on('unload', () => { gone = true; });
+    let gone = false; m.on('unload', () => { gone = true; m._animatingZoom = false; });   // a zoom still running must not finish on a closed map
     const streets = () => {
       try {
         const gl = L.maplibreGL({
           style: K.mapStyle(K.dark()),
           attribution: '<a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> © OpenStreetMap',
-        }).addTo(m);
+        });
+        // The library finishes a resize or zoom a moment later and crashes if the map was closed meanwhile
+        // (a quick look at “exact spot”, say). A closed map is skipped here.
+        const ifOpen = (f) => function (...x) { if (this._map && this._glMap) f.apply(this, x); };
+        gl._zoomEnd = ifOpen(gl._zoomEnd); gl._resizeContainer = ifOpen(gl._resizeContainer);
+        const settle = gl._transitionEnd;
+        gl._transitionEnd = function (e) {
+          L.Util.requestAnimFrame(function () {
+            if (!this._map || !this._glMap) return;
+            const later = L.Util.requestAnimFrame;
+            L.Util.requestAnimFrame = (f, ctx) => f.call(ctx);   // the wait is already over
+            try { settle.call(this, e); } finally { L.Util.requestAnimFrame = later; }
+          }, this);
+        };
+        gl.addTo(m);
         const glMap = gl.getMaplibreMap && gl.getMaplibreMap();
         if (glMap) { (K._maps = K._maps || []).push(glMap); const c = glMap.getCanvas(); c.style.opacity = 0; c.style.transition = 'opacity .35s ease'; const show = () => { c.style.opacity = 1; }; glMap.once('load', show); setTimeout(show, 2500); }
         if (glMap) glMap.on('error', (e) => { if (!m._fellBack && /style|Failed to fetch/i.test(String(e && e.error && e.error.message))) { m._fellBack = true; m.removeLayer(gl); osm(); } });
@@ -2088,7 +2107,7 @@
     else K.loadMapLib().then((ok) => { if (!gone) (ok ? streets : osm)(); });
     m.attributionControl.setPrefix(false);
     // Keep the map filling its box when the screen rotates or the window resizes.
-    const box = document.getElementById(id);
+    const box = typeof id === 'string' ? document.getElementById(id) : id;
     const fill = () => { if (!gone) m.invalidateSize({ pan: false }); };
     if (window.ResizeObserver && box) { const ro = new ResizeObserver(fill); ro.observe(box); m.on('unload', () => ro.disconnect()); }
     setTimeout(fill, 300);

@@ -5,6 +5,7 @@ const path = require('path');
 
 let client;
 let kind;
+let userCols = '*';
 
 async function connect() {
   if (process.env.DATABASE_URL) {
@@ -603,10 +604,18 @@ async function migrate() {
   ALTER TABLE trips ADD COLUMN IF NOT EXISTS pickup_orig_lat DOUBLE PRECISION;
   ALTER TABLE trips ADD COLUMN IF NOT EXISTS pickup_orig_lng DOUBLE PRECISION;
   CREATE INDEX IF NOT EXISTS trip_messages_trip_idx ON trip_messages(trip_id, id);
-  CREATE INDEX IF NOT EXISTS payments_user_idx ON payments(user_id, created_at)`;
+  CREATE INDEX IF NOT EXISTS payments_user_idx ON payments(user_id, created_at);
+  ALTER TABLE push_subscriptions ADD COLUMN IF NOT EXISTS sid TEXT;
+  ALTER TABLE native_push_tokens ADD COLUMN IF NOT EXISTS sid TEXT;
+  CREATE INDEX IF NOT EXISTS trips_driver_done_idx ON trips(driver_id, completed_at) WHERE status = 'completed';
+  CREATE INDEX IF NOT EXISTS trips_rider_done_idx ON trips(rider_id) WHERE status = 'completed';
+  CREATE INDEX IF NOT EXISTS trips_promo_idx ON trips(promo_code) WHERE promo_code IS NOT NULL`;
   for (const s of statements.split(';').map((x) => x.trim()).filter(Boolean)) {
     await query(s);
   }
+  // Every signed-in request reads the person's row. Their profile photo (up to 120 KB) is left out of that.
+  const { rows } = await query("SELECT column_name AS c FROM information_schema.columns WHERE table_name = 'users' AND table_schema = current_schema() AND column_name <> 'photo' ORDER BY ordinal_position");
+  userCols = rows.map((r) => r.c).join(', ');
 }
 
-module.exports = { connect, query, one, tx, get kind() { return kind; } };
+module.exports = { connect, query, one, tx, get kind() { return kind; }, get userCols() { return userCols; } };

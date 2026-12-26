@@ -17,8 +17,12 @@
   // so only the booker has the app and `name` is reached by phone.
   K.Talk = function (o) {
     const { S, role } = o;
-    const first = () => K.first(o.other().name);
-    const appName = () => K.first(o.other().booker || o.other().name);   // who an in-app call or message reaches
+    // The trip can end (or the driver change) while a call screen or a tap is still going: keep the last person known.
+    let known = { name: '', phone: '', line: '', face: '' };
+    const there = () => !!(S.trip && S.trip[role === 'driver' ? 'rider' : 'driver']);
+    const other = () => { if (there()) known = o.other(); return known; };
+    const first = () => K.first(other().name);
+    const appName = () => K.first(other().booker || other().name);   // who an in-app call or message reaches
     const buzz = (p) => { try { navigator.vibrate && navigator.vibrate(p); } catch {} };
 
     // ---------- sounds ----------
@@ -49,7 +53,7 @@
       if (!call) { if (el) el.remove(); room(0); return; }
       if (!el) { el = document.createElement('section'); el.id = 'callCard'; el.className = 'call-card'; document.body.appendChild(el); }
       const c = call, over = c.state === 'over', inc = !c.out && c.state === 'ringing';
-      const phone = over && c.offerPhone && o.other().phone;
+      const phone = over && c.offerPhone && other().phone;
       const status = over ? c.why : inc ? (role === 'rider' ? 'Your driver is calling' : 'Your customer is calling') : c.state === 'starting' ? 'Calling…'
         : c.state === 'ringing' ? (c.reach === false ? 'Flytte is closed on their phone. It may not ring.' : 'Ringing…') : c.state === 'connecting' ? 'Connecting…' : c.weak ? 'Weak signal, reconnecting…' : '';
       el.setAttribute('aria-label', inc ? `${c.name} is calling` : `Call with ${c.name}`);
@@ -102,7 +106,8 @@
     // When the ride was booked for someone else, only the booker has the app and the passenger is phoned.
     function press() {
       if (call && call.state !== 'over') return;
-      const x = o.other(), inApp = canCall(), who = K.first(x.name);
+      if (!there()) return;
+      const x = other(), inApp = canCall(), who = K.first(x.name);
       if (!x.booker && !(inApp && x.phone)) return start();   // only one way to call: no need to ask
       const m = K.modal(`<h2>${x.booker ? 'Who do you want to call?' : `Call ${K.esc(who)}`}</h2><div class="call-ways">
         ${inApp ? `<button class="call-way main" data-b><span class="cw-ic">${K.logo('#073B42', '#F2B544', 34)}</span><span class="grow"><b>${x.booker ? `${K.esc(K.first(x.booker))}, who booked` : 'Call in Flytte'}</b><span>${x.booker ? 'Free call in Flytte' : 'Free over data or Wi-Fi'}</span></span></button>` : ''}
@@ -115,8 +120,8 @@
     async function start() {
       if (call && call.state !== 'over') return;
       if (call) clear();
-      if (!S.trip) return;
-      if (!canCall()) { const p = o.other().phone; if (p) location.href = 'tel:' + p; else K.toast('Calls don’t work on this phone. Send a message instead.'); return; }
+      if (!there()) return;
+      if (!canCall()) { const p = other().phone; if (p) location.href = 'tel:' + p; else K.toast('Calls don’t work on this phone. Send a message instead.'); return; }
       const c = call = { out: true, name: appName(), state: 'starting', signals: [] };
       draw();
       if (!(await microphone(c))) return;
@@ -276,9 +281,9 @@
     }
     function open() {
       hideBanner(); S.unread = 0; badge();
-      if (S.chatOpen || !S.trip) return;
+      if (S.chatOpen || !there()) return;
       S.chatOpen = true; load();
-      const x = o.other(), page = pageEl = document.createElement('div');
+      const x = other(), page = pageEl = document.createElement('div');
       page.className = 'page push-in'; page.id = 'chatPage'; page.style.zIndex = 870;
       page.style.paddingBottom = 'calc(12px + env(safe-area-inset-bottom))';
       page.innerHTML = `<div class="page-inner chat">

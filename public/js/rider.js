@@ -1630,7 +1630,8 @@
         ${t.driver ? `<button class="trip-act" data-help>${K.ic('help')}<span>Get help</span></button>` : ''}
       </div>
       <div data-issues></div>
-      <button class="btn btn-block" style="margin-top:14px" data-close>Close</button>`);
+      <button class="btn btn-block" style="margin-top:14px" data-close>Close</button>`, { onClose: () => { if (tdMap) tdMap.remove(); tdMap = null; } });
+    let tdMap = null;   // removed with the sheet: a phone only allows a few maps at once
     const box = dm.el, close = dm.close;
     const again = box.querySelector('[data-again]'); if (again) again.onclick = () => { close(); bookAgain(t); };
     const ret = box.querySelector('[data-return]'); if (ret) ret.onclick = () => { close(); bookAgain(t, true); };
@@ -1638,7 +1639,7 @@
     setTimeout(async () => {
       if (!box.isConnected || !K.$('#tdMap', box)) return;
       try {
-        const mm = K.map('tdMap', t.pickup, 14);
+        const mm = tdMap = K.map(K.$('#tdMap', box), t.pickup, 14);
         ['dragging', 'touchZoom', 'scrollWheelZoom', 'doubleClickZoom', 'boxZoom', 'keyboard'].forEach((h) => mm[h] && mm[h].disable());
         const r = await K.route(t.pickup, t.drop, t.stops || []);
         if (!box.isConnected) return;
@@ -1856,6 +1857,7 @@
   const canMovePickup = (t) => !!t && ['accepted', 'arrived'].includes(t.status) && t.service !== 'errand' && !t.school;
   // The rider puts the pin exactly where they stand. The fare stays the same, so it moves up to 300 m.
   function openPickupSpot() {
+    if (K.$('#spotPage:not([data-closing])')) return;   // a second tap while it opens
     const t = S.trip, base = t.pickupBooked || t.pickup, name = K.first(t.driver.name);
     const page = document.createElement('div');
     page.className = 'page push-in spot-page'; page.id = 'spotPage'; page.style.zIndex = 880;
@@ -1869,7 +1871,7 @@
         <button class="btn btn-primary btn-block btn-lg" id="spotGo">Send to ${K.esc(name)}</button></div>`;
     root.querySelector('#app').appendChild(page);
     const near = (p) => p && K.km(base, p) <= 0.3;
-    const m = K.map('spotMap', !t.passenger && near(S.gps) ? S.gps : t.pickup, 18);
+    const m = K.map(K.$('#spotMap', page), !t.passenger && near(S.gps) ? S.gps : t.pickup, 18);
     L.circle([base.lat, base.lng], { radius: 300, color: '#0E6E73', weight: 1.5, fillOpacity: 0.05, interactive: false }).addTo(m);
     let touched = false;
     const go = K.$('#spotGo', page), hint = K.$('#spotHint', page);
@@ -1878,7 +1880,7 @@
     m.on('dragstart', () => { touched = true; }); m.on('move', check); check();
     if (!t.passenger) me(false);
     K.$('[data-me]', page).onclick = () => me(true);
-    const close = () => { K.pop(page, () => m.remove()); };
+    const close = () => { if (page.dataset.closing) return; page.dataset.closing = '1'; K.pop(page, () => m.remove()); };
     K.$('[data-x]', page).onclick = close;
     go.onclick = async () => {
       const c = m.getCenter(), free = K.busy(go, 'Sending…');
@@ -3149,7 +3151,7 @@
       if (!live.check()) return;
       try {
         const out = await K.api('/me', { emergencyContact: K.$('#ec', m.el).value }, 'PATCH');
-        S.user = out.user; K.toast('Emergency contact saved'); m.close();
+        S.user = out.user; K.toast(out.user.emergencyContact ? 'Emergency contact saved' : 'Emergency contact removed'); m.close();
         after && after();
       } catch (e) { K.$('#err', m.el).textContent = e.message; }
     };

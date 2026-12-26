@@ -116,11 +116,12 @@ async function updateSettings(patch) {
   const current = await getSettings();
   const allowed = ['services', 'commissionPct', 'dispatchRadiusKm', 'offerTimeoutSec', 'minWithdrawal', 'cashoutFee', 'stopFee', 'errand', 'pass', 'business', 'supportPhone', 'dynamic', 'growth', 'drivers', 'bonuses'];
   for (const key of allowed) {
-    if (patch[key] === undefined) continue;
+    if (patch[key] == null) continue;   // left out or empty: keep what's there
     let value = patch[key];
     if (key === 'services') {
       value = { ...current.services };
       for (const [id, svc] of Object.entries(patch.services)) {
+        if (!svc || typeof svc !== 'object') continue;
         if (!Object.prototype.hasOwnProperty.call(value, id) || !value[id]) continue;
         const clean = {};
         if (svc.maxKm !== undefined) clean.maxKm = Math.min(500, Math.max(1, Math.round(Number(svc.maxKm) || 1)));
@@ -170,7 +171,7 @@ async function updateSettings(patch) {
     } else if (key === 'bonuses') {
       if (!Array.isArray(value)) continue;
       const num = (v, lo, hi) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : lo; };
-      value = value.slice(0, 10).map((b) => ({
+      value = value.filter((b) => b && typeof b === 'object').slice(0, 10).map((b) => ({
         id: /^[a-z0-9]{4,16}$/.test(String(b.id || '')) ? String(b.id) : require('crypto').randomBytes(4).toString('hex'),
         title: String(b.title || '').replace(/[<>]/g, '').trim().slice(0, 60) || 'Trip bonus',
         trips: num(b.trips, 1, 200),
@@ -199,8 +200,11 @@ async function updateSettings(patch) {
       value = String(value || '').trim();
       if (value && !/^\+?[0-9][0-9 ]{7,17}$/.test(value)) continue; // digits, spaces and an optional +
     } else {
+      // An empty or impossible number never becomes a setting (an emptied commission box is not 0%).
+      if (typeof value !== 'number' && !(typeof value === 'string' && value.trim())) continue;
       value = Number(value);
-      if (!Number.isFinite(value) || value < 0) continue;
+      const [lo, hi] = { commissionPct: [0, 50], dispatchRadiusKm: [1, 50], offerTimeoutSec: [5, 120], minWithdrawal: [0, 1000000], stopFee: [0, 100000] }[key];
+      if (!Number.isFinite(value) || value < lo || value > hi) continue;
     }
     await db.query(
       'INSERT INTO settings(key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value',

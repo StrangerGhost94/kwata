@@ -100,6 +100,20 @@ app.get(['/.well-known/apple-app-site-association', '/apple-app-site-association
 });
 // API answers are personal: never stored by a browser or a proxy (Cloudflare) unless a route says so.
 app.use('/api', (req, res, next) => { res.setHeader('Cache-Control', 'no-store'); next(); });
+// Tidy what a phone (or a stranger) sends before any route reads it: a request without a body counts as an
+// empty form, and the hidden "null" character, which the database can't store, is dropped.
+const tidy = (v, depth = 0) => {
+  if (typeof v === 'string') return v.includes('\u0000') ? v.replaceAll('\u0000', '') : v;
+  if (!v || typeof v !== 'object') return v;
+  if (depth > 12) return null;
+  for (const k of Object.keys(v)) v[k] = tidy(v[k], depth + 1);
+  return v;
+};
+app.use('/api', (req, res, next) => {
+  if (/%00/.test(req.originalUrl)) return res.status(400).json({ error: 'That request could not be read.' });
+  req.body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? tidy(req.body) : {};
+  next();
+});
 app.use('/api', require('./src/routes'));
 // Every deploy gets its own version stamp on our scripts and styles, so a phone can never
 // mix a new file with an old cached one (that caused "snapTo is not a function").
@@ -217,6 +231,7 @@ app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
 app.use((err, req, res, next) => {
   if (err && err.type === 'entity.parse.failed') return res.status(400).json({ error: 'That request could not be read.' });
   if (err && err.type === 'entity.too.large') return res.status(413).json({ error: 'That upload is too large.' });
+  if (err instanceof URIError) return res.status(400).json({ error: 'That request could not be read.' });   // a broken address, e.g. /api/track/%E0
   console.error(err);
   monitor.captureServer(err, req);
   res.status(500).json({ error: 'Something went wrong. Please try again.' });
@@ -329,6 +344,22 @@ async function activateScheduled() {
   setInterval(() => require('./src/school').scheduleDue().catch(console.error), 10 * 60e3);
   setTimeout(() => require('./src/school').scheduleDue().catch(console.error), 6000);
   setTimeout(() => activateScheduled().catch(console.error), 5000);
+  // Railway's front door keeps connections open and reuses them. Node closes idle ones after 5 seconds by
+  // default, sometimes just as one is being reused, and that request fails on somebody's phone.
+  server.keepAliveTimeout = 75e3; server.headersTimeout = 80e3;
+  // A new version going live: finish what is being answered (a booking, a payment), then stop.
+  let answering = 0;
+  server.on('request', (req, res) => { if (req.url.startsWith('/socket.io')) return; answering++; res.on('close', () => { answering--; }); });
+  process.once('SIGTERM', () => {
+    // Requests already on their way still arrive for a moment, so keep answering until it goes quiet.
+    const since = Date.now(); let quiet = since;
+    const check = () => {
+      const now = Date.now(); if (answering) quiet = now;
+      if (now - quiet > 700 || now - since > 8000) { server.close(); process.exit(0); }
+      setTimeout(check, 50);
+    };
+    check();
+  });
   const port = process.env.PORT || 3000;
   server.listen(port, () => {
     console.log(`🚀 Flytte running on http://localhost:${port} (database: ${kind})`);

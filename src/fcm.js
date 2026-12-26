@@ -43,14 +43,14 @@ async function accessToken() {
 }
 
 // ---------- device tokens ----------
-async function register(userId, token, platform, app) {
+async function register(userId, token, platform, app, sid = null) {
   token = String(token || '').trim();
   if (!/^[\w:.\-]{20,4096}$/.test(token)) return false;
   platform = ['ios', 'android'].includes(platform) ? platform : 'android';
   app = app === 'driver' ? 'driver' : 'rider';
-  await db.query(`INSERT INTO native_push_tokens(user_id, token, platform, app) VALUES ($1,$2,$3,$4)
-    ON CONFLICT (token) DO UPDATE SET user_id = EXCLUDED.user_id, platform = EXCLUDED.platform, app = EXCLUDED.app, updated_at = NOW()`,
-  [userId, token, platform, app]);
+  await db.query(`INSERT INTO native_push_tokens(user_id, token, platform, app, sid) VALUES ($1,$2,$3,$4,$5)
+    ON CONFLICT (token) DO UPDATE SET user_id = EXCLUDED.user_id, platform = EXCLUDED.platform, app = EXCLUDED.app, sid = EXCLUDED.sid, updated_at = NOW()`,
+  [userId, token, platform, app, sid]);
   return true;
 }
 async function remove(userId, token) {
