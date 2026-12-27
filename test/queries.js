@@ -68,6 +68,15 @@ const ok = (cond, msg) => { console.log(`${cond ? '✓' : '✗'} ${msg}`); if (!
     const [q, r] = await cost(fn), [q0, n0] = before[i];
     ok(len(r) > n0 && q <= q0, `${name}: ${n0} rows took ${q0} queries, ${len(r)} rows take ${q}`);
   }
+  // Older trips come a page at a time, none missed or repeated; the month's figures count what was really paid, on the rider's own trips only.
+  const mine = (await db.query('SELECT id FROM trips WHERE rider_id = $1 AND NOT merchant ORDER BY id DESC', [rider.id])).rows.map((r) => r.id), paged = [];
+  for (let page = await get('/trips/history', rider); page.length; page = await get('/trips/history?before=' + page[page.length - 1].id, rider)) paged.push(...page.map((t) => t.id));
+  ok(mine.length > 30 && paged.join() === mine.join(), `all ${mine.length} trips can be reached, 30 at a time`);
+  ok((await get('/trips/history?before=1%20OR%201', rider)).length === 30, 'an odd "before" is ignored');
+  const s0 = await get('/me/summary', rider);
+  await trip({ completed_at: new Date(), service: 'errand', fare: 5000, discount: 1000, goods_total: 20000 }); await trip({ completed_at: new Date(), merchant: true, fare: 9000 });
+  const s1 = await get('/me/summary', rider);
+  ok(s1.totals.trips === s0.totals.trips + 1 && s1.totals.spent === s0.totals.spent + 24000, 'the monthly summary counts items bought, and leaves out shop deliveries');
   // The batch gives exactly what loading each trip gave, in the order asked for.
   const ids = (await db.query('SELECT id FROM trips ORDER BY id DESC LIMIT 20')).rows.map((r) => r.id), many = await rt.loadTrips(ids);
   const single = []; for (const id of ids) single.push(await rt.loadTrip(id));

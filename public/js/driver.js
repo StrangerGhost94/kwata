@@ -361,10 +361,10 @@
       updateBanner();
       return;
     }
-    tb.innerHTML = `<div class="drv-head">${photo()}<span><b>${K.esc(S.user.name)}</b><span class="rating"><span class="star-ic">★</span><b>${S.user.rating || 'New'}</b></span></span>
-        <span class="online-pill ${S.online ? 'on' : ''}" style="margin-left:6px"><i></i>${S.online ? 'Online' : 'Offline'}</span></div>
+    tb.innerHTML = `<button class="drv-head" id="me">${photo()}<span><b>${K.esc(K.first(K.tidy(S.user.name)))}</b><small class="${S.online ? 'on' : ''}"><i aria-hidden="true"></i><span>${S.online ? 'Online' : 'Offline'}</span>${S.user.rating ? `<span class="drv-r"><i class="pf-star" aria-hidden="true">★</i>${S.user.rating}</span>` : ''}</small></span></button>
       <button class="btn icon-btn fab" id="locBtn" aria-label="Centre on me">${K.ic('locate')}</button>`;
     K.$('#locBtn').onclick = () => S.loc && map.setView([S.loc.lat, S.loc.lng], 16);
+    K.$('#me').onclick = () => openTab('profile');
   }
 
   function render() {
@@ -483,7 +483,7 @@
         ${routeSketch(o)}
         <div class="away">${K.ic('nav')}<span class="grow">${pickMin} min to ${o.service === 'errand' ? 'the shop' : 'pickup'}</span><span class="small muted" style="font-weight:600">${o.pickupKm} km</span></div>
         <div class="row" style="margin:6px 0 2px"><span class="avatar" style="width:38px;height:38px;font-size:.8rem">${K.initials(o.rider.name)}</span>
-          <span class="grow"><b>${K.esc(K.first(o.rider.name))}</b><br><span class="rating"><span class="star-ic">★</span><b>${o.rider.rating || 'New'}</b></span></span>
+          <span class="grow"><b>${K.esc(K.first(o.rider.name))}</b><br>${K.rating(o.rider.rating)}</span>
           <span class="badge" style="background:var(--ink);color:#fff">${K.esc(K.SERVICE_LABEL[o.service])}</span></div>
         <div class="stops">
           <div class="stop"><span class="s-ic"><span class="dot-pick"></span></span><span><small>${o.service === 'errand' ? 'Buy at' : 'Pickup'}</small><b class="ellipsis">${K.esc(o.pickup.address)}</b></span></div>
@@ -644,7 +644,7 @@
     sheet.innerHTML = `
       <div class="grabber"></div>
       <div class="driver-card"><span class="photo">${K.initials(r.name)}</span>
-        <span class="grow"><b style="display:block">${K.esc(r.name)}</b><span class="rating"><span class="star-ic">★</span><b>${r.rating || 'New'}</b>${r.trips ? ` (${r.trips} trips)` : ''}</span>
+        <span class="grow"><b style="display:block">${K.esc(r.name)}</b>${K.rating(r.rating, r.trips)}
           <span class="small muted" style="display:block">${K.esc(K.SERVICE_LABEL[t.service])} · ${t.paymentMethod === 'cash' ? 'Cash' : K.PAY_LABEL[t.paymentMethod]}${t.bookedBy ? ` · booked by ${K.esc(K.first(t.bookedBy))}` : ''}</span></span>
         <button class="round go" data-call aria-label="Call ${customer(t)}">${K.ic('phone')}</button>
         <button class="round brand" id="chatBtn" aria-label="Message ${customer(t)}">${K.ic('msg')}</button></div>
