@@ -45,7 +45,7 @@ const EXE = process.env.CHROME || ['/opt/google/chrome/chrome', '/opt/pw-browser
 
     // ---- /api/config for the apps
     const all = (await call('/api/config')).body, cfg = all.apps;
-    ok(all.companyPhone === '+256 700 000 401' && all.supportPhone === null, 'the company phone is given separately from the support line');
+    ok(all.companyPhone === '+256 700 000 401' && all.supportPhone === '+256 700 000 401', 'with no support line set, the company number is the support line');
     ok(cfg.minVersion.driver === '1.2.0' && cfg.minVersion.rider === null, 'minimum versions per app');
     ok(cfg.store.rider.ios === 'https://apps.apple.com/app/id6400000001' && cfg.store.driver.ios === null && /id=co\.flytte\.driver$/.test(cfg.store.driver.android), 'store links (App Store only once its id is set)');
     ok(cfg.supportEmail === 'help@flytte.co', 'support email');

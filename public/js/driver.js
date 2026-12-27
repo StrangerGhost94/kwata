@@ -268,12 +268,12 @@
   // ---------- application status (screen 16 + review) ----------
   async function renderPending() {
     const st = S.driver ? S.driver.status : 'pending';
-    if (st === 'pending') {
+    if (st === 'pending' || S.driver.canFix) {
       const again = () => start();
       try {
         await K.loadApply();
         const info = await K.api('/driver/documents');
-        if (Object.keys(info.kinds).some((k) => !info.uploaded[k])) K.apply.docs(root, { onDone: again });
+        if (S.driver.canFix || Object.keys(info.kinds).some((k) => !info.uploaded[k])) K.apply.docs(root, { onDone: again });
         else K.apply.sent(root, { user: S.user, driver: S.driver, supportPhone: S.config.supportPhone, onDone: again });
       } catch (e) {
         root.innerHTML = `<div class="onb" style="text-align:center"><div class="state-box" role="alert" style="margin-top:30vh"><b>Couldn’t open Flytte Driver</b><span>${K.esc(e.message)}</span><button class="btn btn-primary btn-sm" onclick="location.reload()">Try again</button></div></div>`;
@@ -288,6 +288,7 @@
     root.innerHTML = `<div class="onb onb-enter" style="text-align:center">
       <div class="illu" style="margin-top:30px">${K.ic('shield').replace('class="i "', 'class="i" style="width:60px;height:60px;stroke-width:1.6"')}</div>
       <h1>${msg[0]}</h1><p class="lead" style="max-width:32ch;margin:0 auto 18px">${msg[1]}</p>
+      ${S.driver.rejectNote ? `<p>${K.esc(S.driver.rejectNote)}</p>` : ''}
       <div style="text-align:left">
         <div class="kv"><span>Vehicle</span><b>${K.esc([S.driver.vehicleColor, S.driver.vehicleMake].filter(Boolean).join(' ') || (S.driver.vehicleType === 'car' ? 'Car' : 'Boda boda'))}</b></div>
         <div class="kv"><span>Number plate</span><b>${K.esc(S.driver.plate)}</b></div>

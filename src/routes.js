@@ -88,11 +88,12 @@ function limit(max, windowMs, by) {
   };
 }
 
-// The support line comes from SUPPORT_PHONE or Admin → Pricing. The old built-in
+// The support line comes from SUPPORT_PHONE or Admin → Pricing, else the company's own number
+// (COMPANY_PHONE), so nobody is told to contact us without a way to. The old built-in
 // placeholder (+256 700 000000) is not a real line, so it counts as "not set".
 function supportPhone(s) {
   const env = String(process.env.SUPPORT_PHONE || '').trim();
-  const v = (env && /^\+?[0-9][0-9 ]{7,17}$/.test(env) ? env : String(s.supportPhone || '')).trim();
+  const v = (env && /^\+?[0-9][0-9 ]{7,17}$/.test(env) ? env : String(s.supportPhone || require('./company').showPhone(process.env.COMPANY_PHONE || '') || '')).trim();
   const digits = v.replace(/\D/g, '').replace(/^256/, '').replace(/^0/, '');
   return !v || digits === '700000000' ? null : v;
 }
@@ -165,7 +166,7 @@ async function endSessions(user, { only = null, keep = null } = {}) {
 async function driverDetails(body, phone) {
   const { vehicleType, plate, vehicleMake, vehicleColor, licenseNo, momoNumber } = body;
   if (!['boda', 'car'].includes(vehicleType)) return { error: 'Choose boda or car.' };
-  if (!plate || String(plate).trim().length < 4) return { error: 'Enter the number plate.' };
+  if (!plateOk(normPlate(plate))) return { error: 'Enter the full number plate, for example UFA 123X.' };
   const s = await getSettings();
   const services = Object.entries(s.services).filter(([, v]) => v.vehicle === vehicleType).map(([id]) => id);
   const cc = auth.ccOf(phone), momo = momoNumber ? auth.normalizePhone(momoNumber, cc) : phone;
@@ -263,7 +264,8 @@ async function missingDocs(userId) {
 async function applicationSent(user, before) {
   if (before.length && !(await missingDocs(user.id)).length) rt.io.to('admin').emit('admin:new_driver', { id: user.id, name: user.name, ready: true });
 }
-// Someone still applying can correct their details. Once approved, changes go through the team's check instead.
+// Someone still applying, or asked to fix something, can correct their details. Once approved, changes go
+// through the team's check instead.
 r.post('/driver/application', auth.requireAuth('driver'), wrap(async (req, res) => {
   const body = req.body || {}, name = clean(body.name, 80);
   if (name.length < 2) return bad(res, 'Enter the full name.');
@@ -271,12 +273,20 @@ r.post('/driver/application', auth.requireAuth('driver'), wrap(async (req, res) 
   if (d.error) return bad(res, d.error);
   const done = await db.tx(async (t) => {
     const row = await t.one(`UPDATE drivers SET vehicle_type = $1, services = $2, plate = $3, vehicle_make = $4, vehicle_color = $5, momo_number = $6, woman = $7
-      WHERE user_id = $8 AND status = 'pending' AND approved_at IS NULL RETURNING user_id`,
+      WHERE user_id = $8 AND status IN ('pending','rejected') AND approved_at IS NULL RETURNING user_id`,
     [d.vehicleType, d.services, d.plate, d.vehicleMake, d.vehicleColor, d.momo, d.woman, req.user.id]);
     if (row) await t.query('UPDATE users SET name = $1 WHERE id = $2', [name, req.user.id]);
     return row;
   });
   if (!done) return bad(res, 'Your application was already checked. Contact the Flytte team to change these details.', 409);
+  res.json({ ok: true });
+}));
+// Turned down with a reason, fixed, and sent to the team again.
+r.post('/driver/application/again', auth.requireAuth('driver'), limit(10, 60 * 60e3), wrap(async (req, res) => {
+  const gaps = await missingDocs(req.user.id);
+  if (gaps.length) return bad(res, 'Upload the missing photos.');
+  const d = await db.one("UPDATE drivers SET status = 'pending' WHERE user_id = $1 AND status = 'rejected' AND approved_at IS NULL RETURNING user_id", [req.user.id]);
+  if (d) rt.io.to('admin').emit('admin:new_driver', { id: req.user.id, name: req.user.name, ready: true });
   res.json({ ok: true });
 }));
 r.post('/driver/documents/expiry', auth.requireAuth('driver'), wrap(async (req, res) => {
@@ -294,8 +304,8 @@ r.post('/driver/documents', auth.requireAuth('driver'), wrap(async (req, res) =>
   const m = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(String(image || ''));
   if (!m) return bad(res, 'Upload a photo (JPG or PNG).');
   if (m[2].length > 2.8e6) return bad(res, 'That photo is too large. Try again.');
-  const dv = await db.one('SELECT status, license_no FROM drivers WHERE user_id = $1', [req.user.id]);
-  const applying = !!dv && dv.status === 'pending', before = applying ? await missingDocs(req.user.id) : [];
+  const dv = await db.one('SELECT status, license_no, approved_at FROM drivers WHERE user_id = $1', [req.user.id]);
+  const applying = !!dv && (dv.status === 'pending' || (dv.status === 'rejected' && !dv.approved_at)), before = applying ? await missingDocs(req.user.id) : [];
   if (kind === 'photo') {
     // Every profile photo, at sign-up too, is checked by the team against the ID before riders see it.
     // A driver who already has an approved photo keeps it until the new one is approved.
@@ -369,10 +379,22 @@ r.get('/driver/changes', auth.requireAuth('driver'), wrap(async (req, res) => {
 // Plate (and make/colour) changes go to the team with a live photo of the vehicle showing the plate.
 // "ufa123x", "UFA-123X" and "UFA 123 X" are all UFA 123X.
 function normPlate(v) { const s = clean(v, 14).toUpperCase().replace(/-/g, ' ').replace(/\s+/g, ' ').trim(), m = /^([A-Z]{2,3})(\d{3})([A-Z]{1,2})$/.exec(s.replace(/ /g, '')); return m ? `${m[1]} ${m[2]}${m[3]}` : s.slice(0, 12); }
+// A whole plate has at least two letters and three numbers (UFA 123X, UA 123AB). Same rule in public/js/common.js.
+function plateOk(p) { return /^[A-Z0-9 ]{5,12}$/.test(p) && p.replace(/[^A-Z]/g, '').length >= 2 && p.replace(/[^0-9]/g, '').length >= 3; }
+// Other drivers with the same plate, for the team to check: { driverId: [{ name, status }] }.
+// plates: what each driver is asking to change to, instead of the plate they have now.
+async function samePlate(ids, plates) {
+  if (!ids.length) return {};
+  const { rows } = await db.query(`SELECT a.id, u.name, o.status FROM (SELECT d.user_id AS id, COALESCE(w.plate, d.plate) AS plate FROM UNNEST($1::int[], $2::text[]) AS w(id, plate) JOIN drivers d ON d.user_id = w.id) a
+    JOIN drivers o ON o.user_id <> a.id AND REPLACE(o.plate, ' ', '') = REPLACE(a.plate, ' ', '') AND o.status NOT IN ('rejected','deleted')
+    JOIN users u ON u.id = o.user_id AND u.deleted_at IS NULL ORDER BY u.id`, [ids, plates || ids.map(() => null)]);
+  const out = {}; for (const x of rows) (out[x.id] = out[x.id] || []).push({ name: x.name, status: x.status });
+  return out;
+}
 r.post('/driver/vehicle-change', auth.requireAuth('driver'), wrap(async (req, res) => {
   const b = req.body || {};
   const plate = normPlate(b.plate);
-  if (!/^[A-Z0-9 ]{4,12}$/.test(plate) || !/[A-Z]/.test(plate) || !/[0-9]/.test(plate)) return bad(res, 'Enter the number plate exactly as it is on the vehicle, e.g. UFB 123X.');
+  if (!plateOk(plate)) return bad(res, 'Enter the number plate exactly as it is on the vehicle, e.g. UFB 123X.');
   const m = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(String(b.photo || ''));
   if (!m) return bad(res, 'Take a photo of the vehicle with the number plate showing.');
   if (m[2].length > 2.8e6) return bad(res, 'That photo is too large. Try again.');
@@ -727,7 +749,8 @@ r.get('/me', auth.requireAuth(), wrap(async (req, res) => {
     out.driver = d && {
       status: d.status, vehicleType: d.vehicle_type, services: d.services.split(','), plate: d.plate,
       vehicleMake: d.vehicle_make, vehicleColor: d.vehicle_color, momoNumber: d.momo_number, earningsBalance: d.earnings_balance,
-      ...(d.status === 'pending' ? { licenseNo: d.license_no, woman: !!d.woman } : {}),   // for finishing or correcting an application
+      ...(['pending', 'rejected'].includes(d.status) ? { licenseNo: d.license_no, woman: !!d.woman } : {}),   // for finishing or correcting an application
+      ...(d.status === 'rejected' ? { rejectNote: d.reject_note, canFix: !d.approved_at } : {}),   // why, and whether they can send it again
     };
   }
   res.json(out);
@@ -768,7 +791,7 @@ r.post('/me/delete', auth.requireAuth('rider', 'driver'), limit(5, 10 * 60e3), w
       photo = NULL, night_share = NULL, ride_prefs = NULL, email_verified = FALSE, wallet_pin_hash = NULL, wallet_lock = FALSE, signed_out_before = NOW(), deleted_at = NOW() WHERE id = $1`,
       [u.id, `deleted:${u.id}:${scrub}`, await bcrypt.hash(crypto.randomBytes(24).toString('hex'), 10)]);
     if (u.role === 'driver') {
-      await t.query(`UPDATE drivers SET status = 'deleted', license_no = NULL, momo_number = NULL, home_lat = NULL, home_lng = NULL, home_address = NULL WHERE user_id = $1`, [u.id]);
+      await t.query(`UPDATE drivers SET status = 'deleted', reject_note = NULL, license_no = NULL, momo_number = NULL, home_lat = NULL, home_lng = NULL, home_address = NULL WHERE user_id = $1`, [u.id]);
       await t.query('DELETE FROM driver_docs WHERE user_id = $1', [u.id]);
       await t.query('DELETE FROM driver_changes WHERE driver_id = $1', [u.id]);
     }
@@ -2329,11 +2352,13 @@ r.get('/admin/drivers', admin, staff.need('drivers.view'), wrap(async (req, res)
     FROM drivers d JOIN users u ON u.id = d.user_id
     WHERE u.deleted_at IS NULL
     ORDER BY CASE d.status WHEN 'pending' THEN 0 ELSE 1 END, u.id DESC LIMIT 300`);
+  const same = await samePlate(rows.map((x) => x.id));
   res.json(rows.map((x) => ({
     docsNeeded: Object.keys(DOC_KINDS).length,
     id: x.id, name: x.name, phone: x.phone, status: x.status, vehicleType: x.vehicle_type, plate: x.plate,
     vehicle: [x.vehicle_color, x.vehicle_make].filter(Boolean).join(' '), licenseNo: x.license_no, momoNumber: x.momo_number,
     balance: x.earnings_balance, trips: x.trips, rating: x.rating_count ? Math.round((x.rating_sum / x.rating_count) * 10) / 10 : null,
+    samePlate: same[x.id], rejectNote: x.reject_note || undefined,
     createdAt: x.created_at, docs: x.docs, woman: !!x.woman, school: !!x.school_ok,
     nextExpiry: x.next_expiry ? (x.next_expiry instanceof Date ? x.next_expiry.toISOString() : String(x.next_expiry)).slice(0, 10) : null,
     acceptanceRate: x.ev_acc + x.ev_rej ? Math.round((x.ev_acc / (x.ev_acc + x.ev_rej)) * 100) : null,
@@ -2345,13 +2370,13 @@ r.get('/admin/changes', admin, staff.need('drivers.docs'), wrap(async (req, res)
   const { rows } = await db.query(`SELECT c.id, c.driver_id, c.kind, c.data, c.created_at, u.name, u.phone, d.plate, d.vehicle_make, d.vehicle_color, d.vehicle_type, d.status AS driver_status
     FROM driver_changes c JOIN users u ON u.id = c.driver_id JOIN drivers d ON d.user_id = c.driver_id
     WHERE c.status = 'pending' ORDER BY c.id`);
-  const out = [];
+  const out = [], wanted = rows.filter((x) => x.kind === 'vehicle').map((x) => ({ id: x.driver_id, plate: JSON.parse(x.data).plate })), same = await samePlate(wanted.map((x) => x.id), wanted.map((x) => x.plate));
   const { rows: docs } = await db.query("SELECT user_id, kind, mime, data FROM driver_docs WHERE user_id = ANY($1::int[]) AND kind IN ('photo','national_id','license','vehicle')", [[...new Set(rows.map((x) => x.driver_id))]]);
   for (const r0 of rows) {
     const data = JSON.parse(r0.data);
     const doc = Object.fromEntries(docs.filter((x) => x.user_id === r0.driver_id).map((x) => [x.kind, `data:${x.mime};base64,${x.data}`]));
     out.push({
-      id: r0.id, kind: r0.kind, at: r0.created_at,
+      id: r0.id, kind: r0.kind, at: r0.created_at, samePlate: r0.kind === 'vehicle' ? same[r0.driver_id] : undefined,
       driver: { id: r0.driver_id, name: r0.name, phone: r0.phone, status: r0.driver_status, vehicleType: r0.vehicle_type },
       current: r0.kind === 'photo' ? { photo: doc.photo || null } : { plate: r0.plate, vehicleMake: r0.vehicle_make, vehicleColor: r0.vehicle_color, photo: doc.vehicle || null },
       requested: r0.kind === 'photo' ? { photo: `data:${data.mime};base64,${data.data}` } : { plate: data.plate, vehicleMake: data.make, vehicleColor: data.color, photo: `data:${data.mime};base64,${data.photo}` },
@@ -2441,7 +2466,7 @@ r.get('/admin/drivers/:id/insights', admin, staff.need('drivers.view'), wrap(asy
 r.post('/admin/drivers', admin, staff.need('drivers.manage'), wrap(async (req, res) => {
   const out = await createAccount(req.body, 'driver', { approved: true });
   if (out.error) return bad(res, out.error);
-  res.json({ ok: true, id: out.user.id });
+  res.json({ ok: true, id: out.user.id, samePlate: (await samePlate([out.user.id]))[out.user.id] });
 }));
 
 r.get('/admin/drivers/:id/documents', admin, staff.need('drivers.docs'), wrap(async (req, res) => {
@@ -2485,17 +2510,24 @@ r.post('/admin/drivers/:id/school', admin, staff.need('drivers.manage'), wrap(as
 }));
 
 r.post('/admin/drivers/:id/status', admin, staff.need('drivers.manage'), wrap(async (req, res) => {
-  const status = req.body.status;
+  const { status, samePlateOk } = req.body || {}, id = Number(req.params.id);
   if (!['approved', 'suspended', 'pending', 'rejected'].includes(status)) return bad(res, 'Invalid status.');
+  const note = status === 'rejected' ? clean(req.body.note, 200) : null;
+  if (status === 'rejected' && !note) return bad(res, 'Write the reason, so the driver can fix it.');
+  const ap = await db.one('SELECT user_id FROM drivers WHERE user_id = $1 AND approved_at IS NULL', [id]);   // still an applicant
   // Someone who applied can't be approved until every photo is in.
   if (status === 'approved') {
-    const ap = await db.one("SELECT user_id FROM drivers WHERE user_id = $1 AND approved_at IS NULL", [Number(req.params.id)]);
     const gaps = ap ? await missingDocs(ap.user_id) : [];
     if (gaps.length) return bad(res, `This application isn’t complete. Still missing: ${gaps.map((k) => DOC_KINDS[k]).join(', ')}.`);
+    // Two people can share one boda, so this is a question for the team, not a refusal.
+    const same = ap && samePlateOk !== true ? (await samePlate([id]))[id] : null;
+    if (same) return res.status(409).json({ error: `This number plate is also used by ${same.map((x) => x.name).join(', ')}.`, code: 'SAME_PLATE' });
   }
   // approved_at: the first approval starts a driver's "new driver" period (lower cash debt limit).
-  const d = await db.one("UPDATE drivers SET status = $1, approved_at = CASE WHEN $1 = 'approved' THEN COALESCE(approved_at, NOW()) ELSE approved_at END WHERE user_id = $2 RETURNING user_id", [status, Number(req.params.id)]);
-  if (!d) return bad(res, 'Driver not found.', 404);
+  // Only a real change counts, so two taps never text the driver twice.
+  const d = await db.one(`UPDATE drivers SET status = $1, reject_note = COALESCE($3, reject_note), approved_at = CASE WHEN $1 = 'approved' THEN COALESCE(approved_at, NOW()) ELSE approved_at END
+    WHERE user_id = $2 AND status <> 'deleted' AND (status <> $1 OR ($1 = 'rejected' AND reject_note IS DISTINCT FROM $3)) RETURNING user_id`, [status, id, note]);
+  if (!d) return (await db.one("SELECT 1 AS x FROM drivers WHERE user_id = $1 AND status = $2", [id, status])) ? res.json({ ok: true }) : bad(res, 'Driver not found.', 404);
   if (status === 'approved') {
     // Approving a new driver means the team checked their photo against the ID: approve it too.
     const p = await db.one("SELECT id, data FROM driver_changes WHERE driver_id = $1 AND kind = 'photo' AND status = 'pending' ORDER BY id DESC LIMIT 1", [d.user_id]);
@@ -2509,7 +2541,15 @@ r.post('/admin/drivers/:id/status', admin, staff.need('drivers.manage'), wrap(as
   }
   if (status !== 'approved') rt.forceOffline(d.user_id);
   rt.notify(d.user_id, 'driver:status', { status });
-  res.json({ ok: true });
+  // The answer to an application is texted too: most people have closed the app by then. Plain letters keep it to one SMS.
+  const say = !ap ? null : status === 'approved' ? 'Flytte: you are approved. Open the Flytte Driver app and go online to get trips:'
+    : status === 'rejected' ? 'Flytte: we could not approve your driver application yet. Open the Flytte Driver app to see why:' : null;
+  let texted;
+  if (say) {
+    const u = await db.one('SELECT phone FROM users WHERE id = $1', [d.user_id]);
+    texted = sms.enabled() && await sms.send(u.phone, `${say} ${baseUrl(req)}/driver`).then(() => true, () => false);
+  }
+  res.json({ ok: true, texted });
 }));
 
 r.get('/admin/riders', admin, staff.need('riders.view'), wrap(async (req, res) => {
