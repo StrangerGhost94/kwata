@@ -23,6 +23,8 @@ const talk = require('./talk');
 const fcm = require('./fcm');
 const staff = require('./staff');
 const adminhost = require('./adminhost');
+const stepup = require('./stepup');
+const company = require('./companymoney');
 // An invite link: on the admin address when there is one.
 const inviteLink = (req, token) => (adminhost.ORIGIN ? `${adminhost.ORIGIN}/#invite=${token}` : `${baseUrl(req)}/admin#invite=${token}`);
 const { haversineKm: haversine } = require('./pricing');
@@ -1924,7 +1926,9 @@ r.payoutSettled = payoutSettled;
 // Relworx calls this when a payout (send payment) succeeds or fails. As with payments, the body is never
 // trusted: we look the payout up by our reference and ask Relworx. Always 200 so Relworx stops retrying.
 r.post('/payments/relworx/payout', limit(300, 60e3), wrap(async (req, res) => {
-  await payouts.checkRef(String((req.body || {}).customer_reference || '').slice(0, 80), payoutSettled).catch((e) => console.error('relworx payout webhook', e.message));
+  const ref = String((req.body || {}).customer_reference || '').slice(0, 80);
+  await payouts.checkRef(ref, payoutSettled).catch((e) => console.error('relworx payout webhook', e.message));
+  await company.checkRef(ref).catch((e) => console.error('relworx payout webhook', e.message));
   res.json({ ok: true });
 }));
 r.supportPhoneNow = async () => supportPhone(await getSettings()) || '';   // for the company page
@@ -2275,6 +2279,7 @@ r.post('/driver/withdraw', auth.requireAuth('driver'), limit(10, 10 * 60e3, (req
 
 // ---------- Admin ----------
 const admin = auth.requireAuth('admin');
+require('./superadmin')(r, { admin, wrap, bad, limit, clean, endSessions });   // Home, Company money, Security, System
 
 r.get('/admin/stats', admin, staff.need('view'), wrap(async (req, res) => {
   const q = async (sql) => (await db.one(sql)) || {};
@@ -2575,6 +2580,7 @@ r.post('/admin/companies/:id', admin, staff.need('business.manage'), wrap(async 
   if (!c) return bad(res, 'Account not found.', 404);
   const lim = b.creditLimit !== undefined ? Math.max(0, Math.min(50000000, Math.round(Number(b.creditLimit) || 0))) : c.credit_limit;
   const status = ['active', 'paused'].includes(b.status) ? b.status : c.status;
+  if (lim > c.credit_limit && !(await stepup.ok(req, res, 'any'))) return;
   await db.query('UPDATE companies SET credit_limit = $1, status = $2 WHERE id = $3', [lim, status, c.id]);
   if (status === 'paused' && c.status !== 'paused') await require('./business').cancelScheduled(c.id);
   res.json({ ok: true });
@@ -2612,6 +2618,7 @@ r.post('/admin/promos', admin, staff.need('settings'), wrap(async (req, res) => 
   if (await db.one('SELECT code FROM promos WHERE code = $1', [code])) return bad(res, 'That code already exists.');
   const expires = b.expiresAt ? new Date(b.expiresAt) : null;
   if (expires && !(expires.getTime() > 0 && expires.getUTCFullYear() < 2100)) return bad(res, 'Choose the last day of the code.');
+  if (!(await stepup.ok(req, res, 'any'))) return;
   const made = await db.query(`INSERT INTO promos(code, kind, value, max_discount, min_fare, max_uses, per_user, first_ride_only, services, expires_at, note)
     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT (code) DO NOTHING RETURNING code`,
   [code, kind, value, num(b.maxDiscount), num(b.minFare) || 0, num(b.maxUses), Math.max(1, num(b.perUser) || 1), !!b.firstRideOnly,
@@ -2620,6 +2627,7 @@ r.post('/admin/promos', admin, staff.need('settings'), wrap(async (req, res) => 
   res.json({ ok: true, code });
 }));
 r.post('/admin/promos/:code/active', admin, staff.need('settings'), wrap(async (req, res) => {
+  if ((req.body || {}).active && !(await stepup.ok(req, res, 'any'))) return;
   await db.query('UPDATE promos SET active = $1 WHERE code = $2', [!!(req.body || {}).active, String(req.params.code).toUpperCase()]);
   res.json({ ok: true });
 }));
@@ -2630,7 +2638,12 @@ r.put('/admin/settings', admin, staff.need('settings'), wrap(async (req, res) =>
   if (b.supportPhone !== undefined && String(b.supportPhone).trim() && !/^\+?[0-9][0-9 ]{7,17}$/.test(String(b.supportPhone).trim())) {
     return bad(res, 'Support phone: use digits only, e.g. 0800 100 200 or +256 772 123456. Leave it empty to hide it.');
   }
-  res.json(await updateSettings(b));
+  if (!(await stepup.ok(req, res, 'any'))) return;
+  // The log keeps what changed, from and to, not the whole form.
+  const flat = (o, p = '', out = {}) => { for (const [k, v] of Object.entries(o || {})) { if (v && typeof v === 'object' && !Array.isArray(v)) flat(v, p + k + ' ', out); else out[p + k] = Array.isArray(v) ? JSON.stringify(v) : v; } return out; };
+  const was = flat(await getSettings()), out = await updateSettings(b), now = flat(out);
+  req.auditOnly = Object.fromEntries(Object.keys(now).filter((k) => now[k] !== was[k]).map((k) => [k, `${was[k] === undefined || was[k] === '' ? 'nothing' : was[k]} to ${now[k] === '' ? 'nothing' : now[k]}`]));
+  res.json(out);
 }));
 
 r.get('/admin/sos', admin, staff.need('help'), wrap(async (req, res) => {
@@ -2656,6 +2669,12 @@ r.post('/admin/withdrawals/:id', admin, staff.need('money'), wrap(async (req, re
   const status = req.body.status;
   const id = Number(req.params.id);
   // "send": Relworx pays the driver's Mobile Money. "recheck": ask Relworx about one that's sending.
+  if (status === 'send' || status === 'paid') {
+    const w = await db.one("SELECT driver_id, amount, driver_fee FROM withdrawals WHERE id = $1 AND status = 'pending'", [id]);
+    // Whoever added money to a driver's balance can't also be the one to pay it out (super admins can, with proof below).
+    if (w && staff.roleOf(req.user) !== 'super' && await db.one("SELECT id FROM transactions WHERE user_id = $1 AND by_staff = $2 AND amount > 0 AND created_at > NOW() - INTERVAL '7 days' LIMIT 1", [w.driver_id, req.user.id])) return bad(res, 'You added money to this driver’s balance in the last 7 days, so someone else has to send this one.', 403);
+    if (w && payouts.net(w) >= CONFIRM_CASHOUT && !(await stepup.ok(req, res, 'any'))) return;
+  }
   if (status === 'send') {
     const out = await payouts.send(id, 'admin:' + req.user.id);
     if (out && out.error) return bad(res, out.error, out.withdrawal ? 502 : 400);
@@ -2680,6 +2699,8 @@ r.post('/admin/withdrawals/:id', admin, staff.need('money'), wrap(async (req, re
 
 
 // ---------- Staff accounts (super admin only) ----------
+// From these amounts, staff confirm it's them (src/stepup.js). Finance also has a ceiling a change and a day.
+const CONFIRM_FROM = 50000, CONFIRM_CASHOUT = 500000, FINANCE_ONE = 100000, FINANCE_DAY = 300000;
 async function staffList() {
   const { rows } = await db.query(`SELECT u.id, u.name, u.phone, u.staff_role, u.blocked, u.totp_on, u.created_at, u.staff_added_by,
       (SELECT MAX(s.last_seen) FROM sessions s WHERE s.user_id = u.id) AS last_seen,
@@ -2707,8 +2728,10 @@ async function addStaff(req, b) {
   return { id: u.id, name, phone, role: key, link: inviteLink(req, token) };
 }
 r.post('/admin/staff', admin, staff.need('staff'), wrap(async (req, res) => {
+  if (!(await stepup.ok(req, res, 'any'))) return;
   const out = await addStaff(req, req.body || {});
   if (out.error) return bad(res, out.error);
+  await stepup.alert(`${req.user.name} added ${out.name} to the staff as ${staff.ROLES[out.role]}.`);
   req.auditExtra = { id: out.id };
   res.json(out);
 }));
@@ -2717,12 +2740,15 @@ r.post('/admin/staff/bulk', admin, staff.need('staff'), wrap(async (req, res) =>
   const rows = Array.isArray((req.body || {}).rows) ? req.body.rows : [];
   if (!rows.length) return bad(res, 'The file has no staff in it. Use the columns name, phone, role.');
   if (rows.length > 100) return bad(res, 'Upload at most 100 staff at a time.');
+  if (!(await stepup.ok(req, res, 'any'))) return;
   const results = [];
   for (const [i, row] of rows.entries()) {
     const out = await addStaff(req, row || {});
     results.push({ row: i + 1, name: clean((row || {}).name, 60), phone: String((row || {}).phone || '').slice(0, 20), ...out });
   }
-  req.auditExtra = { added: results.filter((x) => !x.error).length, failed: results.filter((x) => x.error).length };
+  const n = results.filter((x) => !x.error).length;
+  if (n) await stepup.alert(`${req.user.name} added ${n} ${n === 1 ? 'person' : 'people'} to the staff from a list.`);
+  req.auditExtra = { added: n, failed: results.filter((x) => x.error).length };
   req.body = { rows: rows.length };
   res.json({ results });
 }));
@@ -2748,7 +2774,9 @@ r.post('/admin/staff/:id', admin, staff.need('staff'), wrap(async (req, res) => 
     if (!phone) return bad(res, 'Enter a valid mobile number, e.g. 0772 123456.');
     if (phone !== u.phone && await db.one('SELECT id FROM users WHERE phone = $1', [phone])) return bad(res, 'That number already has a Flytte account.');
   }
+  if (!(await stepup.ok(req, res, 'any'))) return;
   await db.query('UPDATE users SET staff_role = $1, blocked = $2, name = $3, phone = $4 WHERE id = $5', [role, !active, name, phone, id]);
+  if (role !== u.staff_role || phone !== u.phone || active === u.blocked) await stepup.alert(`${req.user.name} changed ${name}’s staff account: ${active ? staff.ROLES[role] : 'turned off'}${phone !== u.phone ? ', new number ' + phone : ''}.`);
   req.auditExtra = { before: { role: u.staff_role, active: !u.blocked, name: u.name, phone: u.phone } };
   // Turned off, or their access changed: end their sessions now (they sign in again to pick up a new role).
   if (!active || role !== u.staff_role) {
@@ -2766,7 +2794,9 @@ r.post('/admin/staff/:id/invite', admin, staff.need('staff'), wrap(async (req, r
   const u = await db.one("SELECT * FROM users WHERE id = $1 AND role = 'admin'", [id]);
   if (!u) return bad(res, 'Staff member not found.', 404);
   if (u.blocked) return bad(res, 'Turn this staff member back on first.');
+  if (!(await stepup.ok(req, res, 'any'))) return;
   const token = await staff.createInvite(id, req.user.id);
+  await stepup.alert(`${req.user.name} made a new invite link for ${u.name}.`);
   res.json({ link: inviteLink(req, token), hours: staff.INVITE_HOURS });
 }));
 
@@ -2867,19 +2897,27 @@ r.post('/admin/users/:id/adjust', admin, staff.need('wallet.adjust'), wrap(async
   if (!amount || Math.abs(amount) > 5000000) return bad(res, 'Enter an amount in UGX: positive to add, negative (with a minus) to take away.');
   if (reason.length < 5) return bad(res, 'Write the reason. It is shown to the person and kept in the audit log.');
   const account = b.account === 'driver' ? 'driver' : 'wallet';
+  const capped = staff.roleOf(req.user) !== 'super';
+  if (capped && Math.abs(amount) > FINANCE_ONE) return bad(res, `Finance can change a balance by up to UGX ${FINANCE_ONE.toLocaleString()} at a time. Ask a super admin for more.`, 403);
+  if (Math.abs(amount) >= CONFIRM_FROM && !(await stepup.ok(req, res, 'any'))) return;
   const out = await db.tx(async (t) => {
+    if (capped) {
+      await t.query('SELECT id FROM users WHERE id = $1 FOR UPDATE', [req.user.id]);   // two at once can't both slip under the day's ceiling
+      const used = Number((await t.one('SELECT COALESCE(SUM(ABS(amount)),0)::bigint n FROM transactions WHERE by_staff = $1 AND created_at >= $2', [req.user.id, company.dayStart()])).n);
+      if (used + Math.abs(amount) > FINANCE_DAY) return { error: `You can change balances by up to UGX ${FINANCE_DAY.toLocaleString()} a day. UGX ${Math.max(0, FINANCE_DAY - used).toLocaleString()} is left today.` };
+    }
     const u = await t.one("SELECT id, role, wallet_balance FROM users WHERE id = $1 AND role <> 'admin' AND deleted_at IS NULL FOR UPDATE", [id]);
     if (!u) return { error: 'Account not found.' };
     if (account === 'driver') {
       const d = await t.one('SELECT earnings_balance FROM drivers WHERE user_id = $1 FOR UPDATE', [id]);
       if (!d) return { error: 'This person isn’t a driver.' };
       await t.query('UPDATE drivers SET earnings_balance = earnings_balance + $1 WHERE user_id = $2', [amount, id]);
-      await t.query("INSERT INTO transactions(user_id, type, amount, note) VALUES ($1,'adjustment',$2,$3)", [id, amount, 'Flytte adjustment: ' + reason]);
+      await t.query("INSERT INTO transactions(user_id, type, amount, note, by_staff) VALUES ($1,'adjustment',$2,$3,$4)", [id, amount, 'Flytte adjustment: ' + reason, req.user.id]);
       return { before: d.earnings_balance, after: d.earnings_balance + amount };
     }
     if (u.wallet_balance + amount < 0) return { error: `The wallet has only UGX ${u.wallet_balance.toLocaleString()}. You can’t take more than that.` };
     await t.query('UPDATE users SET wallet_balance = wallet_balance + $1 WHERE id = $2', [amount, id]);
-    await t.query("INSERT INTO transactions(user_id, type, amount, note) VALUES ($1,'adjustment',$2,$3)", [id, amount, 'Flytte adjustment: ' + reason]);
+    await t.query("INSERT INTO transactions(user_id, type, amount, note, by_staff) VALUES ($1,'adjustment',$2,$3,$4)", [id, amount, 'Flytte adjustment: ' + reason, req.user.id]);
     return { before: u.wallet_balance, after: u.wallet_balance + amount };
   });
   if (out.error) return bad(res, out.error);
@@ -2899,6 +2937,7 @@ r.post('/admin/trips/:id/refund', admin, staff.need('refund'), wrap(async (req, 
   if (!(amount > 0)) return bad(res, 'Enter the amount to refund in UGX.');
   if (reason.length < 5) return bad(res, 'Write the reason. The rider sees it.');
   if (staff.roleOf(req.user) === 'support' && amount > staff.SUPPORT_REFUND_MAX) return bad(res, `Support can refund up to UGX ${staff.SUPPORT_REFUND_MAX.toLocaleString()}. Ask finance for more.`, 403);
+  if (amount >= CONFIRM_FROM && !(await stepup.ok(req, res, 'any'))) return;
   const out = await db.tx(async (t) => {
     const trip = await t.one('SELECT * FROM trips WHERE id = $1 FOR UPDATE', [id]);
     if (!trip) return { error: 'Trip not found.' };
@@ -2958,6 +2997,9 @@ r.get('/admin/payments', admin, staff.need('money'), wrap(async (req, res) => {
       (SELECT COALESCE(SUM(fee),0)::bigint FROM withdrawals WHERE status = 'paid') AS "outFees",
       (SELECT COALESCE(SUM(amount),0)::bigint FROM withdrawals WHERE status IN ('pending','sending')) AS "outWaiting",
       (SELECT COALESCE(SUM(wallet_balance),0)::bigint FROM users WHERE role = 'rider') + (SELECT COALESCE(SUM(prepaid),0)::bigint FROM trips WHERE prepaid > 0) AS "riderWallets",
+      (SELECT COALESCE(SUM(wallet_balance),0)::bigint FROM companies WHERE wallet_balance > 0) AS "businessWallets",
+      (SELECT COALESCE(SUM(amount),0)::bigint FROM company_withdrawals WHERE status IN ('paid','recorded')) AS "companyOut",
+      (SELECT COALESCE(SUM(fee),0)::bigint FROM company_withdrawals WHERE status IN ('paid','recorded')) AS "companyFees",
       (SELECT COALESCE(SUM(earnings_balance),0)::bigint FROM drivers WHERE earnings_balance > 0) AS "owedToDrivers",
       (SELECT COALESCE(-SUM(earnings_balance),0)::bigint FROM drivers WHERE earnings_balance < 0) AS "owedByDrivers",
       (SELECT COUNT(*)::int FROM payments WHERE status = 'pending' AND created_at < NOW() - INTERVAL '10 minutes') AS stuck,
@@ -2965,10 +3007,10 @@ r.get('/admin/payments', admin, staff.need('money'), wrap(async (req, res) => {
   const n = (k) => Number(m[k]) || 0;
   const relworx = await payouts.balance().catch(() => null);
   // Relworx wallet should hold roughly: in − fees on the way in − paid out − fees on the way out.
-  const expected = n('inAmount') - n('inFees') - n('outAmount') - n('outFees');
+  const expected = n('inAmount') - n('inFees') - n('outAmount') - n('outFees') - n('companyOut') - n('companyFees');
   res.json({
     payments: rows.map((p) => ({ ref: p.tx_ref, user: { id: p.user_id, name: p.name, phone: p.phone }, purpose: p.purpose, amount: p.amount, fee: p.fee, status: p.status, provider: p.provider, providerRef: p.provider_ref, tripId: p.trip_id, at: p.created_at })),
-    books: { inAmount: n('inAmount'), inFees: n('inFees'), outAmount: n('outAmount'), outFees: n('outFees'), outWaiting: n('outWaiting'), riderWallets: n('riderWallets'),
+    books: { inAmount: n('inAmount'), inFees: n('inFees'), outAmount: n('outAmount'), outFees: n('outFees'), outWaiting: n('outWaiting'), riderWallets: n('riderWallets'), businessWallets: n('businessWallets'), companyOut: n('companyOut') + n('companyFees'),
       owedToDrivers: n('owedToDrivers'), owedByDrivers: n('owedByDrivers'), stuck: m.stuck, failedWeek: m.failedWeek,
       relworxBalance: relworx, expected },
   });
