@@ -7,7 +7,7 @@
 const http = require('http'), fs = require('fs'), os = require('os'), path = require('path');
 const code = require('./_staff').code, device = require('./_key');
 let failed = 0; const ok = (c, m) => { console.log(c ? '✓' : '✗', m); if (!c) failed++; };
-const sent = [], byRef = new Map(); let mode = 'ok', balance = 1000000;
+const sent = [], asked = [], byRef = new Map(); let mode = 'ok', balance = 1000000;
 const mock = http.createServer((req, res) => {
   let body = ''; req.on('data', (c) => { body += c; });
   req.on('end', () => {
@@ -17,6 +17,10 @@ const mock = http.createServer((req, res) => {
       if (mode === 'refuse') return send(403, { success: false, message: 'Not allowed.' });
       byRef.set(b.reference, { status: 'pending', amount: b.amount });
       if (mode === 'hang') return req.socket.destroy();
+      return send(200, { success: true, internal_reference: 'int' + b.reference.slice(-8) });
+    }
+    if (u.pathname.endsWith('/request-payment')) {
+      const b = JSON.parse(body); asked.push(b); byRef.set(b.reference, { status: 'pending', amount: b.amount });
       return send(200, { success: true, internal_reference: 'int' + b.reference.slice(-8) });
     }
     if (u.pathname.endsWith('/check-request-status')) {
@@ -128,11 +132,28 @@ const mock = http.createServer((req, res) => {
     ok((await proven('/admin/company/unfreeze', {})).body.frozenAt === null && !(await payouts.send(co, 'admin:1')).error, 'then money can go again');
     ok((await proven('/admin/company/record', { amount: 70000, label: 'Stanbic', reason: 'Licence' })).body.ok && (await over()).withdrawals[0].status === 'recorded', 'a bank withdrawal made in Relworx is recorded');
 
+    // ---- adding money ----
+    const A = '/admin/company/add', put = { amount: 300000, phone: '0772 000111', note: 'Owner’s money' }, was = await over();
+    ok((await call(A, { ...put, amount: 100 }, boss)).status === 400 && (await call(A, { ...put, amount: 6000000 }, boss)).status === 400 && (await call(A, { ...put, phone: '0312 000111' }, boss)).status === 400 && !asked.length, 'too little, too much or a wrong number: nothing is asked for');
+    const in1 = (await call(A, put, boss)).body; let now = await over();
+    ok(in1.pending && asked.length === 1 && asked[0].amount === 300000 && asked[0].msisdn === '+256772000111' && now.added[0].status === 'pending' && now.checking === was.checking && now.left === was.left && now.addedAll === 0, 'adding money asks that phone for the PIN; until then nothing changes');
+    byRef.get(in1.tx_ref).status = 'success'; balance += 299500;
+    await Promise.all([1, 2].map(() => call('/payments/relworx/webhook', { customer_reference: in1.tx_ref }, ''))); now = await over();
+    ok(now.added.length === 1 && now.added[0].status === 'successful' && now.added[0].reason === 'Owner’s money' && now.added[0].fee === 500 && now.addedAll === 300000, 'it counts once Relworx confirms, once');
+    ok(now.left === was.left + 299500 && now.riders === was.riders && now.drivers === was.drivers && now.business === was.business, 'and it’s all Flytte’s: nobody’s wallet changes');
+    const in2 = (await call(A, { ...put, amount: 50000 }, boss)).body; byRef.get(in2.tx_ref).status = 'failed';
+    ok((await call(`/payments/${in2.tx_ref}/status`)).body.status === 'failed' && (await over()).addedAll === 300000, 'a refused PIN adds nothing');
+    ok((await call('/admin/company/record', { way: 'in', amount: 80000, label: 'Stanbic', reason: 'Loan' }, boss)).body.code === 'STEPUP_KEY', 'writing down a bank deposit needs the passkey');
+    ok((await proven('/admin/company/record', { way: 'in', amount: 80000, label: 'Stanbic', reason: 'Loan' })).body.ok && (await over()).addedAll === 380000, 'then it’s in the list');
+    const books = (await call('/admin/payments', null, boss)).body.books; ok(books.inAmount === 380000 && books.inFees === 500, 'and the books count both');
+    balance = 1000000;
+
     // ---- finance and other staff ----
     const bcrypt = require('bcryptjs'), secret = staff.b32encode(Buffer.from('finance-secret-12345')), fin = (await db.one("INSERT INTO users(name, phone, password_hash, role, staff_role, totp_on, totp_secret) VALUES ('Fiona Finance','+256700000077',$1,'admin','finance',TRUE,$2) RETURNING id", [await bcrypt.hash('finance-pass-1', 4), staff.seal(secret)])).id;
     const ftok = await signIn('0700000077', 'finance-pass-1', staff.totp(secret));
     for (const p of ['/admin/company', '/admin/security', '/admin/system']) ok((await call(p, null, ftok)).status === 403, `finance can’t open ${p}`);
     ok((await call(W, want, ftok)).status === 403, 'finance can’t withdraw company money');
+    ok((await call('/admin/company/add', { amount: 1000, phone: '0772000111' }, ftok)).status === 403, 'or ask for money to be added');
     const adj = `/admin/users/${drv}/adjust`, ab = (amount) => ({ account: 'driver', amount, reason: 'Fuel refund' });
     ok((await call(adj, ab(150000), ftok)).status === 403, 'finance can’t change a balance by more than UGX 100,000');
     ok((await call(adj, ab(40000), ftok)).status === 200 && (await call(adj, ab(60000), ftok)).body.code === 'STEPUP', 'from UGX 50,000 they confirm it’s them');

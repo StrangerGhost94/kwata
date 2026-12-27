@@ -6,9 +6,11 @@ const { chromium } = require('playwright-core');
 const code = require('./_staff').code, SNAP = process.env.SNAP;
 let failed = 0; const ok = (c, m) => { console.log(c ? '✓' : '✗', m); if (!c) failed++; };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let paid = 'pending', ask = null;
 const mock = http.createServer((req, res) => {
-  req.resume(); req.on('end', () => {
-    const u = req.url, out = u.includes('check-wallet-balance') ? { success: true, balance: 1000000 } : u.includes('/validate') ? { success: true, customer_name: 'FLYTTE TECHNOLOGIES' } : { success: false };
+  let body = ''; req.on('data', (c) => { body += c; }); req.on('end', () => {
+    if (req.url.includes('/request-payment')) ask = JSON.parse(body);
+    const u = req.url, out = u.includes('check-wallet-balance') ? { success: true, balance: 1000000 } : u.includes('/validate') ? { success: true, customer_name: 'FLYTTE TECHNOLOGIES' } : req.url.includes('/request-payment') ? { success: true, internal_reference: 'int1' } : req.url.includes('check-request-status') && ask ? { success: true, status: paid, customer_reference: ask.reference, amount: ask.amount, currency: 'UGX', charge: 7500 } : { success: false };
     res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(out));
   });
 });
@@ -82,7 +84,7 @@ const mock = http.createServer((req, res) => {
     ok(await toast(/Passkey added/), 'a passkey is added with a code, then the fingerprint'); await gone();
 
     await tab('company'); await p.click('[data-add]'); await p.fill('.overlay input[name=phone]', '0772 000111'); await sheet().locator('[type=submit]').click();
-    await p.waitForSelector('.ask'); ok(/FLYTTE TECHNOLOGIES/.test(await p.innerText('.ask')), 'a new number shows whose it is before it’s saved'); await snap('s-name');
+    await p.waitForSelector('.ask'); ok(/Flytte Technologies/.test(await p.innerText('.ask')), 'a new number shows whose it is before it’s saved'); await snap('s-name');
     await p.click('.ask [data-yes]'); await p.waitForSelector('[data-key]:not([disabled])'); await snap('s-step'); await p.click('[data-key]');
     ok(await toast(/can be used in 24 hours/) && await gone(), 'saving it takes the fingerprint');
     await p.waitForFunction(() => /can be used from/.test(document.querySelector('main').innerText)); ok(await p.isDisabled('#cmTake'), 'it can’t be used yet');
@@ -96,6 +98,12 @@ const mock = http.createServer((req, res) => {
     await sheet().locator('.pk-bar [type=submit]').click(); await p.waitForSelector('.step [data-key]:not([disabled])'); await p.click('.step [data-key]');
     ok(await toast(/leaves in one hour/) && await gone(), 'a withdrawal is set for one hour from now'); await p.waitForSelector('[data-w]'); await snap('s-company-after');
     await p.click('[data-w]'); await snap('s-one'); await p.click('[data-stop]'); ok(await toast(/Cancelled/) && (await db.one('SELECT status FROM company_withdrawals')).status === 'cancelled', 'and can be cancelled with one tap');
+    await gone(); await p.click('#cmAdd'); await p.fill('.overlay [name=amount]', '250000'); await p.fill('.overlay [name=note]', 'Owner’s money'); await snap('s-add');
+    ok(await p.isHidden('.overlay [data-other]'), 'adding money starts from the saved number'); await p.click('.overlay .pick:last-child'); ok(await p.isVisible('#ad-n'), 'or from any other'); await p.fill('#ad-n', '0752 000222'); await snap('s-add-other');
+    await sheet().locator('.pk-bar [type=submit]').click(); await p.waitForSelector('.momo-wait'); ok(/0752 000 ?222/.test(await p.innerText('.momo-wait')) && ask.amount === 250000 && ask.msisdn === '+256752000222', 'the request goes to that phone'); await snap('s-add-wait');
+    paid = 'failed'; await p.click('[data-retry]'); ok(await p.inputValue('.overlay [name=amount]') === '250,000' && await p.isVisible('#ad-n'), 'refused: trying again keeps what was typed');
+    paid = 'success'; await sheet().locator('.pk-bar [type=submit]').click(); await p.waitForSelector('.pay-result.ok'); await gone(); await p.waitForSelector('[data-in] .amt.in:not(.off)'); ok(/250,000 added/.test(await text()), 'approved: it’s in the list'); await snap('s-added');
+    await p.click('[data-in]'); await snap('s-in'); await p.keyboard.press('Escape'); await gone(); await p.click('[data-acc]'); await snap('s-number'); await p.keyboard.press('Escape');
     await gone(); await p.click('[data-limit]'); await p.fill('.overlay [name=limit]', '2000000'); await sheet().locator('[type=submit]').click(); ok(await toast(/Limit saved/), 'a lower limit starts at once, without proof'); await gone();
     await p.click('[data-freeze]'); await p.click('.ask [data-yes]'); await p.waitForSelector('[data-unfreeze]'); ok(true, 'freeze is one question'); await snap('s-frozen');
     await p.click('[data-unfreeze]'); await p.waitForSelector('.step [data-key]:not([disabled])'); await p.click('.step [data-key]'); await p.waitForSelector('[data-freeze]'); ok(true, 'turning payments back on takes the fingerprint'); await gone();

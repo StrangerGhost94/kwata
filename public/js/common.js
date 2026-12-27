@@ -1064,7 +1064,7 @@
   let installEvt = null;
   window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; document.dispatchEvent(new Event('flytte:installable')); });
   K.standalone = () => K.native || matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
-  K.installCard = function (host, appName = 'Flytte', icon = '/icons/flytte-icon-192.png') {
+  K.installCard = function (host, appName = 'Flytte', icon = '/icons/flytte-icon-192.png?v=6') {
     const key = 'flytte_install_dismissed_' + APP;
     const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
     let dismissed = false; try { dismissed = !!localStorage.getItem(key); } catch {}

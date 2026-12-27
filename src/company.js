@@ -52,7 +52,7 @@ function html(supportPhone, site) {
 <meta property="og:description" content="${esc(name)}, Kampala, Uganda. Company details and contacts.">
 <meta property="og:url" content="${esc(site)}/company">
 <meta property="og:image" content="${esc(site)}/site/share.jpg">
-<link rel="icon" href="/icons/flytte-icon-192.png?v=5" type="image/png">
+<link rel="icon" href="/icons/flytte-icon-192.png?v=6" type="image/png">
 <link rel="preload" href="/fonts/plus-jakarta-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <style>
 /* Looks like the front page (public/home.html). */

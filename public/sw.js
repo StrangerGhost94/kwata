@@ -12,13 +12,13 @@
 // - Pictures, fonts and the map library come from the phone and are not fetched again until VERSION
 //   changes: re-fetching them on every opening used up data and slowed everything else down.
 // - Payments and live data are never cached.
-const VERSION = 'flytte-v131';
+const VERSION = 'flytte-v132';
 const ASSETS = 'flytte-assets';        // versioned js/css; kept across releases, trimmed below
 const SHELL = [
   '/offline.html', '/vendor/socket.io/socket.io.min.js', '/fonts/inter-latin-wght-normal.woff2', '/fonts/plus-jakarta-sans-latin-wght-normal.woff2',
   '/vendor/leaflet/leaflet.js', '/vendor/leaflet/leaflet.css',
   '/vendor/maplibre/maplibre-gl.mjs', '/vendor/maplibre/maplibre-gl-worker.mjs', '/vendor/maplibre/maplibre-gl.css', '/vendor/maplibre-leaflet/leaflet-maplibre-gl.js',
-  '/icons/flytte-icon-192.png?v=5', '/icons/flytte-driver-192.png?v=5', '/img/vehicles/boda.svg', '/img/vehicles/car.svg', '/img/vehicles/comfort.svg', '/img/vehicles/parcel.svg', '/img/vehicles/errand.svg', '/img/vehicles/airport.svg', '/manifest.json', '/manifest-driver.json',
+  '/icons/flytte-icon-192.png?v=6', '/icons/flytte-driver-192.png?v=6', '/img/vehicles/boda.svg', '/img/vehicles/car.svg', '/img/vehicles/comfort.svg', '/img/vehicles/parcel.svg', '/img/vehicles/errand.svg', '/img/vehicles/airport.svg', '/manifest.json', '/manifest-driver.json',
 ];
 
 self.addEventListener('install', (e) => {
@@ -115,7 +115,7 @@ self.addEventListener('push', (e) => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch { d = { title: 'Flytte', body: e.data ? e.data.text() : '' }; }
   const offer = d.type === 'offer', rider = d.app === 'rider';
-  const icon = rider ? '/icons/flytte-icon-192.png?v=5' : '/icons/flytte-driver-192.png?v=5';
+  const icon = rider ? '/icons/flytte-icon-192.png?v=6' : '/icons/flytte-driver-192.png?v=6';
   e.waitUntil(self.registration.showNotification(d.title || (rider ? 'Flytte' : 'Flytte Driver'), {
     body: d.body || '',
     tag: d.tag || 'flytte',

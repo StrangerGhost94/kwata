@@ -8,9 +8,9 @@
   // A group: a small title, a rounded box of rows, a small note under it.
   const group = (title, rows, note = '', attrs = '') => `<section class="ag" ${attrs}>${title ? `<h2 class="ag-h">${title}</h2>` : ''}<div class="ag-box">${rows}</div>${note ? `<p class="ag-f">${note}</p>` : ''}</section>`;
   // A row. act: data attributes that make it a button. tone: ok, warn or bad colours the icon and value.
-  const row = ({ icon, title, sub, value, act, tone = '', go = true, cls = '' }) => {
+  const row = ({ icon, lead = '', title, sub, value, act, tone = '', go = true, cls = '' }) => {
     const tag = act ? 'button' : 'div';
-    return `<${tag} class="ar ${cls} ${tone}" ${act ? `type="button" ${act}` : ''}>${icon ? `<span class="ar-ic">${K.ic(icon)}</span>` : ''}<span class="ar-t"><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</span>${value != null && value !== '' ? `<span class="ar-v">${value}</span>` : ''}${act && go ? K.ic('chev', 'sm') : ''}</${tag}>`;
+    return `<${tag} class="ar ${cls} ${tone}" ${act ? `type="button" ${act}` : ''}>${lead}${icon ? `<span class="ar-ic">${K.ic(icon)}</span>` : ''}<span class="ar-t"><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</span>${value != null && value !== '' ? `<span class="ar-v">${value}</span>` : ''}${act && go ? K.ic('chev', 'sm') : ''}</${tag}>`;
   };
   // A question with a red or normal answer. Resolves to true for yes.
   const sure = (title, text, yes, red = true) => new Promise((resolve) => {
@@ -171,39 +171,90 @@
     }
 
     // ---------- Company money ----------
-    const ST = { waiting: ['Waiting', 'warn'], sending: ['Sending', 'warn'], paid: ['Paid', 'ok'], recorded: ['Recorded', 'ok'], failed: ['Failed', 'bad'], cancelled: ['Cancelled', ''] };
+    const ST = { waiting: ['Waiting', 'warn'], sending: ['Sending', 'warn'], paid: ['Paid', 'ok'], recorded: ['Recorded', 'ok'], failed: ['Failed', 'bad'], cancelled: ['Cancelled', ''],
+      successful: ['Added', 'ok'], pending: ['Waiting for PIN', 'warn'], expired: ['Not approved', ''] };
     let moneyTimer = 0;
+    const nice = (n) => K.esc(String(n || '').toLowerCase().replace(/(^|[\s.'-])\p{L}/gu, (c) => c.toUpperCase()));   // Relworx sends names in capitals
+    const pretty = (p) => K.esc(K.prettyPhone(p)), tile = (phone) => K.momoTile(K.momoNet(phone));
+    const picked = (name, value, on, lead, title, sub) => `<label class="ar pick">${lead}<span class="ar-t"><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</span><input type="radio" name="${name}" value="${value}" ${on ? 'checked' : ''}></label>`;
+    let allMoves = false;
     async function company(main) {
       const c = await K.api('/admin/company'), redo = () => { if (main.querySelector('.cm')) company(main).catch(toastErr); };
-      const keyReady = c.keys.some((k) => k.ready), known = c.balance != null, mine = Math.max(0, c.left || 0), share = known && c.balance > 0 ? Math.min(100, Math.round((100 * mine) / c.balance)) : 0;
+      const keyReady = c.keys.some((k) => k.ready), known = c.balance != null, short = known && c.left < 0;
       const why = !c.available ? 'Mobile Money payouts aren’t set up in Railway yet.' : !known ? 'Relworx isn’t answering, so the balance can’t be read.' : c.frozenAt ? '' : !c.keys.length ? 'Add a passkey first. Every withdrawal needs it.' : !keyReady ? 'Your new passkey can approve money 24 hours after you added it.'
-        : !c.accounts.length ? 'Save the number the money should go to.' : !c.accounts.some((a) => a.ready) ? `Your saved number can be used from ${K.when(c.accounts[0].usableAt)}.` : c.canTake < c.min ? 'There isn’t enough to withdraw yet.' : c.leftToday < c.min ? 'You’ve reached today’s limit.' : '';
-      const line = (label, v, cls = '') => `<div class="ar sumline ${cls}"><span class="ar-t"><b>${label}</b></span><span class="ar-v">${v}</span></div>`;
-      const minus = (v) => (v ? '−' + K.ugx(v) : K.ugx(0));
+        : !c.accounts.length ? 'To withdraw, save the number the money should go to.' : !c.accounts.some((a) => a.ready) ? `Your saved number can be used from ${K.when(c.accounts[0].usableAt)}.` : c.canTake < c.min ? 'There isn’t enough to withdraw yet.' : c.leftToday < c.min ? 'You’ve reached today’s limit.' : '';
+
+      // Whose money it is: one bar, and the same colours beside each amount.
+      const kept = c.checking + c.queued + c.fees, parts = [['Flytte', '', Math.max(0, c.left || 0)], ['Riders', 'Wallets and prepaid trips', c.riders], ['Drivers', 'Earnings and cash outs', c.drivers], ['Businesses', 'Their wallets', c.business],
+        ['Set aside', ['Fees', c.checking && 'payments being checked', c.queued && 'withdrawals on their way'].filter(Boolean).join(', '), kept]];
+      const share = parts.map(([, , v], i) => (v > 0 ? `<i style="flex:${v} 0 0;background:var(--m${i + 1})"></i>` : '')).join('');
+      const whose = group('Whose money it is', `${share ? `<div class="split" aria-hidden="true">${share}</div>` : ''}${parts.map(([t, sub, v], i) => row({ lead: `<i class="dot" style="background:var(--m${i + 1})"></i>`, title: t, sub, value: known || i ? K.ugx(v) : '–' })).join('')}${short ? row({ title: 'Missing', value: '−' + K.ugx(-c.left), tone: 'bad' }) : ''}${row({ title: 'In Relworx', value: known ? K.ugx(c.balance) : '–', cls: 'total' })}`);
+
+      // Money in and out, newest first.
+      const moves = [...c.withdrawals.map((x) => ({ ...x, out: true, act: `data-w="${x.id}"` })), ...c.added.map((x) => ({ ...x, act: `data-in="${K.esc(x.ref)}"` }))].sort((a, b) => new Date(b.at) - new Date(a.at)), shown = allMoves ? moves : moves.slice(0, 5);
+      const line = (x) => {
+        const [t] = ST[x.status] || [x.status], off = ['failed', 'cancelled', 'expired'].includes(x.status), open = ['waiting', 'sending', 'pending'].includes(x.status), who = x.label ? K.esc(x.label) : x.phone ? pretty(x.phone) : 'Mobile Money';
+        return row({ lead: `<span class="mv ${x.out ? '' : 'in'}">${K.ic('arrowR')}</span>`, title: x.reason ? K.esc(x.reason) : who, sub: K.when(x.at), act: x.act, cls: 'li',
+          value: `<span class="amt ${off ? 'off' : x.out ? '' : 'in'}">${x.out ? '−' : '+'}${K.ugx(x.amount)}</span>${off || open ? `<small class="tone ${open ? 'warn' : ''}">${x.status === 'waiting' && x.sendAfter ? `Leaves ${clock(x.sendAfter)}` : t}</small>` : ''}` });
+      };
+      const activity = group('Money in and out', (shown.map(line).join('') || row({ title: 'Nothing yet' })) + (moves.length > shown.length ? row({ title: `Show all ${moves.length}`, act: 'data-all', cls: 'link', go: false }) : '') + row({ title: 'Record a bank transfer', act: 'data-record', cls: 'link', go: false }),
+        `${K.ugx(c.addedAll)} added and ${K.ugx(c.takenAll)} withdrawn since the start.`);
+
+      const numbers = group('Where withdrawals go', c.accounts.map((a) => row({ lead: tile(a.phone), title: K.esc(a.label), sub: pretty(a.phone), value: a.ready ? 'Ready' : `<em class="tone warn">From ${K.when(a.usableAt)}</em>`, act: `data-acc="${a.id}"` })).join('') + row({ title: 'Add a number', act: 'data-add', cls: 'link', go: false }),
+        c.accounts.some((a) => !a.ready) || !c.accounts.length ? 'For safety, a new number can be used after 24 hours.' : '');
+      const used = c.limit ? Math.min(100, (100 * c.usedToday) / c.limit) : 100;
+      const safety = group('Safety', row({ title: 'Daily limit', sub: `${K.ugx(c.usedToday)} used today${c.nextLimit != null ? `. ${K.ugx(c.nextLimit)} from ${K.when(c.nextLimitAt)}` : ''}${c.usedToday ? `<span class="lim"><i style="width:${used}%"></i></span>` : ''}`, value: K.ugx(c.limit), act: 'data-limit' }) + (c.frozenAt ? '' : row({ title: 'Freeze all payments out', act: 'data-freeze', cls: 'link red', go: false })), 'Every withdrawal waits one hour, so you can cancel it.');
+
       main.innerHTML = `<div class="cm"><h1>Company money</h1>
         ${c.frozenAt ? group('', row({ icon: 'lock', title: 'Payments out are frozen', sub: `By ${K.esc(c.frozenBy || 'a super admin')}, ${K.when(c.frozenAt)}. Nothing leaves Flytte, driver cash outs included.`, tone: 'bad' }) + row({ title: 'Turn payments back on', act: 'data-unfreeze', cls: 'link', go: false })) : ''}
-        <section class="ag"><div class="ag-box take"><span>Flytte can take out</span><strong>${known ? K.ugx(c.canTake) : '–'}</strong>
-          ${known ? `<div class="split" role="img" aria-label="${share}% of the Relworx balance is Flytte’s"><i style="width:${share}%"></i></div><div class="split-k"><span><i class="k1"></i>Flytte’s</span><span><i class="k2"></i>Riders, drivers and businesses</span></div>` : ''}
-          <button class="btn btn-primary btn-lg btn-block" id="cmTake" ${why || c.frozenAt ? 'disabled' : ''}>Withdraw</button></div>${why ? `<p class="ag-f">${why}</p>` : ''}</section>
-        ${!c.keys.length ? group('', row({ icon: 'fingerprint', title: 'Add a passkey', act: 'data-to="security"' })) : ''}
-        ${group('How it’s worked out', `${line('In Relworx now', known ? K.ugx(c.balance) : '–')}${line('Riders’ wallets and prepaid trips', minus(c.riders))}${line('Business wallets', minus(c.business))}${line('Drivers’ earnings and cash outs', minus(c.drivers))}
-          ${c.checking ? line('Payments still being checked', minus(c.checking)) : ''}${c.queued ? line('Withdrawals on their way', minus(c.queued)) : ''}${line('Kept for Relworx fees', minus(c.fees))}${line('Left for Flytte', known ? signed(c.left) : '–', `total${c.left < 0 ? ' bad' : ''}`)}${c.canTake > 0 ? line('Relworx’s fee to send it out', minus(c.left - c.canTake)) : ''}`,
-          known && c.left < 0 ? 'Relworx holds less than people are owed. Add money before drivers cash out.' : `Withdrawn so far: ${K.ugx(c.takenAll)}.`)}
-        ${group('Where it goes', c.accounts.map((a) => row({ icon: 'momo', title: K.esc(a.label), sub: `${K.esc(K.prettyPhone(a.phone))}${a.holder ? `, ${K.esc(a.holder)}` : ''}`, value: a.ready ? '' : `From ${K.when(a.usableAt)}`, act: `data-acc="${a.id}"` })).join('') + row({ title: 'Add a number', act: 'data-add', cls: 'link', go: false }), 'A new number can be used after 24 hours.')}
-        ${group('Safety', row({ title: 'Daily limit', sub: c.nextLimit != null ? `${K.ugx(c.nextLimit)} from ${K.when(c.nextLimitAt)}` : '', value: K.ugx(c.limit), act: 'data-limit' }) + line('Used today', K.ugx(c.usedToday)) + (c.frozenAt ? '' : row({ title: 'Freeze all payments out', act: 'data-freeze', cls: 'link red', go: false })), `Up to ${K.ugx(c.max)} each time. Every withdrawal waits one hour before it leaves.`)}
-        ${group('Withdrawals', c.withdrawals.map((x) => { const [t, tone] = ST[x.status] || [x.status, '']; return row({ title: K.ugx(x.amount), sub: `${K.esc(x.label)}, ${K.when(x.at)}`, value: `<em class="tone ${tone}">${x.status === 'waiting' && x.sendAfter ? `Leaves ${clock(x.sendAfter)}` : t}</em>`, act: `data-w="${x.id}"` }); }).join('') || row({ title: 'None yet' }))}
-        ${group('', row({ title: 'Record a bank withdrawal', act: 'data-record', cls: 'link', go: false }), 'Bank withdrawals are made in Relworx. Record them here so the numbers stay right.')}</div>`;
+        <div class="two"><div>
+          <section class="ag"><div class="ag-box take"><span>Flytte can withdraw</span><strong>${known ? K.ugx(c.canTake) : '–'}</strong>
+            ${short ? '<p class="tiny bad">Relworx holds less than people are owed. Add money before drivers cash out.</p>' : c.canTake > 0 ? `<p class="tiny">After Relworx’s fee of about ${K.ugx(c.left - c.canTake)}</p>` : ''}
+            <div class="take-b"><button class="btn btn-lg ${short ? 'btn-primary' : ''}" id="cmAdd" ${c.canAdd ? '' : 'disabled'}>Add money</button><button class="btn btn-lg ${short ? '' : 'btn-primary'}" id="cmTake" ${why || c.frozenAt ? 'disabled' : ''}>Withdraw</button></div></div>${why ? `<p class="ag-f">${why}</p>` : ''}</section>
+          ${!c.keys.length ? group('', row({ icon: 'fingerprint', title: 'Add a passkey', act: 'data-to="security"' })) : ''}
+          ${whose}</div><div>${activity}${numbers}${safety}</div></div></div>`;
       main.querySelectorAll('[data-to]').forEach((b) => b.onclick = () => go(b.dataset.to));
-      K.$('#cmTake', main).onclick = () => takeSheet(c, redo);
+      K.$('#cmTake', main).onclick = () => takeSheet(c, redo); K.$('#cmAdd', main).onclick = () => addSheet(c, redo);
+      const more = K.$('[data-all]', main); if (more) more.onclick = () => { allMoves = true; redo(); };
       press(K.$('[data-add]', main), () => addNumber(redo));
       press(K.$('[data-unfreeze]', main), async () => { await K.api('/admin/company/unfreeze', {}); K.toast('Payments are back on'); redo(); });
       press(K.$('[data-freeze]', main), async () => { if (!(await sure('Freeze all payments out?', 'Company withdrawals and driver cash outs stop at once. Riders can still pay.', 'Freeze'))) return; await K.api('/admin/company/freeze', {}); K.toast('Frozen'); redo(); });
       press(K.$('[data-limit]', main), () => form('Daily limit', [['limit', 'The most that can leave in a day (UGX)', c.limit, 'number']], 'Save', async (v) => { const r = await K.api('/admin/company/limit', { limit: +v.limit }); K.toast(r && r.nextLimit != null ? 'The higher limit starts in 24 hours' : 'Limit saved'); redo(); }, 'A lower limit starts now. A higher one starts in 24 hours.'));
-      press(K.$('[data-record]', main), () => form('Bank withdrawal', [['amount', 'Amount (UGX)', '', 'number'], ['fee', 'Relworx fee, if any (UGX)', '', 'number'], ['label', 'Bank', ''], ['reason', 'What it’s for', '']], 'Record', async (v) => { await K.api('/admin/company/record', { amount: +v.amount, fee: v.fee ? +v.fee : 0, label: v.label, reason: v.reason }); K.toast('Recorded'); redo(); }, 'This only writes it down. No money moves.'));
-      all(main, '[data-acc]', async (b) => { const a = c.accounts.find((x) => String(x.id) === b.dataset.acc); if (await sure(`Remove ${K.esc(a.label)}?`, `${K.esc(K.prettyPhone(a.phone))}. Adding it again takes another 24 hours.`, 'Remove')) { await K.api(`/admin/company/accounts/${a.id}/remove`, {}); K.toast('Removed'); redo(); } });
+      press(K.$('[data-record]', main), () => form('Bank transfer', [['way', 'Which way did it go?', 'out', 'select', [['out', 'Out of Relworx, to a bank'], ['in', 'Into Relworx, from a bank']]], ['amount', 'Amount (UGX)', '', 'number'], ['fee', 'Relworx fee, if any (UGX)', '', 'number'], ['label', 'Bank', ''], ['reason', 'What it’s for', '']], 'Record',
+        async (v) => { await K.api('/admin/company/record', { way: v.way, amount: +v.amount, fee: v.fee ? +v.fee : 0, label: v.label, reason: v.reason }); K.toast('Recorded'); redo(); }, 'Bank transfers are made in Relworx. This only writes it down, so the numbers stay right.'));
+      main.querySelectorAll('[data-acc]').forEach((b) => b.onclick = () => numberSheet(c.accounts.find((x) => String(x.id) === b.dataset.acc), c, redo));
       main.querySelectorAll('[data-w]').forEach((b) => b.onclick = () => oneSheet(c.withdrawals.find((x) => String(x.id) === b.dataset.w), redo));
+      main.querySelectorAll('[data-in]').forEach((b) => b.onclick = () => inSheet(c.added.find((x) => x.ref === b.dataset.in), redo));
       clearTimeout(moneyTimer);
-      if (c.withdrawals.some((x) => x.status === 'sending' || x.status === 'waiting')) moneyTimer = setTimeout(() => { if (!document.querySelector('.overlay')) redo(); }, 30e3);
+      if (moves.some((x) => ['sending', 'waiting', 'pending'].includes(x.status))) moneyTimer = setTimeout(() => { if (!document.querySelector('.overlay')) redo(); }, 30e3);
+    }
+
+    const commas = (el, then) => { el.oninput = () => { const d = el.value.replace(/\D/g, '').slice(0, 9); el.value = d ? Number(d).toLocaleString('en-US') : ''; then(); }; }, plain = (el) => +el.value.replace(/\D/g, '');
+
+    // Add money: a Mobile Money request to a saved number or any other. Whoever holds that phone approves it.
+    function addSheet(c, redo, was = {}) {
+      const on = was.from || (c.accounts[0] ? c.accounts[0].phone : 'other');
+      const m = K.modal(`<h2>Add money</h2><form novalidate>
+        <label for="ad-a">Amount (UGX)</label><input id="ad-a" name="amount" inputmode="numeric" autocomplete="off" placeholder="0" class="big-in" value="${was.amount ? Number(was.amount).toLocaleString('en-US') : ''}">
+        ${c.accounts.length ? group('From', c.accounts.map((a) => picked('from', K.esc(a.phone), a.phone === on, tile(a.phone), K.esc(a.label), pretty(a.phone))).join('') + picked('from', 'other', on === 'other', K.momoPair(), 'Another number'), '', 'data-from') : ''}
+        <div data-other>${K.momoField('ad-n')}</div>
+        <label for="ad-r">What it’s for (optional)</label><input id="ad-r" name="note" maxlength="120" autocomplete="off" placeholder="Owner’s money" value="${K.esc(was.note || '')}">
+        <p class="error" role="alert"></p><p class="tiny">Approve it on that phone with the Mobile Money PIN. Relworx takes its fee from the amount.</p>
+        <button class="btn btn-primary" type="submit" data-top="Add">Add</button></form>`);
+      const f = K.$('form', m.el), err = K.$('.error[role=alert]', f), num = K.bindMomoField(m.el, 'ad-n', was.other), other = K.$('[data-other]', m.el);
+      const from = () => { const x = f.querySelector('[name=from]:checked'); return x ? x.value : 'other'; }, draw = () => { other.hidden = from() !== 'other'; err.textContent = ''; };
+      f.querySelectorAll('[name=from]').forEach((x) => { x.onchange = draw; }); draw(); commas(f.elements.amount, () => { err.textContent = ''; });
+      f.onsubmit = async (e) => {
+        e.preventDefault(); const amount = plain(f.elements.amount), note = f.elements.note.value.trim();
+        if (amount < c.addMin || amount > c.addMax) { err.textContent = `Enter an amount from ${K.ugx(c.addMin)} to ${K.ugx(c.addMax)}.`; f.elements.amount.focus(); return; }
+        let phone = from(); if (phone === 'other') { const v = num.value(); if (!v) return; phone = v.phone; }
+        const kept = { amount, note, from: from(), other: from() === 'other' ? phone : '' }; let out;
+        tidy.busy(f, true);
+        try { out = await K.api('/admin/company/add', { amount, phone, note }); } catch (ex) { err.textContent = ex.message; tidy.busy(f, false); return; }
+        m.close(); const r = await K.awaitPayment(out, { retry: true });
+        if (r === 'retry') return addSheet(c, redo, kept);
+        redo();
+      };
     }
 
     function takeSheet(c, redo) {
@@ -211,16 +262,16 @@
       const m = K.modal(`<h2>Withdraw</h2><form novalidate>
         <label for="tk-a">Amount (UGX)</label><input id="tk-a" name="amount" inputmode="numeric" autocomplete="off" placeholder="0" class="big-in">
         <p class="tiny">Up to ${K.ugx(most)} now. <button type="button" class="link-btn use-all" data-most>Use it all</button></p>
-        <label for="tk-to">Send to</label><select id="tk-to" name="to">${ready.map((a) => `<option value="${a.id}">${K.esc(a.label)}, ${K.esc(K.prettyPhone(a.phone))}</option>`).join('')}</select>
+        ${group('To', ready.map((a, i) => picked('to', a.id, !i, tile(a.phone), K.esc(a.label), pretty(a.phone))).join(''))}
         <label for="tk-r">What it’s for</label><input id="tk-r" name="reason" maxlength="120" autocomplete="off" placeholder="Office rent, January">
         <p class="error" role="alert"></p><p class="tiny">It leaves in one hour. You can cancel it until then.</p>
         <button class="btn btn-primary" type="submit" data-top="Withdraw">Withdraw</button></form>`);
       const f = K.$('form', m.el), err = K.$('.error', m.el), amount = f.elements.amount;
-      amount.oninput = () => { const d = amount.value.replace(/\D/g, '').slice(0, 9); amount.value = d ? Number(d).toLocaleString('en-US') : ''; err.textContent = ''; };
+      commas(amount, () => { err.textContent = ''; });
       K.$('[data-most]', m.el).onclick = () => { amount.value = most.toLocaleString('en-US'); };
       f.onsubmit = async (e) => {
         e.preventDefault(); tidy.busy(f, true);
-        try { await K.api('/admin/company/withdraw', { amount: +amount.value.replace(/\D/g, ''), accountId: +f.elements.to.value, reason: f.elements.reason.value.trim() }); m.close(); K.toast('Withdrawal set. It leaves in one hour.', 5000); redo(); }
+        try { await K.api('/admin/company/withdraw', { amount: plain(amount), accountId: +f.querySelector('[name=to]:checked').value, reason: f.elements.reason.value.trim() }); m.close(); K.toast('Withdrawal set. It leaves in one hour.', 5000); redo(); }
         catch (ex) { err.textContent = ex.message; tidy.busy(f, false); }
       };
     }
@@ -229,20 +280,36 @@
     function addNumber(redo) {
       form('Add a number', [['phone', 'MTN or Airtel number', '', 'tel'], ['label', 'Name it', 'Company MTN']], 'Next', async (v) => {
         const r = await K.api('/admin/company/name', { phone: v.phone });
-        if (!(await sure(r.name ? K.esc(r.name) : 'Name not available', `${K.esc(K.prettyPhone(r.phone))}. ${r.name ? 'Is this the right person or company?' : 'Relworx couldn’t check whose number this is. Save it only if you’re certain.'}`, 'Save this number', false))) throw new Error('Not saved. Check the number.');
+        if (!(await sure(r.name ? nice(r.name) : 'Name not available', `${pretty(r.phone)}. ${r.name ? 'Is this the right person or company?' : 'Relworx couldn’t check whose number this is. Save it only if you’re certain.'}`, 'Save this number', false))) throw new Error('Not saved. Check the number.');
         await K.api('/admin/company/accounts', { phone: v.phone, label: v.label }); K.toast('Saved. It can be used in 24 hours.', 5000); redo();
       }, 'All super admins are told when a number is added.');
     }
+    const fact = (title, value) => (value ? row({ title, value }) : '');
+    function numberSheet(a, c, redo) {
+      const sent = c.withdrawals.filter((w) => w.phone === a.phone && w.status === 'paid').reduce((n, w) => n + w.amount, 0);
+      const m = K.modal(`<h2 data-done>${K.esc(a.label)}</h2>
+        ${group('', fact('Number', pretty(a.phone)) + fact('Registered to', a.holder ? nice(a.holder) : 'Not known') + fact('Added', K.when(a.addedAt)) + fact('Status', a.ready ? '<em class="tone ok">Ready</em>' : `<em class="tone warn">From ${K.when(a.usableAt)}</em>`) + fact('Sent here', K.ugx(sent)))}
+        ${group('', row({ title: 'Remove this number', act: 'data-gone', cls: 'link red', go: false }), 'Adding it again takes another 24 hours.')}`);
+      press(K.$('[data-gone]', m.el), async () => {
+        if (!(await sure(`Remove ${K.esc(a.label)}?`, 'Any withdrawal still waiting to go there is cancelled.', 'Remove'))) return;
+        await K.api(`/admin/company/accounts/${a.id}/remove`, {}); m.close(); K.toast('Removed'); redo();
+      });
+    }
 
+    const state = (x) => { const [t, tone] = ST[x.status] || [x.status, '']; return `<em class="tone ${tone}">${t}</em>`; };
+    function inSheet(x, redo) {
+      const m = K.modal(`<h2 data-done>${K.ugx(x.amount)}</h2>
+        ${group('', fact('Status', state(x)) + fact('From', x.label ? K.esc(x.label) : x.phone ? pretty(x.phone) : '') + (x.label && x.phone ? fact('Number', pretty(x.phone)) : '') + fact('For', K.esc(x.reason || '')) + fact('When', K.when(x.at)) + fact('Asked by', K.esc(x.by || '')) + fact('Relworx’s fee', x.fee ? K.ugx(x.fee) : ''), K.esc(x.message || ''))}
+        ${x.status !== 'successful' && x.kind !== 'bank' ? group('', row({ title: 'Check with Relworx', act: 'data-look', cls: 'link', go: false }), 'If you approved it, this finds out whether it arrived.') : ''}`);
+      press(K.$('[data-look]', m.el), async () => { const r = await K.api(`/admin/payments/${encodeURIComponent(x.ref)}/recheck`, {}); m.close(); K.toast(r.status === 'successful' ? 'It arrived' : r.status === 'pending' ? 'Relworx is still waiting for the PIN' : 'It wasn’t paid. No money moved.', 5000); redo(); });
+    }
     function oneSheet(w, redo) {
-      const [t, tone] = ST[w.status] || [w.status, ''], kv = (k, v) => (v ? `<div class="kv"><span>${k}</span><b>${v}</b></div>` : '');
       const late = w.status === 'sending' && w.sentAt && Date.now() - new Date(w.sentAt).getTime() > 86400e3;
       const m = K.modal(`<h2 data-done>${K.ugx(w.amount)}</h2>
-        ${kv('Status', `<em class="tone ${tone}">${t}</em>`)}${kv(w.kind === 'momo' ? 'To' : 'Bank', `${K.esc(w.label)}${w.phone ? `<br>${K.esc(K.prettyPhone(w.phone))}` : ''}`)}${kv('For', K.esc(w.reason || ''))}${kv('Asked by', K.esc(w.by || ''))}${kv('Asked', K.when(w.at))}
-        ${w.status === 'waiting' ? kv('Leaves', K.when(w.sendAfter)) : ''}${kv('Finished', w.doneAt ? K.when(w.doneAt) : '')}${kv('Relworx fee', w.fee ? K.ugx(w.fee) : '')}${kv('Ended by', K.esc(w.endedBy || ''))}${kv('Note', K.esc(w.message || ''))}
-        ${w.status === 'waiting' ? '<button class="btn btn-block red" data-stop>Cancel this withdrawal</button>' : ''}
-        ${w.status === 'sending' ? '<button class="btn btn-block" data-look>Check with Relworx</button>' : ''}
-        ${late ? '<p class="tiny">Relworx hasn’t answered for a day. Look at your Relworx statement, then settle it by hand.</p><button class="btn btn-block" data-set="paid">It was paid</button><button class="btn btn-block red" data-set="failed">It was never paid</button>' : ''}`);
+        ${group('', fact('Status', state(w)) + (w.status === 'waiting' ? fact('Leaves', K.when(w.sendAfter)) : '') + fact(w.kind === 'momo' ? 'To' : 'Bank', K.esc(w.label)) + (w.phone ? fact('Number', pretty(w.phone)) : '') + fact('For', K.esc(w.reason || '')) + fact('Asked', K.when(w.at)) + fact('Asked by', K.esc(w.by || '')) + fact('Finished', w.doneAt ? K.when(w.doneAt) : '') + fact('Ended by', K.esc(w.endedBy || '')) + fact('Relworx’s fee', w.fee ? K.ugx(w.fee) : ''), K.esc(w.message || ''))}
+        ${w.status === 'waiting' ? group('', row({ title: 'Cancel this withdrawal', act: 'data-stop', cls: 'link red', go: false })) : ''}
+        ${w.status === 'sending' ? group('', row({ title: 'Check with Relworx', act: 'data-look', cls: 'link', go: false })) : ''}
+        ${late ? group('', row({ title: 'It was paid', act: 'data-set="paid"', cls: 'link', go: false }) + row({ title: 'It was never paid', act: 'data-set="failed"', cls: 'link red', go: false }), 'Relworx hasn’t answered for a day. Look at your Relworx statement, then settle it by hand.') : ''}`);
       press(K.$('[data-stop]', m.el), async () => { await K.api(`/admin/company/withdrawals/${w.id}/cancel`, {}); m.close(); K.toast('Cancelled. No money left.'); redo(); });
       press(K.$('[data-look]', m.el), async () => { const r = await K.api(`/admin/company/withdrawals/${w.id}/check`, {}); m.close(); K.toast(r.status === 'paid' ? 'Paid' : r.status === 'failed' ? 'It failed. The money is still in Relworx.' : 'Relworx is still working on it'); redo(); });
       all(m.el, '[data-set]', async (b) => { await K.api(`/admin/company/withdrawals/${w.id}/settle`, { status: b.dataset.set }); m.close(); K.toast('Settled'); redo(); });
