@@ -1717,7 +1717,7 @@
       ${off && !fee ? '' : `<div class="big-total"><span class="bold">${off ? (t.noShowFee ? 'No-show fee' : 'Cancellation fee') : t.status === 'completed' && t.paymentStatus === 'paid' ? 'You paid' : 'Total'}</span><b>${K.ugx(off ? fee : t.payable + (t.tip || 0))}</b></div>`}
       <div class="trip-acts">
         ${!['parcel', 'errand'].includes(t.service) && ['completed', 'cancelled', 'no_drivers'].includes(t.status) ? `<button class="trip-act" data-again>${K.ic('refresh')}<span>Book again</span></button>` : ''}
-        ${!['parcel', 'errand'].includes(t.service) && t.status === 'completed' ? `<button class="trip-act" data-return>${K.ic('back')}<span>Book the return</span></button>` : ''}
+        ${!['parcel', 'errand'].includes(t.service) && t.status === 'completed' ? `<button class="trip-act" data-return>${K.ic('ret')}<span>Book the return</span></button>` : ''}
         ${t.status === 'completed' ? `<button class="trip-act" data-receipt>${K.ic('receipt')}<span>Receipt</span></button>` : ''}
         ${t.driver ? `<button class="trip-act" data-help>${K.ic('help')}<span>Get help</span></button>` : ''}
       </div>
@@ -2079,13 +2079,15 @@
     const sp = subPage('Invite friends', onBack);
     const draw = (g) => {
       const rf = g.referral;
-      sp.body.innerHTML = `<div class="invite-hero"><div class="gift-big">🎁</div>
-          <h2>Give ${K.ugx(rf.friend)}, get ${K.ugx(rf.referrer)}</h2>
-          <p class="muted">Share your code. When a friend signs up with it and takes their first trip, you both get Flytte Wallet credit.</p></div>
-        <div class="code-box"><span class="tiny muted">Your invite code</span><b>${K.esc(g.code)}</b></div>
-        <button class="btn btn-primary btn-block btn-lg" id="share">${K.ic('share', 'sm')} Share my invite</button>
-        <div class="stats3" style="margin-top:18px"><div><b>${g.friends.joined}</b><span>Friends joined</span></div><div><b>${g.friends.rode}</b><span>Took a trip</span></div><div><b>${K.ugx(g.earned).replace('UGX ', '')}</b><span>Earned (UGX)</span></div></div>
-        <p class="tiny faint">Credit arrives in your wallet automatically and pays for your next trips. One reward per new friend.</p>`;
+      const line = (l, v) => `<div class="set-row"><span class="grow"><b>${l}</b></span><span class="row-v">${v}</span></div>`;
+      sp.body.innerHTML = `<div class="set-card pg-top"><h2>Give ${K.ugx(rf.friend)}, get ${K.ugx(rf.referrer)}</h2>
+          <p>When a friend signs up with your code and takes their first trip, you both get wallet credit.</p>
+          <button class="btn btn-primary btn-block btn-lg" id="share">${K.ic('share', 'sm')} Share my invite</button></div>
+        <div class="set-card list"><button class="set-row" id="copy"><span class="grow"><b>Your invite code</b><span class="inv-code">${K.esc(g.code)}</span></span><span class="row-act">Copy</span></button></div>
+        <h3 class="set-h">Your friends</h3>
+        <div class="set-card list">${line('Friends joined', g.friends.joined)}${line('Took a trip', g.friends.rode)}${line('Earned', K.ugx(g.earned))}</div>
+        <p class="set-foot-note">One reward for each new friend.</p>`;
+      K.$('#copy', sp.page).onclick = async () => { try { await navigator.clipboard.writeText(g.code); K.toast('Code copied'); } catch { K.toast(g.code); } };
       K.$('#share', sp.page).onclick = () => K.share(g.link, `Ride with me on Flytte! Use my code ${g.code} when you sign up and get ${K.ugx(rf.friend)} after your first trip.`);
     };
     sp.body.innerHTML = K.skeleton('list', 2);
@@ -2098,37 +2100,26 @@
     const draw = (g) => {
       const rw = g.rewards, t = g.tier, tiers = g.tiers || [{ name: 'Bronze', at: 0 }, { name: 'Silver', at: 100 }, { name: 'Gold', at: 300 }];
       const ready = g.points >= rw.redeemPoints;
-      const pct = Math.min(1, g.points / rw.redeemPoints);
-      const C = 2 * Math.PI * 34;
-      const top = tiers[tiers.length - 1].at;
-      const lifePct = Math.min(100, (g.lifetimePoints / top) * 100);
+      const pct = Math.min(100, (g.points / rw.redeemPoints) * 100);
       const toNext = t.next ? Math.max(0, t.at - g.lifetimePoints) : 0;
       const when = (d) => new Date(d).toLocaleDateString('en-UG', { day: 'numeric', month: 'short' });
       sp.body.innerHTML = `
         ${rw.enabled === false ? '<div class="rw-paused">Rewards are paused right now. Your points are safe.</div>' : ''}
-        <div class="rw-hero tier-${t.name.toLowerCase()}">
-          <div class="rw-top"><span class="rw-pill">${t.name} member</span><span class="rw-brand">Flytte Rewards</span></div>
-          <div class="rw-main">
-            <div><b class="rw-pts">${g.points.toLocaleString()}</b><span class="rw-unit">points</span>
-              <p class="rw-sub">${ready ? `Ready to swap for ${K.ugx(rw.redeemValue)}` : `${(rw.redeemPoints - g.points).toLocaleString()} more points for ${K.ugx(rw.redeemValue)}`}</p></div>
-            <svg class="rw-ring" viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="40" r="34" class="bg"/><circle cx="40" cy="40" r="34" class="fg" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - pct)}"/>
-              <text x="40" y="38" text-anchor="middle" class="v">${Math.round(pct * 100)}%</text><text x="40" y="52" text-anchor="middle" class="l">to reward</text></svg>
-          </div>
+        <div class="set-card pg-top">
+          <small>Your points</small><p class="pg-num">${g.points.toLocaleString()}</p>
+          ${ready ? '' : `<span class="pf-bar" aria-hidden="true"><i style="width:${pct}%"></i></span>`}
+          <p>${ready ? `Ready to swap for ${K.ugx(rw.redeemValue)}` : `${(rw.redeemPoints - g.points).toLocaleString()} more points for ${K.ugx(rw.redeemValue)}`}</p>
+          ${ready && rw.enabled !== false ? `<button class="btn btn-primary btn-block btn-lg" id="redeem">Swap ${rw.redeemPoints} points for ${K.ugx(rw.redeemValue)}</button>` : ''}
         </div>
-        <button class="btn btn-primary btn-block btn-lg" id="redeem" ${ready && rw.enabled !== false ? '' : 'disabled'}>${ready ? `Swap ${rw.redeemPoints} points for ${K.ugx(rw.redeemValue)}` : `Swap at ${rw.redeemPoints} points`}</button>
 
         <h3 class="set-h">Your level</h3>
-        <div class="set-card rw-level">
-          <div class="rw-track"><i style="width:${lifePct}%"></i>
-            ${tiers.map((x) => `<span class="rw-node ${g.lifetimePoints >= x.at ? 'on' : ''} ${x.name === t.name ? 'cur' : ''}" style="left:${(x.at / top) * 100}%"><em></em><b>${x.name}</b><small>${x.at}</small></span>`).join('')}</div>
-          <p class="rw-note">${t.next ? `<b>${toNext.toLocaleString()} lifetime points</b> to reach ${t.next}.` : '<b>You’ve reached Gold</b>, our top level.'} Lifetime points count every point you’ve earned, so your level never drops when you swap points.</p>
-        </div>
+        <div class="set-card list">${tiers.map((x) => `<div class="set-row"${x.name === t.name ? ' aria-current="true"' : ''}><span class="grow"><b>${x.name}</b></span><span class="row-v">${x.at.toLocaleString()} points</span>${x.name === t.name ? K.ic('check', 'sm') : '<i class="row-gap"></i>'}</div>`).join('')}</div>
+        <p class="set-foot-note">${t.next ? `<span>${toNext.toLocaleString()} points</span> <span>to the next level.</span>` : '<span>You’re at the top level.</span>'} <span>Your level never drops when you swap points.</span></p>
 
         <h3 class="set-h">How you earn</h3>
-        <div class="set-card list rw-how">
-          <div class="set-row"><span class="rw-ic">${K.ic('nav')}</span><span class="grow"><b>Ride or send a parcel</b><small>${rw.pointsPer1000} point${rw.pointsPer1000 === 1 ? '' : 's'} for every UGX 1,000 you pay</small></span></div>
-          <div class="set-row"><span class="rw-ic">${K.ic('check')}</span><span class="grow"><b>Points arrive when the trip ends</b><small>On every completed trip, any payment method</small></span></div>
-          <div class="set-row"><span class="rw-ic">${K.ic('wallet')}</span><span class="grow"><b>Swap for wallet credit</b><small>${rw.redeemPoints} points = ${K.ugx(rw.redeemValue)}, spent on your next trips</small></span></div>
+        <div class="set-card list">
+          <div class="set-row"><span class="row-ic">${K.ic('nav', 'sm')}</span><span class="grow"><b>Ride or send a parcel</b><small>${rw.pointsPer1000} point${rw.pointsPer1000 === 1 ? '' : 's'} for every UGX 1,000 you pay</small></span></div>
+          <div class="set-row"><span class="row-ic">${K.ic('wallet', 'sm')}</span><span class="grow"><b>Swap for wallet credit</b><small>${rw.redeemPoints} points = ${K.ugx(rw.redeemValue)}, spent on your next trips</small></span></div>
         </div>
 
         <h3 class="set-h">Recent points</h3>
@@ -2136,7 +2127,7 @@
           ? `<div class="set-row"><span class="grow"><b>${K.esc(svcName(h.service) || 'Trip')}${h.to ? ` to ${K.esc(String(h.to).split(',')[0])}` : ''}</b><small>${when(h.at)}</small></span><span class="rw-delta plus">+${h.points}</span></div>`
           : `<div class="set-row"><span class="grow"><b>Swapped for ${K.ugx(h.value)}</b><small>${when(h.at)}</small></span><span class="rw-delta">${h.points}</span></div>`).join('')
           : '<p class="rw-empty">Points from your trips will appear here.</p>'}</div>`;
-      K.$('#redeem', sp.page).onclick = async () => {
+      const rb = K.$('#redeem', sp.page); if (rb) rb.onclick = async () => {
         const btn = K.$('#redeem', sp.page); btn.disabled = true;
         try { const out = await K.api('/rewards/redeem', {}); S.user.walletBalance = out.walletBalance; K.toast(`${K.ugx(rw.redeemValue)} added to your wallet`); S.growth = await K.api('/me/growth'); draw(S.growth); }
         catch (e) { K.toast(e.message); btn.disabled = false; }
@@ -2840,17 +2831,19 @@
       sp.body.innerHTML = `
         <div class="prof-photo"><button class="prof-pic" id="pic" aria-label="Change photo">${avatar(u, 'acct-photo big')}<span class="prof-cam">${K.ic('camera', 'sm')}</span></button>
           ${u.photo ? '<button class="link-btn small" id="picDel">Remove photo</button>' : '<p class="tiny muted">Only you see your photo.</p>'}</div>
-        <h3 class="set-h">Name</h3><div class="set-card"><form id="nf" class="row" style="gap:8px"><input id="nm" class="fill" value="${K.esc(u.name)}" autocomplete="name" aria-label="Full name" style="margin:0"><button class="btn btn-primary" type="submit">Save</button></form></div>
+        <h3 class="set-h">Name</h3><div class="set-card list"><form id="nf" class="set-row"><input id="nm" class="row-in" value="${K.esc(u.name)}" autocomplete="name" enterkeyhint="done" aria-label="Full name"><button class="row-act" type="submit" hidden>Save</button></form></div>
         <h3 class="set-h">Sign-in</h3><div class="set-card list">
-          ${row('phone', 'phone', 'Phone number', `${K.esc(prettyPhone(u.phone))}${S.config.smsLogin ? ' · confirmed' : ''}`, '<span class="small muted">Change</span>')}
+          ${row('phone', 'phone', 'Phone number', `${K.esc(prettyPhone(u.phone))}${S.config.smsLogin ? ' · confirmed' : ''}`, '<span class="row-act">Change</span>')}
           ${S.config.emailReceipts || u.email ? row('email', 'mail', 'Email and receipts', u.email ? `${K.esc(u.email)}${u.emailVerified ? ' · confirmed' : ' · not confirmed'}` : 'Add your email to get trip receipts') : ''}
           ${!S.config.smsLogin ? row('pw', 'lock', 'Password', 'Change your password') : ''}
         </div>`;
       K.$('#pic', sp.body).onclick = () => pickPhoto(draw);
       const del = K.$('#picDel', sp.body); if (del) del.onclick = async () => { try { saveUser((await K.api('/me', { photo: null }, 'PATCH')).user); draw(); } catch (e) { K.toast(e.message); } };
+      const nm = K.$('#nm', sp.body), ns = K.$('#nf button', sp.body);
+      nm.oninput = () => { ns.hidden = !nm.value.trim() || nm.value.trim() === S.user.name; };
       K.$('#nf', sp.body).onsubmit = async (e) => {
-        e.preventDefault();
-        try { saveUser((await K.api('/me', { name: K.$('#nm', sp.body).value }, 'PATCH')).user); K.toast('Name saved'); } catch (x) { K.toast(x.message); }
+        e.preventDefault(); if (ns.hidden) { nm.blur(); return; }
+        try { saveUser((await K.api('/me', { name: nm.value }, 'PATCH')).user); ns.hidden = true; nm.blur(); K.toast('Name saved'); } catch (x) { K.toast(x.message); }
       };
       sp.body.querySelectorAll('[data-a]').forEach((b) => b.onclick = () => {
         if (b.dataset.a === 'phone') changePhone(draw);
@@ -2918,23 +2911,24 @@
     S.womanDriver = !!p.womanDriver;
     if (!S.note && p.note) S.note = p.note;
   }
+  // Each choice is saved as it is made, like the phone's own settings.
   function openPrefs(onBack) {
-    const sp = subPage('Ride preferences', onBack);
-    const p = { ...(S.user.ridePrefs || {}) };
-    const draw = () => {
-      sp.body.innerHTML = `<p class="small muted" style="margin:0 4px 6px">Used for every booking. You can still change them on the ride options.</p>
-        <h3 class="set-h">Usual ride</h3><div class="set-card list" role="radiogroup" aria-label="Usual ride">${S.config.services.filter((s) => ['boda', 'car', 'comfort'].includes(s.id)).map((s) => { const on = (p.service || 'boda') === s.id; return `<button class="set-row" data-svc="${s.id}" role="radio" aria-checked="${on}"><span class="grow"><b>${K.esc(svcName(s.id))}</b>${!p.service && on ? '<small>Default</small>' : ''}</span>${on ? K.ic('check') : ''}</button>`; }).join('')}</div>
-        <h3 class="set-h">Driver</h3><div class="set-card list"><button class="set-row" id="wd" role="switch" aria-checked="${!!p.womanDriver}"><span class="grow"><b>Always ask for a woman driver</b><small>It can take a little longer to find one</small></span><span class="set-switch${p.womanDriver ? ' on' : ''}" aria-hidden="true"><i></i></span></button></div>
-        <h3 class="set-h">Pickup note</h3><div class="set-card"><input id="pn" maxlength="120" placeholder="e.g. Call me when you arrive" value="${K.esc(p.note || '')}" aria-label="Default pickup note" style="margin:0"></div>
-        <button class="btn btn-primary btn-block btn-lg" id="sv" style="margin-top:18px">Save preferences</button>`;
-      sp.body.querySelectorAll('[data-svc]').forEach((b) => b.onclick = () => { p.service = b.dataset.svc; p.note = K.$('#pn', sp.body).value; draw(); });
-      K.$('#wd', sp.body).onclick = () => { p.womanDriver = !p.womanDriver; p.note = K.$('#pn', sp.body).value; draw(); };
-      K.$('#sv', sp.body).onclick = async () => {
-        p.note = K.$('#pn', sp.body).value;
-        try { saveUser((await K.api('/me', { ridePrefs: p }, 'PATCH')).user); S.note = ''; applyPrefs(); K.toast('Preferences saved'); sp.close(); onBack && onBack(); } catch (e) { K.toast(e.message); }
-      };
+    const p = { ...(S.user.ridePrefs || {}) }; let last = Promise.resolve(), sp;
+    const save = () => {
+      const now = { ...p };
+      last = last.then(async () => { try { saveUser((await K.api('/me', { ridePrefs: now }, 'PATCH')).user); S.note = ''; applyPrefs(); } catch (e) { K.toast(e.message); } });
+      return last;
     };
-    draw();
+    const note = () => { const v = K.$('#pn', sp.body).value.trim(); if (v === (p.note || '')) return last; p.note = v; return save(); };
+    sp = subPage('Ride preferences', () => { note().then(() => onBack && onBack()); });
+    sp.body.innerHTML = `<h3 class="set-h">Usual ride</h3><div class="set-card list" role="radiogroup" aria-label="Usual ride">${S.config.services.filter((s) => ['boda', 'car', 'comfort'].includes(s.id)).map((s) => `<button class="set-row" data-svc="${s.id}" role="radio" aria-checked="${(p.service || 'boda') === s.id}"><span class="grow"><b>${K.esc(svcName(s.id))}</b></span>${K.ic('check')}</button>`).join('')}</div>
+      <h3 class="set-h">Driver</h3><div class="set-card list"><button class="set-row" id="wd" role="switch" aria-checked="${!!p.womanDriver}"><span class="grow"><b>Always ask for a woman driver</b><small>It can take a little longer to find one</small></span><span class="set-switch${p.womanDriver ? ' on' : ''}" aria-hidden="true"><i></i></span></button></div>
+      <h3 class="set-h">Pickup note</h3><div class="set-card list"><div class="set-row"><input id="pn" class="row-in" maxlength="120" enterkeyhint="done" placeholder="e.g. Call me when you arrive" value="${K.esc(p.note || '')}" aria-label="Default pickup note"></div></div>
+      <p class="set-foot-note">Used for every booking. You can still change them on the ride options.</p>`;
+    sp.body.querySelectorAll('[data-svc]').forEach((b) => b.onclick = () => { p.service = b.dataset.svc; sp.body.querySelectorAll('[data-svc]').forEach((x) => x.setAttribute('aria-checked', x === b)); save(); });
+    const wd = K.$('#wd', sp.body);
+    wd.onclick = () => { p.womanDriver = !p.womanDriver; wd.setAttribute('aria-checked', p.womanDriver); wd.querySelector('.set-switch').classList.toggle('on', p.womanDriver); save(); };
+    const pn = K.$('#pn', sp.body); pn.onblur = note; pn.onkeydown = (e) => { if (e.key === 'Enter') pn.blur(); };
   }
 
   // Night trips: the emergency contact gets the live link by SMS for trips that start late.
@@ -2968,11 +2962,12 @@
       const cur = shift(new Date(Date.now() + 3 * 3600e3).toISOString().slice(0, 7), 0);
       sp.body.innerHTML = `
         <div class="month-nav"><button class="btn icon-btn btn-ghost" id="prev" aria-label="Previous month">${K.ic('back')}</button><b>${label(month)}</b><button class="btn icon-btn btn-ghost" id="next" aria-label="Next month" ${month >= cur ? 'disabled' : ''} style="transform:scaleX(-1)">${K.ic('back')}</button></div>
-        <div class="sum-grid"><div><span>Trips</span><b>${s.totals.trips}</b></div><div><span>Spent</span><b>${K.ugx(s.totals.spent)}</b></div><div><span>Saved</span><b class="pos">${K.ugx(s.totals.saved)}</b></div><div><span>Distance</span><b>${s.totals.km} km</b></div></div>
-        ${Object.keys(s.byService).length ? `<h3 class="set-h">By ride type</h3><div class="set-card list">${Object.entries(s.byService).map(([k, n]) => `<div class="set-row" style="cursor:default"><span class="grow"><b>${K.esc(svcName(k))}</b></span><span class="small muted">${n} trip${n > 1 ? 's' : ''}</span></div>`).join('')}</div>` : ''}
-        <h3 class="set-h">Trips</h3><div class="set-card list">${s.trips.length ? s.trips.map((t) => `<div class="set-row" style="cursor:default"><span class="grow"><b>${K.esc(String(t.from).split(',')[0])} → ${K.esc(String(t.to).split(',')[0])}</b><small>${K.when(t.at)} · ${K.esc(svcName(t.service))}</small></span><b>${K.ugx(t.paid + t.tip)}</b></div>`).join('') : '<p class="small muted" style="padding:14px 0;margin:0">No trips this month.</p>'}</div>
-        ${s.trips.length ? '<button class="btn btn-block btn-lg" id="csv" style="margin-top:16px">Download statement (CSV)</button>' : ''}
-        <p class="tiny muted" style="text-align:center;margin-top:12px">All time: ${s.allTime.trips} trips · ${s.allTime.km} km</p>`;
+        <div class="set-card pg-top"><small>Spent</small><p class="pg-num">${K.ugx(s.totals.spent)}</p></div>
+        <div class="set-card list">${[['Trips', s.totals.trips], ['Distance', `${s.totals.km} km`], ['Saved', K.ugx(s.totals.saved)]].map(([l, v]) => `<div class="set-row"><span class="grow"><b>${l}</b></span><span class="row-v">${v}</span></div>`).join('')}</div>
+        ${Object.keys(s.byService).length > 1 ? `<h3 class="set-h">By ride type</h3><div class="set-card list">${Object.entries(s.byService).map(([k, n]) => `<div class="set-row" style="cursor:default"><span class="grow"><b>${K.esc(svcName(k))}</b></span><span class="row-v">${n} trip${n > 1 ? 's' : ''}</span></div>`).join('')}</div>` : ''}
+        <h3 class="set-h">Trips</h3><div class="set-card list">${s.trips.length ? s.trips.map((t) => `<div class="set-row" style="cursor:default"><span class="grow"><b>${K.esc(String(t.to).split(',')[0])}</b><small><span>${K.esc(svcName(t.service))}</span> <span>from ${K.esc(String(t.from).split(',')[0])}</span></small><small>${K.when(t.at)}</small></span><span class="row-v ink">${K.ugx(t.paid + t.tip)}</span></div>`).join('') : '<p class="small muted" style="padding:14px 0;margin:0">No trips this month.</p>'}</div>
+        ${s.trips.length ? '<button class="btn btn-block btn-lg" id="csv">Download statement (CSV)</button>' : ''}
+        <p class="set-foot-note mid"><span>All time</span>: <span>${s.allTime.trips} trip${s.allTime.trips === 1 ? '' : 's'}</span>, ${s.allTime.km} km</p>`;
       K.$('#prev', sp.body).onclick = () => { month = shift(month, -1); load(); };
       K.$('#next', sp.body).onclick = () => { month = shift(month, 1); load(); };
       const c = K.$('#csv', sp.body);
@@ -2999,9 +2994,9 @@
           <span class="grow"><b>${K.esc(x.device || 'Device')}${x.current ? ' <span class="this-dev">This phone</span>' : ''}</b><small>Signed in ${K.when(x.since)}${x.current ? '' : ` · last used ${K.when(x.lastSeen)}`}</small></span>
           ${x.current ? '' : `<button class="btn btn-sm" data-out="${K.esc(x.id)}">Sign out</button>`}</div>`).join('') || '<p class="small muted" style="padding:14px 0;margin:0">Only this phone.</p>'}</div>
         ${d.legacy ? '<p class="tiny muted" style="margin:10px 4px 0">Phones that signed in before this list existed don’t show here. “Sign out other devices” signs them out too.</p>' : ''}
-        <button class="btn btn-block btn-lg" id="all" style="margin-top:16px;color:var(--stop)">Sign out other devices</button>`;
+        ${others.length || d.legacy ? '<button class="btn btn-block btn-lg" id="all" style="margin-top:16px;color:var(--stop)">Sign out other devices</button>' : ''}`;
       sp.body.querySelectorAll('[data-out]').forEach((b) => b.onclick = async () => { try { await K.api(`/me/sessions/${b.dataset.out}/revoke`, {}); K.toast('Signed out'); load(); } catch (e) { K.toast(e.message); } });
-      K.$('#all', sp.body).onclick = async () => {
+      const all = K.$('#all', sp.body); if (all) all.onclick = async () => {
         try {
           const out = await K.api('/me/sessions/revoke-others', {});
           if (out.token) { const s = K.session.get(); if (s) { s.token = out.token; K.session.set(s); } }
@@ -3133,7 +3128,7 @@
         try { S.user = (await K.api('/me', { payPref: b.dataset.p }, 'PATCH')).user; } catch (e) { K.toast(e.message); return; }
         draw();
       });
-      if (live) { K.$('#top', sp.page).onclick = () => openWallet(draw); K.$('#momoCh', sp.page).onclick = () => changeMomo(() => { draw(); if (S.view === 'choose') render(); }); }
+      if (live) { K.$('#top', sp.page).onclick = () => openTopup(draw); K.$('#momoCh', sp.page).onclick = () => changeMomo(() => { draw(); if (S.view === 'choose') render(); }); }
     };
     draw();
   }
@@ -3174,7 +3169,7 @@
   // Wallet security rows: create or change the PIN; fingerprint / face on or off (both need the PIN).
   async function bindWalletLock(m, after) {
     const row = K.$('#lockRow', m.el), sub = K.$('#lockSub', m.el), err = K.$('#err', m.el), pin = K.$('#pinRow', m.el);
-    const again = () => { m.close(); setTimeout(() => openWallet(after), 280); };
+    const again = after;
     pin.onclick = async () => {
       const had = S.user.walletPin;
       const pass = await (had ? K.walletLock.changePin() : K.walletLock.unlock({}));
@@ -3198,40 +3193,49 @@
     };
   }
 
-  async function openWallet(after) {
-    const m = K.modal(`<h2>Flytte Wallet</h2><p class="money">${K.ugx(S.user.walletBalance)}</p>${K.skeleton('list', 3)}`);
-    let w; try { w = await K.api('/wallet'); } catch (e) {
-      if (!m.el.isConnected) return;
-      m.el.innerHTML = `<h2>Flytte Wallet</h2><div class="state-box" role="alert"><b>Couldn’t load your wallet</b><span>${K.esc(e.message)}</span><button class="btn btn-sm" id="again">Try again</button></div>`;
-      K.$('#again', m.el).onclick = () => { m.close(); setTimeout(() => openWallet(after), 280); };
-      return;
-    }
-    if (!m.el.isConnected) return;
-    try { const st = await K.api('/wallet/lock'); S.user.walletPin = !!st.pinSet; S.user.walletLock = !!st.enabled; } catch {}
-    if (!m.el.isConnected) return;
-    const live = S.config.paymentsAvailable;
-    m.el.innerHTML = `
-      <h2>Flytte Wallet</h2>
-      <p class="money">${K.ugx(w.balance)}</p>
-      ${live ? `<p class="small muted">Top up once with Mobile Money and pay for trips in one tap.</p>
-      <div class="chips">${[10000, 20000, 50000, 100000].map((a) => `<button class="chip" data-amt="${a}">${K.ugx(a)}</button>`).join('')}</div>
+  // The wallet: what is in it, what moved, and what protects it.
+  async function openWallet(onBack) {
+    const sp = subPage('Flytte Wallet', onBack);
+    let all = false;
+    const draw = (w) => {
+      const live = S.config.paymentsAvailable, list = all ? w.transactions : w.transactions.slice(0, 5);
+      sp.body.innerHTML = `<div class="set-card pg-top"><small>Balance</small><p class="pg-num">${K.ugx(w.balance)}</p>
+          ${live ? '<button class="btn btn-primary btn-block btn-lg" id="top">Top up</button>' : '<p>Wallet top-ups by Mobile Money and card are coming soon. Credit from Flytte Rewards and invites lands here, and you can use it to pay for trips.</p>'}</div>
+        ${list.length ? `<h3 class="set-h">History</h3><div class="set-card list">${list.map((x) => `<div class="set-row"><span class="grow"><b>${K.esc(K.txNote(x))}</b><small>${K.when(x.created_at)}</small></span><span class="row-v ${x.amount > 0 ? 'in' : 'ink'}">${x.amount > 0 ? '+' : '−'}${K.ugx(Math.abs(x.amount))}</span></div>`).join('')}
+          ${list.length < w.transactions.length ? '<button class="set-row" id="more"><span class="row-act">Show all</span></button>' : ''}</div>` : ''}
+        <h3 class="set-h">Security</h3>
+        <div class="set-card list">
+          <button class="set-row" id="pinRow"><span class="row-ic">${K.ic('lock', 'sm')}</span>
+            <span class="grow"><b>Wallet PIN</b><small>${S.user.walletPin ? 'Asked every time you pay from your wallet' : 'Protects your wallet'}</small></span>
+            <span class="row-act">${S.user.walletPin ? 'Change' : 'Create'}</span></button>
+          <button class="set-row" id="lockRow" role="switch" aria-checked="${!!S.user.walletLock}"><span class="row-ic">${K.ic('shield', 'sm')}</span>
+            <span class="grow"><b id="bioName">${K.esc(K.walletLock.bioName())}</b><small id="lockSub">${S.user.walletLock ? 'Pay without typing your PIN on this phone' : 'Pay faster on this phone. Your PIN always works too.'}</small></span>
+            <span class="set-switch${S.user.walletLock ? ' on' : ''}" aria-hidden="true"><i></i></span></button></div>
+        <p class="error" id="err" role="alert"></p>`;
+      const top = K.$('#top', sp.body); if (top) top.onclick = () => openTopup(load);
+      const more = K.$('#more', sp.body); if (more) more.onclick = () => { all = true; draw(w); };
+      bindWalletLock({ el: sp.body }, load);
+    };
+    const load = async () => {
+      let w; try { w = await K.api('/wallet'); } catch (e) { if (!S.wallet) K.failed(sp.body, 'Couldn’t load your wallet', load); else K.toast(e.message); return; }
+      try { const st = await K.api('/wallet/lock'); S.user.walletPin = !!st.pinSet; S.user.walletLock = !!st.enabled; } catch {}
+      S.wallet = w; S.user.walletBalance = w.balance;
+      if (sp.body.isConnected) draw(w);
+    };
+    if (S.wallet) draw(S.wallet); else sp.body.innerHTML = K.skeleton('list', 3);
+    load();
+  }
+
+  function openTopup(after) {
+    const m = K.modal(`<h2>Top up</h2>
       <label for="amt">Amount (UGX)</label><input id="amt" type="text" inputmode="numeric" data-money autocomplete="off" value="20,000">
-      <button class="btn btn-primary btn-block btn-lg momo-btn" data-m="momo" style="margin-top:12px">${K.momoPair()}<span>Top up with Mobile Money</span></button>
-      ${S.config.cardPayments === false ? '' : `<button class="btn btn-block" data-m="card" style="margin-top:8px">${K.ic('card', 'sm')} Top up with a card</button>`}
-      ${S.config.paymentsDemo ? '<p class="tiny faint" style="margin-top:8px">Test mode: top-ups are added instantly without charging you.</p>' : ''}` : '<p class="small muted">Wallet top-ups by Mobile Money and card are coming soon. Credit from Flytte Rewards and invites lands here, and you can use it to pay for trips.</p>'}
+      <div class="chips amt4">${[10000, 20000, 50000, 100000].map((a) => `<button class="chip" data-amt="${a}">${K.num(a)}</button>`).join('')}</div>
       <p class="error" id="err" role="alert"></p>
-      <h3 class="set-h" style="margin-top:18px">Security</h3>
-      <div class="set-card list" style="margin:0 0 4px">
-        <button class="set-row" id="pinRow"><span class="ic-lock">${K.ic('lock')}</span>
-          <span class="grow"><b>Wallet PIN</b><small>${S.user.walletPin ? 'On · asked every time you pay from your wallet' : 'Create the PIN that protects your wallet'}</small></span>
-          <span class="small muted">${S.user.walletPin ? 'Change' : 'Create'}</span></button>
-        <button class="set-row" id="lockRow" role="switch" aria-checked="${!!S.user.walletLock}"><span class="ic-lock">${K.ic('shield')}</span>
-          <span class="grow"><b id="bioName">${K.esc(K.walletLock.bioName())}</b><small id="lockSub">${S.user.walletLock ? 'On · pay without typing your PIN on this phone' : 'Pay faster on this phone. Your PIN always works too.'}</small></span>
-          <span class="set-switch${S.user.walletLock ? ' on' : ''}" aria-hidden="true"><i></i></span></button></div>
-      ${w.transactions.length ? `<h3>History</h3>${w.transactions.map((x) => `<div class="tx"><span>${K.esc(K.txNote(x))}<br><span class="tiny faint">${K.when(x.created_at)}</span></span><span class="${x.amount > 0 ? 'pos' : 'neg'}">${x.amount > 0 ? '+' : ''}${K.ugx(x.amount)}</span></div>`).join('')}` : ''}`;
+      <button class="btn btn-primary btn-block btn-lg momo-btn" data-m="momo">${K.momoPair()}<span>Mobile Money</span></button>
+      ${S.config.cardPayments === false ? '' : `<button class="btn btn-block btn-lg" data-m="card" style="margin-top:8px">${K.ic('card', 'sm')} Card</button>`}
+      ${S.config.paymentsDemo ? '<p class="tiny faint" style="margin-top:8px">Test mode: top-ups are added instantly without charging you.</p>' : ''}`);
     m.el.querySelectorAll('[data-amt]').forEach((b) => b.onclick = () => { K.fill(K.$('#amt', m.el), b.dataset.amt); });
     const amtOk = K.live(m.el, { amt: K.rule.money({ min: 1000, max: 2000000 }) });
-    bindWalletLock(m, after);
     m.el.querySelectorAll('[data-m]').forEach((b) => b.onclick = async () => {
       const amount = K.amount(K.$('#amt', m.el).value);
       if (!amtOk.check()) return;
