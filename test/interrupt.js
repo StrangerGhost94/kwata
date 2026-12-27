@@ -72,13 +72,14 @@ async function askCode(p, phone) {
     await p.fill('#nm', 'Interrupt Driver'); await p.check('[name=woman]');
     await p.click('#face'); await p.click('.cam-shot:not([disabled])'); await p.click('[data-use]'); await p.waitForSelector('#face img');
     await p.click('#f [type=submit]');                  // the vehicle
-    await p.check('[value=car]'); await p.fill('#pl', 'UBA 777Z'); await p.fill('#co', 'Pearl');
+    await p.check('[value=car]'); await p.fill('#pl', 'UBA 777Z');
+    await p.click('#co'); await p.fill('.pk input', 'Pearl'); await p.click('[data-v=Pearl]'); await p.waitForSelector('.overlay', { state: 'detached' });   // a colour that isn't on the list
     await p.reload();                                   // the phone died / iOS closed the app
     await p.waitForSelector('#ph', { timeout: 20000 });
     await sleep(31000);                                 // a new code is allowed after 30 seconds
     await p.fill('#otp', await askCode(p, phone));
     await p.waitForSelector('#pl', { timeout: 15000 });
-    ok(await p.inputValue('#pl') === 'UBA 777Z' && await p.inputValue('#co') === 'Pearl', 'the driver form comes back as they left it');
+    ok(await p.inputValue('#pl') === 'UBA 777Z' && (await p.innerText('#co')).trim() === 'Pearl', 'the driver form comes back as they left it');
     const car = await p.isChecked('[value=car]'); await p.click('[data-back]'); ok(car && await p.isChecked('[name=woman]') && await p.$('#face img'), 'choices and the photo come back too');
     ok(!/"password"|secret/i.test(await p.evaluate(() => localStorage.getItem('flytte_driver_form'))), 'the saved form never holds a password');
     await c.close();

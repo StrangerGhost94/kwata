@@ -1,14 +1,19 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#073B42">
-<title>Flytte · Offline</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#F2F2F7" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<title>Flytte · No internet connection</title>
+<script>try{var t=localStorage.getItem('flytte_theme');if(t==='dark'||t==='light')document.documentElement.className=t}catch(e){}</script>
 <style>
-  body{margin:0;min-height:100vh;display:grid;place-items:center;background:radial-gradient(120% 70% at 50% 35%,#0E4E56,#073B42 55%,#04262B);color:#fff;font:16px/1.5 Inter,-apple-system,'Segoe UI',Roboto,sans-serif;text-align:center;padding:24px;box-sizing:border-box}
-  h1{font-size:1.6rem;letter-spacing:-.02em;margin:22px 0 8px} p{color:#BDBDBD;max-width:30ch;margin:0 auto 24px}
-  button{background:#F2B544;color:#073B42;border:0;border-radius:999px;font:600 1rem inherit;padding:16px 28px;cursor:pointer}
+  :root{color-scheme:light dark;--bg:#F2F2F7;--ink:#000;--ink2:#6C6C70;--ic:#8E8E93;--btn:rgba(118,118,128,.14);--tint:#0E6E73}
+  @media(prefers-color-scheme:dark){:root:not(.light){--bg:#000;--ink:#fff;--ink2:#A1A1A6;--btn:rgba(118,118,128,.3);--tint:#F2B544}}
+  .dark{color-scheme:dark;--bg:#000;--ink:#fff;--ink2:#A1A1A6;--btn:rgba(118,118,128,.3);--tint:#F2B544}
+  body{margin:0;min-height:100vh;min-height:100dvh;display:grid;place-items:center;background:var(--bg);color:var(--ink);font:1rem/1.35 -apple-system,Inter,'Segoe UI',Roboto,sans-serif;text-align:center;padding:24px;box-sizing:border-box}
+  h1{font-size:1.375rem;letter-spacing:-.02em;margin:14px 0 4px} p{color:var(--ink2);max-width:30ch;margin:0 auto 20px}
+  button{min-height:46px;padding:0 24px;border:0;border-radius:23px;background:var(--btn);color:var(--tint);font:600 1rem -apple-system,Inter,'Segoe UI',Roboto,sans-serif;cursor:pointer}
 </style></head>
-<body><div>
-  <svg class="fl-mark" width="44.5" height="84" viewBox="0 0 76.82 145.05" aria-hidden="true"><path class="f1" fill="#F2B544" d="M76.82 0V21.29C76.82 27.37 73.58 32.99 68.31 36.03L26.95 59.91C23.05 62.16 7.5 68.5 0 86.42V57.23C0 49.27 4.25 41.9 11.15 37.92L26.95 28.8Z"/><path class="f2" fill="#F2B544" d="M68.7 52.48V72.14C68.7 79.23 64.92 85.78 58.78 89.33L38.18 101.22C31.23 105.24 26.95 112.65 26.95 120.68V145.05H0V116.04C0 101.26 7.89 87.6 20.69 80.2L26.95 76.59Z"/></svg>
-  <h1>You’re offline</h1>
-  <p>Check your mobile data or Wi-Fi, then try again.</p>
+<body><main>
+  <svg width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="var(--ic)" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M3 3l18 18M8.5 16.4a5 5 0 0 1 7 0M2.5 9a15 15 0 0 1 4-2.6M10.7 5.1A15 15 0 0 1 21.5 9M16.6 11.4a10 10 0 0 1 2.1 1.5M5.3 12.9a10 10 0 0 1 5-2.6M12 20h.01"/></svg>
+  <h1>No internet connection</h1>
+  <p>Check your data or Wi-Fi and try again.</p>
   <button onclick="location.reload()">Try again</button>
-</div></body></html>
+</main><script>addEventListener('online',function(){location.reload()})</script></body></html>

@@ -33,14 +33,19 @@ const gone = async (s) => { for (let i = 0; i < 20 && s.connected; i++) await sl
   ok((await call('/me', null, a2.token)).status === 401, 'an app that sends only its cookie is signed out too');
   const mine = await login(a), stolen = await login(a);
   const s2 = await connect(stolen.token);
-  for (const [n, x] of [['mine', mine], ['stolen', stolen]]) await api('/push/subscribe', { subscription: { endpoint: `https://localhost:9/${n}${rnd()}`, keys: { p256dh: 'BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM', auth: 'tBHItJI5svbpez7KI4CCXg' } } }, x.token);
   await api('/me/sessions/revoke-others', {}, mine.token);
   ok((await call('/me', null, stolen.token)).status === 401 && (await call('/me', null, mine.token)).status === 200, 'signing out other phones signs out only the others');
   ok(!(await call('/auth/resume', { app: 'rider' }, null, 'POST', stolen.cookie)).body.session, 'a phone that was signed out can’t sign itself back in');
-  const phones = async () => (await api('/push/test', {}, mine.token)).phones;
-  ok((await phones()) === 1, 'and its lock-screen alerts stop, while this phone keeps its own');
   ok(await gone(s2) && !(await connect(stolen.token)), 'and it stops getting live trip news');
   ok((await call('/auth/resume', { app: 'rider' }, null, 'POST', mine.cookie)).body.session, 'a phone that lost its saved sign-in still gets it back');
+  // Lock-screen alerts, seen from a driver's account: only the phone that signed the others out keeps its own.
+  const drvPhone = '075' + rnd(); await api('/admin/drivers', { name: 'Peter Ssali', phone: drvPhone, password: 'secret1', vehicleType: 'boda', plate: 'UFQ 221A', licenseNo: 'DL7', vehicleMake: 'Bajaj', vehicleColor: 'Blue' }, admin);
+  const dm = await login({ phone: drvPhone }), dgone = await login({ phone: drvPhone }), ends = {};
+  for (const [n, x] of [['mine', dm], ['stolen', dgone]]) { const sub = { subscription: { endpoint: `https://localhost:9/${n}${rnd()}`, keys: { p256dh: 'BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM', auth: 'tBHItJI5svbpez7KI4CCXg' } } }; ends[n] = sub.subscription.endpoint; await api('/push/subscribe', sub, x.token); }
+  await api('/me/sessions/revoke-others', {}, dm.token);
+  const alerts = async () => (await api('/driver/overview', null, dm.token)).push;
+  const kept = await alerts(); await api('/push/unsubscribe', { endpoint: ends.mine }, dm.token);
+  ok(kept && !(await alerts()), 'a signed-out phone’s lock-screen alerts stop, while this phone keeps its own');
   const third = await login(a), list = (await api('/me/sessions', null, mine.token)).sessions;
   const other = list.find((x) => !x.current);
   await api(`/me/sessions/${other.id}/revoke`, {}, mine.token);

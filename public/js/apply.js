@@ -84,19 +84,21 @@
         <h1 tabindex="-1">Your vehicle</h1>
         <h2 class="set-h" id="vt-h">Vehicle type</h2><fieldset class="ap-veh" aria-labelledby="vt-h">${[['boda', 'Boda boda'], ['car', 'Car']].map(([id, t]) => `<label><input type="radio" name="vehicleType" value="${id}" ${v.vehicleType === id ? 'checked' : ''}><span class="art" aria-hidden="true">${K.artFor(null, id)}</span><b>${t}</b></label>`).join('')}</fieldset>
         <div class="ap-card"><label for="pl">Number plate</label><input id="pl" name="plate" autocapitalize="characters" autocomplete="off" placeholder="UFA 123X" value="${K.esc(v.plate || '')}" required>
-        <label for="mk">Make and model</label><input id="mk" name="vehicleMake" autocomplete="off" value="${K.esc(v.vehicleMake || '')}" required><div data-makes></div>
-        <label for="co">Colour</label><input id="co" name="vehicleColor" autocomplete="off" value="${K.esc(v.vehicleColor || '')}" required>${K.picks(K.COLOURS, 'co', 'Common colours')}</div>
+        ${K.pickBox('mk', 'vehicleMake', 'Make and model', v.vehicleMake, false)}
+        ${K.pickBox('co', 'vehicleColor', 'Colour', v.vehicleColor)}</div>
         <div class="ap-card"><p class="payto" id="payTo">${K.momoNet(e164) ? K.momoTile(K.momoNet(e164)) : K.ic('wallet', 'sm')}<span>Payout number<b class="ap-num">${K.esc(K.prettyPhone(e164))}</b></span><button type="button" class="link-btn" id="mmToggle">Change</button></p>
         <div id="mmWrap" hidden><label for="mm">Payout number</label><input id="mm" name="momoNumber" type="tel" inputmode="tel" placeholder="0772 123456" value="${K.esc(v.momoNumber || '')}"></div></div>
         <p class="error" role="alert"></p>
         <div class="onb-foot"><button class="btn btn-primary btn-block btn-lg" type="submit">Continue</button></div></form>`);
       const f = root.querySelector('#f'), err = f.querySelector('.error'), btn = f.querySelector('[type=submit]');
-      const makes = () => { f.querySelector('[data-makes]').innerHTML = K.picks(K.MAKES[f.elements.vehicleType.value] || [], 'mk', 'Common makes'); K.bindPicks(f); };
-      f.querySelectorAll('[name=vehicleType]').forEach((x) => x.addEventListener('change', makes)); makes();
+      const kind = () => f.elements.vehicleType.value;
+      K.bindBox(f.mk, 'make', kind); K.bindBox(f.co, 'colour');
+      // A boda's model doesn't stay behind when they switch to a car.
+      f.querySelectorAll('[name=vehicleType]').forEach((x) => x.addEventListener('change', () => { if (f.mk.value && models(kind() === 'car' ? 'boda' : 'car').includes(f.mk.value)) K.setBox(f.mk, ''); }));
       const showMm = () => { f.querySelector('#payTo').hidden = true; f.querySelector('#mmWrap').hidden = false; };
       f.querySelector('#mmToggle').onclick = () => { showMm(); f.mm.focus(); };
       if (v.momoNumber) showMm();
-      const live = K.live(f, { pl: K.rule.plate, mk: K.rule.text('Enter the make and model.', 2), co: K.rule.text('Enter the colour.', 2), mm: K.rule.phone({ optional: true, cc: country.id }) });
+      const live = K.live(f, { pl: K.rule.plate, mk: K.rule.text('Choose the make and model.', 2), co: K.rule.text('Choose the colour.', 2), mm: K.rule.phone({ optional: true, cc: country.id }) });
       wire(f);
       f.onsubmit = async (e) => {
         e.preventDefault(); err.textContent = ''; read(f);
@@ -235,5 +237,80 @@
     root.querySelector('#out').onclick = () => K.logout();
   }
 
-  K.apply = { form, docs, sent };
+  // ---------- choosing the make and model, and the colour ----------
+  // Makes first, then that make's models. Searching looks through all of them, and anything missing can be typed.
+  const VEH = { boda: `
+Bajaj: Boxer 100, Boxer 125, Boxer 150, CT 100, CT 125, Discover, Platina, Pulsar
+TVS: HLX 100, HLX 125, HLX 150, Star, Apache
+Honda: Ace 125, CB 125, CG 125, XL 125
+Yamaha: AG 100, Crux, DT 125, YBR 125
+Suzuki: AX 100, GN 125
+Hero: Dawn, HF Deluxe, Hunter, Splendor
+Haojue
+Senke
+Spiro
+Gogo
+Zembo`, car: `
+Toyota: Allion, Alphard, Aqua, Auris, Avensis, Axio, Belta, Camry, Corolla, Crown, Fielder, Harrier, Hiace, Ipsum, Isis, Ist, Kluger, Land Cruiser Prado, Mark II, Mark X, Noah, Passo, Premio, Prius, Probox, Raum, RAV4, Rush, Sienta, Spacio, Succeed, Vanguard, Vitz, Voxy, Wish
+Subaru: Forester, Impreza, Legacy, Outback, XV
+Nissan: Bluebird, Dualis, Juke, March, Note, Serena, Sunny, Tiida, Wingroad, X-Trail
+Honda: Airwave, Civic, CR-V, Fit, Odyssey, Stepwgn, Stream
+Mazda: Atenza, Axela, CX-5, Demio, MPV, Premacy, Verisa
+Mitsubishi: Colt, Galant, Lancer, Outlander, Pajero, RVR
+Suzuki: Alto, Escudo, Every, Swift, SX4, Wagon R
+Volkswagen: Golf, Passat, Polo, Tiguan, Touran
+Mercedes-Benz: A-Class, B-Class, C-Class, E-Class
+BMW: 1 Series, 3 Series, 5 Series, X3, X5
+Audi: A3, A4, A6, Q5
+Hyundai: Elantra, Santa Fe, Tucson, i10
+Kia: Picanto, Rio, Sorento, Sportage
+Ford: Escape, Focus, Ranger
+Daihatsu: Mira, Move, Terios` };
+  const lists = {}; for (const k in VEH) lists[k] = VEH[k].trim().split('\n').map((l) => { const [make, m] = l.split(': '); return { make, models: m ? m.split(', ') : [] }; });
+  const models = (kind) => lists[kind].flatMap((x) => (x.models.length ? x.models.map((m) => `${x.make} ${m}`) : [x.make]));
+  const COLOURS = { White: '#fff', Black: '#111', Silver: '#C9CDD2', Grey: '#7D8288', Blue: '#1F5FBF', Red: '#D22B2B', Maroon: '#6E1423', Green: '#1E7B45', Yellow: '#F5C518', Orange: '#F07C1B', Gold: '#C9A227', Brown: '#6F4A2D', Purple: '#6B3FA0' };
+  const bare = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+
+  function choose(list, now, kind = 'boda') {
+    return new Promise((done) => {
+      const colour = list === 'colour', title = colour ? 'Colour' : 'Make and model', all = colour ? Object.keys(COLOURS) : models(kind);
+      let at = null, out = null;   // `at`: the make whose models are showing
+      const m = K.modal(`<div class="pk-top"><div class="pk-bar"><button type="button" class="link-btn" data-pk="back"></button><h2>${title}</h2></div>
+        <label class="pk-find">${K.ic('search', 'sm')}<input type="search" aria-label="Search" placeholder="Search" autocomplete="off" autocorrect="off" autocapitalize="words" enterkeyhint="search" maxlength="30"></label></div><div class="pk-list"></div>`, { onClose: () => { fit && fit.removeEventListener('resize', room); done(out); } });
+      m.el.classList.add('pk');
+      const q = m.el.querySelector('input'), host = m.el.querySelector('.pk-list'), h = m.el.querySelector('h2'), back = m.el.querySelector('[data-pk]');
+      const row = (v, t, { go, tr } = {}) => `<button type="button" class="pk-row" data-${go ? 'go' : 'v'}="${K.esc(v)}"${!go && v === now ? ' aria-current="true"' : ''}>${colour && COLOURS[v] ? `<i style="background:${COLOURS[v]}"></i>` : ''}<span class="grow"${tr ? '' : ' data-no-tr'}>${K.esc(t)}</span>${go ? K.ic('chev', 'sm') : v === now ? K.ic('check', 'sm') : ''}</button>`;
+      const said = {};   // colours as shown in their language, so either name finds one
+      const paint = (dir) => {
+        if (colour) host.querySelectorAll('[data-v]').forEach((b) => { said[b.dataset.v] = b.textContent; });
+        const s = q.value.trim(), k = bare(s), from = at ? at.models.map((x) => `${at.make} ${x}`) : all;
+        const own = at && !k.startsWith(bare(at.make)) ? `${at.make} ${s}` : s;
+        const rows = k ? from.filter((x) => bare(x).includes(k) || bare(said[x] || '').includes(k)).map((x) => row(x, at ? x.slice(at.make.length + 1) : x, { tr: colour }))
+          : colour ? all.map((x) => row(x, x, { tr: true }))
+            : at ? at.models.map((x) => row(`${at.make} ${x}`, x)) : lists[kind].map((x) => row(x.make, x.make, { go: x.models.length }));
+        if (k.length > 1 && !from.some((x) => [x, said[x] || ''].some((y) => bare(y) === bare(own)))) rows.push(`<button type="button" class="pk-row own" data-v="${K.esc(own)}"><span class="grow">Use “${K.esc(own)}”</span></button>`);
+        if (!s) rows.push('<button type="button" class="pk-row own" data-type><span class="grow">Not on the list</span></button>');
+        host.className = `pk-list${dir ? ` nav-${dir}` : ''}`; host.innerHTML = rows.length ? `<div>${rows.join('')}</div>` : '<p>No results</p>';
+        h.textContent = at ? at.make : title; h.toggleAttribute('data-no-tr', !!at);
+        back.innerHTML = at ? `${K.ic('back')}<span class="sr-only">Back</span>` : 'Cancel';
+        m.el.scrollTop = 0;
+      };
+      q.oninput = () => paint();
+      back.onclick = () => { if (!at) { m.close(); return; } at = null; q.value = ''; paint('back'); };
+      host.onclick = (e) => {
+        const b = e.target.closest('button'); if (!b) return;
+        if (b.dataset.v) { out = b.dataset.v; m.close(); }
+        else if (b.dataset.go) { at = lists[kind].find((x) => x.make === b.dataset.go); q.value = ''; paint('fwd'); back.focus({ preventScroll: true }); }
+        else { q.placeholder = colour ? 'Type the colour' : at ? 'Type the model' : 'Type the make and model'; q.focus(); }
+      };
+      // Escape closes this list only, not a page underneath it.
+      m.el.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); m.close(); } });
+      // The last rows can be scrolled clear of the keyboard.
+      const fit = window.visualViewport, room = () => { m.el.style.setProperty('--kb', `${Math.max(0, Math.round(innerHeight - fit.height - fit.offsetTop))}px`); };
+      if (fit) fit.addEventListener('resize', room);
+      paint();
+    });
+  }
+
+  K.apply = { form, docs, sent, choose };
 })();

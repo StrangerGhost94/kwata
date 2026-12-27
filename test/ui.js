@@ -80,9 +80,12 @@ const api = async (path, body, token) => {
 
   // ---- 4. Offline banner
   await c.setOffline(true); await p.waitForTimeout(400);
-  ok(/offline/i.test(await p.evaluate(() => (document.getElementById('netBanner') || {}).textContent || '')), 'offline banner appears when the connection drops');
-  await c.setOffline(false); await p.waitForTimeout(600);
+  ok(/No internet connection/.test(await p.evaluate(() => (document.getElementById('netBanner') || {}).textContent || '')), 'offline banner appears when the connection drops');
+  await c.setOffline(false); await p.waitForTimeout(2200);
   ok(await p.evaluate(() => !document.getElementById('netBanner') || document.getElementById('netBanner').classList.contains('out')), 'banner goes away when back online');
+  await c.setOffline(true); await p.evaluate(() => { const d = document.createElement('div'); d.id = 'zz'; document.body.append(d); window.tried = 0; K.failed(d, 'Couldn’t load your wallet. Check your connection.', () => { window.tried++; }); });
+  ok(await p.evaluate(() => document.querySelector('#zz b').textContent === 'Couldn’t load your wallet' && document.querySelector('#zz p').textContent === 'Check your connection.'), 'a page that couldn’t load says what happened, then what to do');
+  await c.setOffline(false); await p.waitForTimeout(1200); ok(await p.evaluate(() => window.tried) === 1, 'and tries again by itself once the internet is back');
   await c.close();
 
   // ---- 5. Sign-in: phone number first, no Google button
@@ -91,6 +94,9 @@ const api = async (path, body, token) => {
   await p2.goto(BASE + '/rider'); await p2.waitForSelector('.phone-first #ph', { timeout: 15000 });
   ok(!(await p2.$('.onboard, #go, #li')) && /Continue/.test(await p2.textContent('.phone-first button[type=submit]')), 'a first-time rider opens straight on the phone screen (no Get Started / Log In page)');
   ok(!(await p2.$('[data-google]')) && !(await p2.$('.phone-first #pw')), 'sign-in starts with just the phone number (no Google, no password yet)');
+  await p2.waitForSelector('#splash', { state: 'detached' }); await p2.waitForTimeout(900);
+  const first = await p2.evaluate(() => { const r = (q) => document.querySelector(q).getBoundingClientRect(); return { photo: r('.auth-hero').height, logo: r('.auth-logo').bottom, legal: r('.legal').bottom, h: innerHeight }; });
+  ok(first.photo > first.h * .6 && first.logo < 110 && first.legal <= first.h, 'the first page is a tall photo with the logo clear of the riders, and the form fits below');
   await p2.fill('#ph', '12345'); await p2.click('button[type=submit]');
   ok(/too short/.test(await p2.textContent('#ph-note')), 'phone step checks the number before sending');
   // registered number: SMS code, then straight in

@@ -12,7 +12,7 @@ html.theme-dark .seg-tabs button[aria-pressed="true"] { background: #1C1C1E; }
 html.theme-dark .btn-google { background: #1C1C1E; }
 html.theme-dark .auth2 input, html.theme-dark .auth2 select, html.theme-dark .auth2 .phone-field { background: #2C2C2E; border-color: #3A3A3C; }
 html.theme-dark .auth2 input:focus, html.theme-dark .auth2 .phone-field:focus-within { background: #1C1C1E; }
-html.theme-dark .sk { background: linear-gradient(90deg, #EFEFF2 0%, #2C2C2E 40%, #EFEFF2 80%); }
+html.theme-dark .sk { background: linear-gradient(90deg, #232325 0%, #323235 40%, #232325 80%); background-size: 300% 100%; }
 html.theme-dark .tip-chips .chip { background: #1C1C1E; }
 html.theme-dark .sched-card .ic { background: rgba(28,28,30,.12); }
 html.theme-dark .sheet { background: #1C1C1E; box-shadow: 0 -8px 30px rgba(0,0,0,.09), 0 120px 0 0 #1C1C1E; }
@@ -67,8 +67,6 @@ html.theme-dark .alert-ic { color: var(--accent-ink, #F2B544); }
 html.theme-dark .unlock-ic { color: var(--accent-ink, #F2B544); }
 html.theme-dark .ic-lock { color: var(--accent-ink, #F2B544); }
 html.theme-dark .night-how { color: #F5F5F7; }
-html.theme-dark .call-way:not(.main) { background: #2C2C2E; }
-html.theme-dark .call-way:not(.main) .cw-ic { background: #3A3A3C; }
 html.theme-dark .done-ic { background: #173A27; color: #7FD6A2; }
 html.theme-dark .overlay .picks .chip { background: #3A3A3C; }
 html.theme-dark input.good:not(.pin-input) { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%237FD6A2' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E") !important; background-repeat: no-repeat !important; background-position: right 14px center !important; background-size: 18px !important; }

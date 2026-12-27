@@ -104,8 +104,9 @@ const api = async (p, body, token) => { const r = await fetch(BASE + '/api' + p,
   await shot(dp, 'f4-driver-1');
   await dp.fill('#nm', 'Form Tester'); await dp.click('#face'); await dp.click('.cam-shot:not([disabled])'); await dp.click('[data-use]'); await dp.waitForSelector('#face img'); await dp.click('#f [type=submit]'); await dp.waitForSelector('#pl'); await dp.check('[value=car]');
   ok(/Vehicle/.test(await dp.textContent('.ap-steps [aria-current]')) && !(await dp.isVisible('#mm')) && /Payout number/.test(await dp.textContent('#payTo')), 'then the vehicle; the payout number is shown, not asked for');
-  await dp.click('[data-pick="mk"] >> nth=0'); await dp.click('[data-pick="co"][data-v="Blue"]');
-  ok(/Toyota/.test(await dp.inputValue('#mk')) && await dp.inputValue('#co') === 'Blue', 'make and colour can be tapped');
+  await dp.click('#mk'); await dp.click('[data-go=Toyota]'); await dp.click('[data-v="Toyota Premio"]'); await dp.waitForSelector('.overlay', { state: 'detached' });
+  await dp.click('#co'); await dp.click('[data-v=Blue]'); await dp.waitForSelector('.overlay', { state: 'detached' });
+  ok(/^Toyota Premio$/.test((await dp.innerText('#mk')).trim()) && (await dp.innerText('#co')).trim() === 'Blue', 'make, model and colour are chosen from lists');
   await dp.fill('#pl', 'uba777z'); await leave(dp, 'pl'); ok(await dp.inputValue('#pl') === 'UBA 777Z', 'the plate is tidied'); await shot(dp, 'f5-driver-2');
   await dp.click('#mmToggle'); ok(await dp.isVisible('#mm'), '“Change” opens the payout number');
 
