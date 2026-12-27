@@ -732,7 +732,7 @@
       <div class="chips" style="flex-wrap:wrap">${quick.map(([l], i) => `<button class="chip" data-q="${i}">${l}</button>`).join('')}</div>
       <label for="wt">Pick a date and time</label><input id="wt" type="datetime-local" min="${local(min)}" max="${local(max)}" value="${local(S.when ? new Date(S.when) : quick[0][1])}">
       <p class="error" id="err"></p>
-      <button class="btn btn-primary btn-block btn-lg" id="set">Set pickup time</button>
+      <button data-top="Done" class="btn btn-primary btn-block btn-lg" id="set">Set pickup time</button>
       ${S.when ? '<button class="btn btn-block" id="now" style="margin-top:8px">Ride now instead</button>' : ''}`);
     m.el.querySelectorAll('[data-q]').forEach((b) => b.onclick = () => { K.$('#wt', m.el).value = local(quick[+b.dataset.q][1]); });
     K.$('#set', m.el).onclick = () => {
@@ -754,7 +754,7 @@
       <label for="pn">Passenger’s name</label><input id="pn" placeholder="e.g. Mama Sarah" value="${K.esc(p.name || '')}">
       <label for="pp">Passenger’s phone number</label><input id="pp" type="tel" placeholder="0772 123456" value="${K.esc(p.phone || '')}">
       <p class="error" id="err"></p>
-      <button class="btn btn-primary btn-block btn-lg" id="save">Confirm passenger</button>`);
+      <button data-top="Done" class="btn btn-primary btn-block btn-lg" id="save">Confirm passenger</button>`);
     const live = K.live(m.el, { pn: K.rule.text('Enter the passenger’s name.', 2), pp: K.rule.phone({ msg: 'Enter a number the driver can call.', cc: myCc() }) });
     K.people.bind(m.el, 'pn', 'pp');
     K.$('#me', m.el).onclick = () => { S.passenger = null; m.close(); render(); };
@@ -771,8 +771,8 @@
     const m = K.modal(`<h2>Promo code</h2><p class="small muted">Enter a code from Flytte or a friend. One discount applies per trip, and we always use the larger one.</p>
       <label for="pc">Code</label><input id="pc" autocapitalize="characters" placeholder="e.g. KAMPALA20" value="${K.esc(S.promoCode || '')}" style="text-transform:uppercase;letter-spacing:.06em;font-weight:700">
       <p class="error" id="err"></p>
-      <button class="btn btn-primary btn-block btn-lg" id="apply">Apply</button>
-      ${S.promoCode ? '<button class="btn btn-block" id="rm" style="margin-top:8px">Remove code</button>' : ''}`);
+      <button data-top="Apply" class="btn btn-primary btn-block btn-lg" id="apply">Apply</button>
+      ${S.promoCode ? '<button class="btn btn-block red" id="rm">Remove code</button>' : ''}`);
     K.$('#apply', m.el).onclick = async () => {
       const code = K.$('#pc', m.el).value.toUpperCase().replace(/[^A-Z0-9]/g, '');
       K.$('#err', m.el).textContent = code ? '' : 'Enter your code.';
@@ -877,7 +877,7 @@
     const m = K.modal(`<h2>Pickup note</h2><p class="small muted">Help your ${who({ service: S.service })} find you. They see this when they accept.</p>
       <textarea id="nt" rows="3" maxlength="200" placeholder="e.g. Blue gate next to the pharmacy">${K.esc(S.note || '')}</textarea>
       <div class="chip-row" style="flex-wrap:wrap;margin-top:8px">${ideas.map((x) => `<button class="pill-opt" data-idea="${K.esc(x)}">${K.esc(x)}</button>`).join('')}</div>
-      <div class="row" style="gap:8px;margin-top:14px">${S.note ? '<button class="btn fill" id="clr">Remove</button>' : ''}<button class="btn btn-primary fill" id="sv">Save note</button></div>`);
+      ${S.note ? '<button class="btn btn-block" id="clr">Remove note</button>' : ''}<button data-top="Save" id="sv">Save</button>`);
     const ta = K.$('#nt', m.el);
     setTimeout(() => ta.focus({ preventScroll: true }), 580);
     m.el.querySelectorAll('[data-idea]').forEach((b) => b.onclick = () => { ta.value = ta.value.trim() ? `${ta.value.trim()}. ${b.dataset.idea}` : b.dataset.idea; ta.focus(); });
@@ -894,9 +894,9 @@
   function openSplit() {
     const t = S.trip; if (!t) return;
     const cur = t.split, min = cur ? Math.max(2, cur.paid + 1) : 2;
-    const m = K.modal(`<h2>Split the fare</h2>
+    const m = K.modal(`<h2 data-done>Split the fare</h2>
       <p class="small muted">Send friends a link. Each pays their share by Mobile Money, and it goes into your Flytte Wallet, so you can pay the trip from it.</p>
-      <p class="small" style="margin:12px 0 6px;font-weight:600">How many people, including you?</p>
+      <p class="set-h">How many people, including you?</p>
       <div class="row" style="gap:8px">${[2, 3, 4].map((n) => `<button class="btn fill ${cur && cur.people === n ? 'btn-primary' : ''}" data-people="${n}" ${n < min ? 'disabled' : ''}>${n}</button>`).join('')}</div>
       <p class="small muted" id="splitInfo" style="margin:10px 0 0">${cur ? `${K.ugx(cur.share)} each · ${cur.paid} of ${cur.people - 1} paid` : ''}</p>
       <button class="btn btn-primary btn-block btn-lg" id="splitSend" style="margin-top:12px" ${cur ? '' : 'disabled'}>Send the link on WhatsApp</button>
@@ -954,7 +954,7 @@
       ${K.picks([20000, 50000, 100000].filter((x) => x <= max).map((x) => ({ t: K.ugx(x), v: x })), 'er-budget', 'Common budgets')}
       <p class="tiny muted" style="margin:4px 0 10px">Your courier won’t spend more than this. You can raise it later.</p>
       <div class="set-card list" style="margin:0 0 12px"><button class="set-row" id="er-sub" role="switch" aria-checked="${e.substitutes !== false}"><span class="grow"><b>Allow substitutes</b><small>If an item is unavailable, the courier chooses the closest match</small></span><span class="set-switch${e.substitutes !== false ? ' on' : ''}" aria-hidden="true"><i></i></span></button></div>
-      <p class="error" id="err" role="alert"></p><button class="btn btn-primary btn-block btn-lg" id="er-next">${S.service === 'errand' && S.quote ? 'Save' : 'Next: choose the shop'}</button>`);
+      <p class="error" id="err" role="alert"></p><button data-top="${S.service === 'errand' && S.quote ? 'Save' : 'Next'}" id="er-next"></button>`);
     let sub = e.substitutes !== false;
     const live = K.live(m.el, { 'er-items': K.rule.text('Add at least one item.'), 'er-budget': K.rule.money({ min: 1000, max, msg: 'Set a budget, for example 50,000.' }) });
     K.bindPicks(m.el);
@@ -986,7 +986,7 @@
     const max = (S.config.errand || {}).maxBudget || 200000;
     const m = K.modal(`<h2>Raise the budget</h2><p class="small muted">Current budget: ${K.ugx(t.errand.budget)}. Your courier is notified immediately.</p>
       <input id="nb" type="text" inputmode="numeric" data-money autocomplete="off" value="${K.num(t.errand.budget + 10000 <= max ? t.errand.budget + 10000 : max)}" aria-label="New budget">
-      <p class="error" id="err"></p><button class="btn btn-primary btn-block btn-lg" id="sv">Save budget</button>`);
+      <p class="error" id="err"></p><button data-top="Save" class="btn btn-primary btn-block btn-lg" id="sv">Save budget</button>`);
     const live = K.live(m.el, { nb: K.rule.money({ min: t.errand.budget, max }) });
     K.$('#sv', m.el).onclick = async () => {
       if (!live.check()) return;
@@ -1012,7 +1012,7 @@
       <label for="pr-phone">Recipient phone</label><input id="pr-phone" type="tel" placeholder="0772 123456" value="${K.esc(p.recipientPhone || '')}">
       <label for="pr-item">What are you sending?</label><input id="pr-item" placeholder="e.g. Documents in an envelope" value="${K.esc(p.item || '')}">
       ${K.picks(['Documents', 'Clothes', 'Food', 'Electronics', 'Keys'], 'pr-item', 'Common items')}
-      <p class="error" id="err"></p><button class="btn btn-primary btn-block btn-lg" id="save">Save details</button>`);
+      <p class="error" id="err"></p><button data-top="Save" class="btn btn-primary btn-block btn-lg" id="save">Save details</button>`);
     const live = K.live(m.el, { 'pr-name': K.rule.text('Enter the recipient’s name.', 2), 'pr-phone': K.rule.phone({ msg: 'Enter a number the rider can call.', cc: myCc() }), 'pr-item': K.rule.text('Describe what you’re sending.', 2) });
     K.people.bind(m.el, 'pr-name', 'pr-phone'); K.bindPicks(m.el);
     K.$('#save', m.el).onclick = () => {
@@ -1130,7 +1130,7 @@
         <h2>Know when your driver arrives</h2>
         <p class="muted">Get a notification when your driver is close and when they’ve arrived, even with your phone locked.</p>
         <button class="btn btn-primary btn-block btn-lg" data-on>Turn on trip alerts</button>
-        <button class="btn btn-ghost btn-block btn-lg" data-close>Not now</button></div>`);
+        <button class="btn btn-ghost btn-block btn-lg" data-close>Not now</button></div>`, { ask: true });
       K.$('[data-on]', m.el).onclick = async () => {
         try { await K.push.enable(); m.close(); K.toast('Trip alerts are on'); }
         catch (e) { m.close(); K.toast(e.message, 6000); }
@@ -1373,7 +1373,7 @@
   const askTip = (t) => new Promise((resolve) => {
     let out = null;
     const m = K.modal(`<h2>Tip ${K.esc(K.first(t.driver.name))}</h2><label for="tipA">Amount (UGX)</label><input id="tipA" type="text" inputmode="numeric" data-money autocomplete="off" placeholder="3,000">
-      ${K.picks([3000, 5000, 10000].map((x) => ({ t: K.ugx(x), v: x })), 'tipA', 'Common tips')}<button class="btn btn-primary btn-block btn-lg" id="tipGo" style="margin-top:14px">Continue</button>`, { onClose: () => resolve(out) });
+      ${K.picks([3000, 5000, 10000].map((x) => ({ t: K.ugx(x), v: x })), 'tipA', 'Common tips')}<button data-top="Next" class="btn btn-primary btn-block btn-lg" id="tipGo" style="margin-top:14px">Continue</button>`, { onClose: () => resolve(out) });
     const live = K.live(m.el, { tipA: K.rule.money({ min: 100, msg: 'Enter an amount, for example 3,000.' }) });
     K.bindPicks(m.el);
     K.$('#tipGo', m.el).onclick = () => { if (live.check()) { out = K.amount(K.$('#tipA', m.el).value); m.close(); } };
@@ -1518,26 +1518,25 @@
       <label for="rnote">Anything else we should know? <span class="muted">(optional)</span></label>
       <textarea id="rnote" maxlength="300" rows="2" placeholder="e.g. the plate was UFB 999X"></textarea>
       <p class="error" id="rerr"></p>
-      <button class="btn btn-danger btn-block btn-lg" id="rsend" disabled>Send report</button>
-      <button class="btn btn-block" style="margin-top:8px" data-close>Cancel</button>`);
+      <button data-top="Send" class="btn btn-danger btn-block btn-lg" id="rsend" disabled>Send report</button>`);
     m.el.querySelectorAll('[data-k]').forEach((b) => b.onclick = () => {
       kind = b.dataset.k;
       m.el.querySelectorAll('[data-k]').forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', String(x === b)); });
       K.$('#rsend', m.el).disabled = false;
     });
     K.$('#rsend', m.el).onclick = async (ev) => {
-      const b = ev.currentTarget; b.disabled = true; b.innerHTML = '<span class="spin"></span>Sending…';
+      const free = K.busy(ev.currentTarget, 'Sending…');
       try {
         await K.api(`/trips/${t.id}/report`, { kind, note: K.$('#rnote', m.el).value });
         const before = ['accepted', 'arrived'].includes(t.status), during = t.status === 'in_progress';
-        m.el.innerHTML = `<div style="text-align:center;padding:6px 0 4px"><div class="check-big" style="margin:0 auto 10px">${K.ic('check')}</div>
+        m.el.classList.replace('sh', 'ask'); m.el.innerHTML = `<div><div class="check-big">${K.ic('check')}</div>
           <h2>Report received</h2><p class="muted">The safety team will check this driver. ${before ? 'If it isn’t the right driver or vehicle, don’t get on. You can cancel this ride at no cost.' : during ? 'If you feel unsafe, use SOS or call the police on 999.' : ''}</p></div>
           ${before ? '<button class="btn btn-danger btn-block btn-lg" id="rcancel">Cancel this ride</button>' : ''}
           ${during ? `<button class="btn btn-danger btn-block btn-lg" id="rsos">${K.ic('sos', 'sm')} SOS</button>` : ''}
           <button class="btn btn-block" style="margin-top:8px" data-close>Close</button>`;
         const rc = K.$('#rcancel', m.el); if (rc) rc.onclick = () => { m.close(); cancelTrip(); };
         const rs = K.$('#rsos', m.el); if (rs) rs.onclick = () => { m.close(); sos(); };
-      } catch (e) { b.disabled = false; b.textContent = 'Send report'; K.$('#rerr', m.el).textContent = e.message; }
+      } catch (e) { free(); K.$('#rerr', m.el).textContent = e.message; }
     };
   }
 
@@ -1670,8 +1669,7 @@
     const steps = [['Requested', t.createdAt], [`${d.name ? K.first(d.name) : 'Driver'} accepted`, t.acceptedAt], ['Arrived at pickup', t.arrivedAt], ['Trip started', t.startedAt],
       [['parcel', 'errand'].includes(t.service) ? 'Delivered' : 'Dropped off', t.completedAt]].filter(([, x]) => x);
     if (['cancelled', 'no_drivers'].includes(t.status)) steps.push([t.status === 'no_drivers' ? 'No driver found' : `Cancelled${t.cancelledBy === 'driver' ? ' by the driver' : ''}`, null]);
-    const dm = K.modal(`<div class="td-map" id="tdMap" aria-label="Map of the route"></div>
-      <h2>${K.esc(shorten(t.drop.address, 40))}</h2>
+    const dm = K.modal(`<h2 data-done>${K.esc(shorten(t.drop.address, 40))}</h2><div class="td-map" id="tdMap" aria-label="Map of the route"></div>
       <p class="small muted">${K.when(t.completedAt || t.createdAt)} · ${K.esc(svcName(t.service))}${t.distanceKm ? ` · ${Number(t.distanceKm).toFixed(1)} km` : ''}</p>
       ${steps.length > 1 ? `<ol class="timeline">${steps.map(([l, x], i) => `<li class="${i === steps.length - 1 ? 'last' : ''}"><b>${K.esc(l)}</b>${at(x) ? `<span>${at(x)}</span>` : ''}</li>`).join('')}</ol>` : ''}
       <div class="stops">
@@ -1761,8 +1759,7 @@
     const rows = [['Trip fare', K.ugx(t.fare)], ...(t.discount ? [[t.promoLabel || 'Discount', '−' + K.ugx(t.discount)]] : []), ...(t.tip ? [['Tip', K.ugx(t.tip)]] : [])];
     const total = K.ugx(t.payable + (t.tip || 0));
     const text = [`Flytte receipt ${no}`, date, `${svcName(t.service)}: ${t.pickup.address} → ${t.drop.address}`, ...rows.map(([a, b]) => `${a}: ${b}`), `Total: ${total} (${P.name})`, d.name ? `Driver: ${d.name}${d.plate ? ' · ' + d.plate : ''}` : ''].filter(Boolean).join('\n');
-    const mm = K.modal(`<div class="receipt">
-      <div class="rc-head"><b>Flytte</b><span>Receipt</span></div>
+    const mm = K.modal(`<h2 data-done>Receipt</h2><div class="receipt">
       <p class="rc-no">${no} · ${K.esc(date)}</p>
       <div class="rc-total"><small>Total</small><b>${total}</b><span>${K.esc(P.name)}${t.paymentStatus === 'paid' || t.paymentMethod === 'cash' ? ' · Paid' : ''}</span></div>
       <div class="stops"><div class="stop"><span class="s-ic"><span class="dot-pick"></span></span><span><small>From</small><b>${K.esc(t.pickup.address)}</b></span></div>
@@ -1771,7 +1768,7 @@
       ${rows.map(([a, b]) => `<div class="kv"><span>${K.esc(a)}</span><b>${b}</b></div>`).join('')}
       <div class="kv"><span>Service</span><b>${svcName(t.service)}${t.distanceKm ? ` · ${Number(t.distanceKm).toFixed(1)} km` : ''}</b></div>
       ${d.name ? `<div class="kv"><span>Driver</span><b>${K.esc(d.name)}${d.plate ? ' · ' + K.esc(d.plate) : ''}</b></div>` : ''}
-      <div class="row" style="gap:8px;margin-top:16px"><button class="btn fill" data-share>${K.ic('share', 'sm')} Share</button><button class="btn fill" data-pdf>Save as PDF</button></div>
+      <div class="row"><button class="btn fill" data-share>${K.ic('share', 'sm')} Share</button><button class="btn fill" data-pdf>Save as PDF</button></div>
       <button class="btn btn-ghost btn-block" style="margin-top:6px" data-close>Done</button></div>`);
     K.$('[data-share]', mm.el).onclick = async () => {
       if (navigator.share) { try { await navigator.share({ title: `Flytte receipt ${no}`, text }); return; } catch { return; } }
@@ -1795,7 +1792,7 @@
     let issues = [];
     try { const r = await K.api(`/trips/${t.id}/help`); kinds = r.kinds || kinds; issues = r.issues || []; } catch {}
     const call = S.config.supportPhone ? `<a class="btn btn-ghost btn-block" href="tel:${K.esc(S.config.supportPhone.replace(/\s/g, ''))}">${K.ic('phone', 'sm')} Call support</a>` : '';
-    const mm = K.modal(`<div class="help-sheet"><h2>Get help</h2>
+    const mm = K.modal(`<div class="help-sheet"><h2 data-done>Get help</h2>
       <p class="small muted">${svcName(t.service)} · ${K.when(t.createdAt)} · ${K.esc(shorten(t.drop.address, 30))}</p>
       <div data-step>
         <div class="set-card list">${Object.entries(kinds).map(([k, l]) => `<button class="set-row" data-kind="${k}"><span class="grow"><b>${K.esc(l)}</b></span>${K.ic('chev', 'sm')}</button>`).join('')}</div>
@@ -1805,23 +1802,21 @@
     const step = K.$('[data-step]', mm.el);
     step.querySelectorAll('[data-kind]').forEach((b) => b.onclick = () => {
       const kind = b.dataset.kind, lost = kind === 'lost_item', safety = kind === 'safety';
-      step.innerHTML = `<h3 style="margin:6px 0 4px">${K.esc(kinds[kind])}</h3>
-        ${safety ? '<p class="small" style="margin:0 0 8px"><b>In danger right now? Call 999.</b></p>' : ''}
+      K.$('h2', mm.el).textContent = kinds[kind];
+      step.innerHTML = `${safety ? '<p class="small" style="margin:0 0 8px"><b>In danger right now? Call 999.</b></p>' : ''}
         <label for="hd">${lost ? 'What did you leave, and where in the vehicle?' : 'What happened?'}</label>
         <textarea id="hd" rows="4" maxlength="1000" placeholder="${lost ? 'e.g. Black Samsung phone, back seat' : 'Add any details that will help us'}"></textarea>
         <p class="tiny faint" style="margin:6px 0 0">${lost ? 'We’ll contact your driver and arrange a way to get it back to you.' : 'The Flytte team reviews every report and replies here.'}</p>
-        <p class="error" role="alert"></p>
-        <button class="btn btn-primary btn-block btn-lg" data-send style="margin-top:10px">Send to Flytte</button>`;
-      const ta = K.$('#hd', step), err = K.$('.error', step), send = K.$('[data-send]', step);
+        <p class="error" role="alert"></p><button data-top="Send" data-send></button>`;
+      const ta = K.$('#hd', step), err = K.$('.error', step), send = mm.top(K.$('[data-send]', step));
       setTimeout(() => ta.focus({ preventScroll: true }), 580);
       send.onclick = async () => {
-        err.textContent = ''; send.disabled = true;
+        err.textContent = ''; const free = K.busy(send, 'Sending…');
         try {
           await K.api(`/trips/${t.id}/help`, { kind, details: ta.value.trim() });
-          step.innerHTML = `<div class="help-done">${K.ic('check')}<h3>Report sent</h3><p class="small muted">${lost ? 'We’ll contact your driver and update you here and by notification.' : 'The Flytte team will review it and reply here, usually within a few hours.'}</p>
-            <button class="btn btn-block" data-close>Done</button></div>`;
-          K.$('[data-close]', step).onclick = () => mm.close();
-        } catch (e) { err.textContent = e.message; send.disabled = false; }
+          step.innerHTML = `<div class="help-done">${K.ic('check')}<h3>Report sent</h3><p class="small muted">${lost ? 'We’ll contact your driver and update you here and by notification.' : 'The Flytte team will review it and reply here, usually within a few hours.'}</p></div>`;
+          K.$('h2', mm.el).textContent = 'Get help'; free(); send.textContent = 'Done'; send.onclick = mm.close; K.$('.pk-bar [data-close]', mm.el).style.visibility = 'hidden';
+        } catch (e) { err.textContent = e.message; free(); }
       };
     });
   }
@@ -1894,7 +1889,7 @@
       : pass ? '<p class="small muted" style="margin:6px 0 10px">Free to cancel with your Flytte Pass.</p>'
       : freeFor ? `<p class="small muted" style="margin:6px 0 10px">Free to cancel for ${freeFor} more minute${freeFor === 1 ? '' : 's'}.</p>` : '';
     const m = K.modal(`<h2>Cancel your ride?</h2><p class="muted">${t.driver ? `${name} is already on the way.` : `We’re still finding you a ${who(t)}.`}</p>${feeNote}${t.prepaid ? '<p class="small muted" style="margin:6px 0 10px">What you paid goes to your Flytte Wallet.</p>' : ''}
-      <button class="btn btn-danger btn-block btn-lg" id="yes">Yes, cancel</button><button class="btn btn-block" style="margin-top:8px" data-close>Keep my ride</button>`);
+      <button class="btn btn-danger btn-block btn-lg" id="yes">Yes, cancel</button><button class="btn btn-block" style="margin-top:8px" data-close>Keep my ride</button>`, { ask: true });
     K.$('#yes', m.el).onclick = async () => {
       try {
         const out = await K.api(`/trips/${t.id}/cancel`, { reason: 'rider' });
@@ -1978,7 +1973,7 @@
   }
   function openSafetySheet() {
     const t = S.trip;
-    const m = K.modal(`<h2>Safety</h2>
+    const m = K.modal(`<h2 data-done>Safety</h2>
       <button class="lrow" id="s-share"><span class="ic">${K.ic('share')}</span><span class="grow"><span class="t">Share trip status</span><span class="s" style="display:block">Family can follow your trip live</span></span></button>
       <button class="lrow" id="s-ec"><span class="ic">${K.ic('person')}</span><span class="grow"><span class="t">Emergency contact</span><span class="s" style="display:block">${S.user.emergencyContact ? K.esc(prettyPhone(S.user.emergencyContact)) : 'Add someone we can alert'}</span></span></button>
       <div class="card small" style="margin:12px 0">Your PIN makes sure you get on the right ${t.driver.vehicleType === 'car' ? 'car' : 'boda'}. Check the plate <b>${K.esc(t.driver.plate)}</b> before you board.</div>
@@ -1998,7 +1993,7 @@
           <a class="btn btn-danger btn-block btn-lg" href="tel:999">Call Police (999)</a>
           ${out.emergencyContact ? `<a class="btn btn-block" style="margin-top:8px" href="sms:${out.emergencyContact}?body=${encodeURIComponent('I need help. Follow my Flytte trip: ' + link)}">Text my emergency contact</a>` : ''}
           <button class="btn btn-block" style="margin-top:8px" id="sh">Share my live location</button>
-          <button class="btn btn-ghost btn-block" data-close>Close</button>`);
+          <button class="btn btn-block" data-close>Close</button>`, { ask: true });
         K.$('#sh', m.el).onclick = () => K.share(link, 'I need help. Follow my Flytte trip live');
       } catch (e) {
         // The alert didn't reach us: never pretend it did. Calling the police still works offline.
@@ -2008,7 +2003,7 @@
           <a class="btn btn-danger btn-block btn-lg" href="tel:999">Call Police (999)</a>
           <button class="btn btn-block" style="margin-top:8px" id="again">Try sending the alert again</button>
           <button class="btn btn-block" style="margin-top:8px" id="sh">Share my live trip</button>
-          <button class="btn btn-ghost btn-block" data-close>Close</button>`);
+          <button class="btn btn-block" data-close>Close</button>`, { ask: true });
         K.$('#again', m.el).onclick = () => { m.close(); send(lat, lng); };
         K.$('#sh', m.el).onclick = () => K.share(link, 'I need help. Follow my Flytte trip live');
       }
@@ -2046,7 +2041,7 @@
   async function loadUpcoming() { try { S.upcoming = await K.api('/trips/upcoming'); patchHome('up'); } catch {} }
   function cancelScheduled(id) {
     const m = K.modal(`<h2>Cancel scheduled ride?</h2><p class="muted">There’s no charge for cancelling a scheduled ride.</p>
-      <button class="btn btn-danger btn-block btn-lg" id="yes">Cancel ride</button><button class="btn btn-block" style="margin-top:8px" data-close>Keep it</button>`);
+      <button class="btn btn-danger btn-block btn-lg" id="yes">Cancel ride</button><button class="btn btn-block" style="margin-top:8px" data-close>Keep it</button>`, { ask: true });
     K.$('#yes', m.el).onclick = async () => { try { await K.api(`/trips/${id}/cancel`, {}); m.close(); K.toast('Scheduled ride cancelled'); loadUpcoming(); } catch (e) { K.toast(e.message); } };
   }
 
@@ -2266,7 +2261,7 @@
           <div id="spotSearch"></div>` : ''}
         <label for="em">Email for statements (optional)</label><input id="em" type="email" autocomplete="email" inputmode="email">
         <p class="error" id="err" role="alert"></p>
-        <button class="btn btn-primary btn-block btn-lg" type="submit">${shop ? 'Open shop account' : 'Create account'}</button>
+        <button data-top="Create" class="btn btn-primary btn-block btn-lg" type="submit">${shop ? 'Open shop account' : 'Create account'}</button>
         <p class="tiny faint" style="margin-top:8px">You’ll be the admin. Flytte gives new accounts a credit limit of ${K.ugx(300000)} to start with.</p>
       </form>`);
     if (shop) {
@@ -2436,7 +2431,7 @@
         if (req) await K.api(`/business/${c.id}/requests/${req.id}`, { status: 'sent', tripId: t.id }).catch(() => {});
         m.close();
         const ok = K.modal(`<div style="text-align:center"><div class="done-ic" aria-hidden="true">${K.ic('check')}</div><h2>Delivery booked</h2><p class="muted">We’re finding a rider. Give them this pickup code when they collect:</p><p class="biz-pin big">${K.esc(t.pin)}</p></div>
-          <button class="btn btn-primary btn-block btn-lg" id="wa">${K.ic('msg', 'sm')} Send the customer their live link</button><button class="btn btn-block" style="margin-top:8px" data-close>Done</button>`);
+          <button class="btn btn-primary btn-block btn-lg" id="wa">${K.ic('msg', 'sm')} Send the customer their live link</button><button class="btn btn-block" style="margin-top:8px" data-close>Done</button>`, { ask: true });
         K.$('#wa', ok.el).onclick = () => { notifyCustomer(c.id, t.id); ok.close(); };
         after && after();
       } catch (x) { err.textContent = x.message; btn.disabled = false; btn.textContent = 'Book delivery'; }
@@ -2449,7 +2444,7 @@
       <label for="ph">Phone number</label><input id="ph" type="tel" inputmode="tel" placeholder="0772 123456">
       ${shop ? '' : '<label for="bd">Monthly budget (UGX, 0 = no limit)</label><input id="bd" type="text" inputmode="numeric" data-money autocomplete="off" value="100,000">'}
       <label class="check-row"><input type="checkbox" id="ad"> Give admin access</label>
-      <p class="error" id="err" role="alert"></p><button class="btn btn-primary btn-block btn-lg" id="sv">Add</button>`);
+      <p class="error" id="err" role="alert"></p><button data-top="Add" class="btn btn-primary btn-block btn-lg" id="sv">Add</button>`);
     const live = K.live(m.el, { ph: K.rule.phone({ cc: myCc() }), bd: K.rule.money({ optional: true }) });
     K.$('#sv', m.el).onclick = async () => {
       if (!live.check()) return;
@@ -2458,7 +2453,7 @@
         m.close(); after();
         if (!out.invited) { K.toast(`${K.first(out.name)} added`); return; }
         const inv = K.modal(`<h2>Invite sent to the account</h2><p class="muted">${K.esc(K.prettyPhone(out.phone))} isn’t on Flytte yet. They’ll join ${K.esc(d.name)} as soon as they sign up with this number.</p>
-          <a class="btn btn-primary btn-block btn-lg" target="_blank" rel="noopener" href="${waLink(out.phone, out.text)}">${K.ic('msg', 'sm')} Send the invitation on WhatsApp</a><button class="btn btn-block" style="margin-top:8px" data-close>Done</button>`);
+          <a class="btn btn-primary btn-block btn-lg" target="_blank" rel="noopener" href="${waLink(out.phone, out.text)}">${K.ic('msg', 'sm')} Send the invitation on WhatsApp</a><button class="btn btn-block" style="margin-top:8px" data-close>Done</button>`, { ask: true });
         inv.el.querySelector('a').addEventListener('click', () => setTimeout(inv.close, 300));
       } catch (e) { K.$('#err', m.el).textContent = e.message; }
     };
@@ -2470,7 +2465,7 @@
       ${shop ? '' : `<label for="bd">Monthly budget (UGX, 0 = no limit)</label><input id="bd" type="text" inputmode="numeric" data-money autocomplete="off" value="${K.num(x.budget)}">`}
       <label class="check-row"><input type="checkbox" id="ad" ${x.role === 'admin' ? 'checked' : ''}> Admin (manages staff and pays statements)</label>
       <p class="error" id="err" role="alert"></p>
-      <button class="btn btn-primary btn-block btn-lg" id="sv">Save</button>
+      <button data-top="Save" id="sv">Save</button>
       <button class="btn btn-block ${x.active ? 'btn-danger-soft' : ''}" id="rm" style="margin-top:8px">${x.active ? 'Remove from account' : 'Add back'}</button>`);
     const save = async (body) => { try { await K.api(`/business/${d.id}/members/${x.userId}`, body, 'PATCH'); m.close(); after(); } catch (e) { K.$('#err', m.el).textContent = e.message; } };
     const live = K.live(m.el, { bd: K.rule.money({ optional: true }) });
@@ -2483,7 +2478,7 @@
       <label for="cn">Name</label><input id="cn" value="${K.esc(d.name)}">
       <label for="em">Email for statements</label><input id="em" type="email" value="${K.esc(d.email || '')}">
       ${d.kind === 'merchant' ? `<label>Shop location</label><div class="biz-spot" id="spot">${K.esc(d.shop ? d.shop.address : 'Not set')}</div><div id="spotSearch"></div>` : ''}
-      <p class="error" id="err" role="alert"></p><button class="btn btn-primary btn-block btn-lg" id="sv">Save</button>`);
+      <p class="error" id="err" role="alert"></p><button data-top="Save" id="sv">Save</button>`);
     if (d.kind === 'merchant') placePicker(K.$('#spotSearch', m.el), 'Search to move your shop', (p) => { spot = p; K.$('#spot', m.el).textContent = p.address; }, d.shop);
     K.$('#sv', m.el).onclick = async () => {
       try { await K.api(`/business/${d.id}`, { name: K.$('#cn', m.el).value, email: K.$('#em', m.el).value, ...(spot ? { shop: spot } : {}) }, 'PATCH'); m.close(); loadBiz(); after(); } catch (e) { K.$('#err', m.el).textContent = e.message; }
@@ -2501,7 +2496,7 @@
     const m = K.modal(`<h2>Top up ${K.esc(d.name)}</h2><p class="small muted">${d.kind === 'merchant' ? 'Deliveries' : 'Staff rides'} are paid from the company wallet. Wallet now: <b>${K.ugx(d.wallet)}</b></p>
       <div class="chips">${[50000, 100000, 200000, 500000].map((a) => `<button class="chip" data-amt="${a}">${K.ugx(a)}</button>`).join('')}</div>
       <label for="ta">Amount (UGX)</label><input id="ta" type="text" inputmode="numeric" data-money autocomplete="off" value="100,000">
-      <p class="error" id="err"></p><button class="btn btn-primary btn-block btn-lg" id="go">Continue</button>`);
+      <p class="error" id="err"></p><button data-top="Next" id="go">Next</button>`);
     m.el.querySelectorAll('[data-amt]').forEach((b) => b.onclick = () => { K.fill(K.$('#ta', m.el), b.dataset.amt); });
     const live = K.live(m.el, { ta: K.rule.money({ min: 1000 }) });
     K.$('#go', m.el).onclick = async () => {
@@ -2518,7 +2513,7 @@
     const m = K.modal(`<h2>Ride rules</h2><p class="small muted">What your staff can book on the company account.</p>
       <h3 class="set-h">Ride types allowed</h3><div class="set-card list">${types.map((x) => `<label class="set-row check-row" style="margin:0"><input type="checkbox" data-t="${x.id}" ${on.has(x.id) ? 'checked' : ''}><span class="grow"><b>${K.esc(svcName(x.id))}</b></span></label>`).join('')}</div>
       <div class="set-card list" style="margin-top:12px"><label class="set-row check-row" style="margin:0"><input type="checkbox" id="rr" ${d.requireReason ? 'checked' : ''}><span class="grow"><b>Ask for a trip reason</b><small>e.g. “Client meeting”. It shows on the statement.</small></span></label></div>
-      <p class="error" id="err"></p><button class="btn btn-primary btn-block btn-lg" id="sv">Save rules</button>`);
+      <p class="error" id="err"></p><button data-top="Save" class="btn btn-primary btn-block btn-lg" id="sv">Save rules</button>`);
     K.$('#sv', m.el).onclick = async () => {
       const list = [...m.el.querySelectorAll('[data-t]')].filter((x) => x.checked).map((x) => x.dataset.t);
       try { await K.api(`/business/${d.id}`, { allowedServices: list, requireReason: K.$('#rr', m.el).checked }, 'PATCH'); m.close(); K.toast('Rules saved'); loadBiz(); after(); }
@@ -2586,8 +2581,8 @@
       sp.body.querySelectorAll('[data-plan]').forEach((card) => card.querySelectorAll('[data-pa]').forEach((b) => b.onclick = async () => {
         const id = +card.dataset.plan, a = b.dataset.pa;
         const body = { pause: { active: false }, resume: { active: true }, driver: { newDriver: true }, code: { newCode: true } }[a];
-        if (a === 'driver' && !confirm('Find a different usual driver from the next ride?')) return;
-        if (a === 'code' && !confirm('Make a new handover code? Send the new one to the school.')) return;
+        if (a === 'driver' && !(await K.ask('Change driver?', 'Find a different usual driver from the next ride?', 'Change driver'))) return;
+        if (a === 'code' && !(await K.ask('New code?', 'Make a new handover code? Send the new one to the school.', 'New code'))) return;
         try { const p = await K.api(`/school/plans/${id}`, body, 'PATCH'); S.plans = S.plans.map((x) => (x.id === id ? p : x)); draw(); K.toast({ pause: 'School run paused', resume: 'School run back on', driver: 'We’ll match a new driver on the next ride', code: 'New code made. Send it to the school.' }[a]); }
         catch (e) { K.toast(e.message); }
       }));
@@ -2609,7 +2604,7 @@
       <label for="cp">Their phone (to get the handover code)</label><input id="cp" type="tel" inputmode="tel" placeholder="0772 123456">
       <label>Pay with</label><div class="chips" id="pay"><button type="button" class="chip on" data-p="cash" aria-pressed="true">Cash</button><button type="button" class="chip" data-p="wallet" aria-pressed="false">Flytte Wallet</button></div>
       <p class="error" id="err" role="alert"></p>
-      <button class="btn btn-primary btn-block btn-lg" id="sv">Set up school run</button>`);
+      <button data-top="Save" class="btn btn-primary btn-block btn-lg" id="sv">Set up school run</button>`);
     let pay = 'cash';
     const live = K.live(m.el, { ch: K.rule.text('Enter your child’s name.', 2), cp: K.rule.phone({ optional: true, cc: myCc() }) });
     placePicker(K.$('#hmS', m.el), 'Search for home', (p) => { home = p; K.$('#hm', m.el).textContent = p.address; });
@@ -2623,7 +2618,7 @@
         const p = await K.api('/school/plans', { child: K.$('#ch', m.el).value, home, school: sch, days: [...days], morning: K.$('#mo', m.el).value || null, afternoon: K.$('#af', m.el).value || null, contactName: K.$('#cn', m.el).value, contactPhone: K.$('#cp', m.el).value || undefined, payment: pay });
         m.close(); done(p);
         const ok = K.modal(`<div style="text-align:center"><div class="done-ic" aria-hidden="true">${K.ic('check')}</div><h2>${K.esc(p.child)}’s school run is set</h2><p class="muted">Give the school this handover code. The driver must get it from them at the gate.</p><p class="biz-pin big">${K.esc(p.handoverCode)}</p></div>
-          <a class="btn btn-primary btn-block btn-lg" target="_blank" rel="noopener" href="${p.contact && p.contact.phone ? waLink(p.contact.phone, schoolMsg(p)) : 'https://wa.me/?text=' + encodeURIComponent(schoolMsg(p))}">${K.ic('msg', 'sm')} Send it to the school on WhatsApp</a><button class="btn btn-block" style="margin-top:8px" data-close>Done</button>`);
+          <a class="btn btn-primary btn-block btn-lg" target="_blank" rel="noopener" href="${p.contact && p.contact.phone ? waLink(p.contact.phone, schoolMsg(p)) : 'https://wa.me/?text=' + encodeURIComponent(schoolMsg(p))}">${K.ic('msg', 'sm')} Send it to the school on WhatsApp</a><button class="btn btn-block" style="margin-top:8px" data-close>Done</button>`, { ask: true });
         ok.el.querySelector('a').addEventListener('click', () => setTimeout(ok.close, 300));
       } catch (e) { K.$('#err', m.el).textContent = e.message; btn.disabled = false; }
     };
@@ -2871,7 +2866,7 @@
   function changePassword() {
     const m = K.modal(`<h2>Change password</h2><form id="wf"><label for="cur">Current password</label><input id="cur" type="password" autocomplete="current-password">
       <label for="nw">New password</label><input id="nw" type="password" autocomplete="new-password" minlength="6" placeholder="At least 6 characters">
-      <p class="error" id="err" role="alert"></p><button class="btn btn-primary btn-block btn-lg" type="submit">Change password</button></form>`);
+      <p class="error" id="err" role="alert"></p><button data-top="Save" class="btn btn-primary btn-block btn-lg" type="submit">Change password</button></form>`);
     K.$('#wf', m.el).onsubmit = async (e) => {
       e.preventDefault();
       try { await K.api('/me/password', { current: K.$('#cur', m.el).value, next: K.$('#nw', m.el).value }); m.close(); K.toast('Password changed'); }
@@ -2915,7 +2910,7 @@
       <p class="night-how ${auto ? 'ok' : ''}" id="nightHow">${K.ic(auto ? 'check' : 'msg', 'sm')}<span>${auto ? 'Texts go automatically by SMS.' : 'Texts aren’t switched on yet. When a night trip starts, Flytte tells you straight away and you send it on WhatsApp with one tap.'}</span></p>
       <div class="set-card list" style="margin:12px 0"><button class="set-row" id="on" role="switch" aria-checked="${ns.on}"><span class="grow"><b>Share automatically</b></span><span class="set-switch${ns.on ? ' on' : ''}" aria-hidden="true"><i></i></span></button></div>
       <label for="fr">From</label><select id="fr">${['19:00', '20:00', '21:00', '22:00', '23:00'].map((t) => `<option ${t === ns.from ? 'selected' : ''}>${t}</option>`).join('')}</select>
-      <p class="tiny muted">Until 5 am, Kampala time. Once per trip.</p><button class="btn btn-primary btn-block btn-lg" id="sv">Save</button>`);
+      <p class="tiny muted">Until 5 am, Kampala time. Once per trip.</p><button data-top="Save" id="sv">Save</button>`);
     let on = ns.on;
     K.$('#on', m.el).onclick = (e) => { on = !on; const b = e.currentTarget; b.setAttribute('aria-checked', on); b.querySelector('.set-switch').classList.toggle('on', on); };
     K.$('#sv', m.el).onclick = async () => {
@@ -3005,7 +3000,7 @@
     K.$('[data-a="msg"]', sp.body).onclick = () => {
       const m = K.modal(`<h2>Write to us</h2><p class="small muted">The Flytte team reads every message and replies by phone or in the app.</p>
         <textarea id="hm" rows="5" maxlength="1000" placeholder="How can we help?"></textarea><p class="error" id="err"></p>
-        <button class="btn btn-primary btn-block btn-lg" id="sv">Send</button>`);
+        <button data-top="Send" id="sv">Send</button>`);
       K.$('#sv', m.el).onclick = async () => {
         try { await K.api('/support/message', { message: K.$('#hm', m.el).value }); m.close(); K.toast('Sent. We’ll get back to you soon.', 4000); }
         catch (e) { K.$('#err', m.el).textContent = e.message; }
@@ -3025,7 +3020,7 @@
     const m = K.modal(`<h2>Rate Flytte</h2><p class="small muted">How is Flytte working for you?</p>
       <div class="stars" role="radiogroup" aria-label="Rate Flytte">${[1, 2, 3, 4, 5].map((n) => `<button data-n="${n}" role="radio" aria-checked="false" aria-label="${n} star${n > 1 ? 's' : ''}">★</button>`).join('')}</div>
       <textarea id="nt" rows="3" maxlength="500" placeholder="What should we do better? (optional)"></textarea>
-      <button class="btn btn-primary btn-block btn-lg" id="send" disabled>Send</button>`);
+      <button data-top="Send" class="btn btn-primary btn-block btn-lg" id="send" disabled>Send</button>`);
     m.el.querySelectorAll('[data-n]').forEach((b) => b.onclick = () => {
       stars = +b.dataset.n; K.$('#send', m.el).disabled = false;
       m.el.querySelectorAll('[data-n]').forEach((x) => { x.classList.toggle('on', +x.dataset.n <= stars); x.setAttribute('aria-checked', String(+x.dataset.n === stars)); });
@@ -3049,15 +3044,15 @@
     const u = S.user;
     const apply = (nu) => { if (nu) { Object.assign(S.user, nu); const sess = K.session.get(); if (sess) { sess.user = { ...sess.user, ...nu }; K.session.set(sess); } } };
     if (!(u.email && u.emailVerified)) {
-      const m = K.modal('<div class="email-modal" data-host></div>');
+      const m = K.modal('<h2 data-done="no">Email</h2><div class="email-modal" data-host></div>');
       K.emailFlow(K.$('[data-host]', m.el), { current: u.email || '', onDone: (nu) => { apply(nu); m.close(); after && after(); } });
       return;
     }
-    const m = K.modal(`<div class="email-modal"><h2>Email</h2>
-      <p class="small muted" style="margin:0 0 12px">${K.esc(u.email)} · Confirmed</p>
+    const m = K.modal(`<h2 data-done>Email</h2><div class="email-modal">
+      <p class="small muted">${K.esc(u.email)} · Confirmed</p>
       <div class="set-card list"><button class="set-row" id="rcpt" role="switch" aria-checked="${u.emailReceipts}"><span class="grow"><b>Trip receipts</b><small>Emailed a few minutes after each paid trip</small></span><span class="set-switch${u.emailReceipts ? ' on' : ''}" aria-hidden="true"><i></i></span></button></div>
-      <button class="btn btn-block" id="chg" style="margin-top:14px">Change email</button>
-      <button class="btn btn-ghost btn-block" id="rm" style="color:var(--stop)">Remove email</button></div>`);
+      <button class="btn btn-block" id="chg">Change email</button>
+      <button class="btn btn-block red" id="rm">Remove email</button></div>`);
     K.$('#rcpt', m.el).onclick = async () => {
       try { const out = await K.api('/me/email/settings', { receipts: !S.user.emailReceipts }); apply(out.user); m.close(); setTimeout(() => openEmail(after), 280); after && after(); }
       catch (e) { K.toast(e.message); }
@@ -3072,7 +3067,7 @@
   // The number payment requests go to when a trip ends.
   function changeMomo(after) {
     const m = K.modal(`<h2>Mobile Money number</h2><p class="small muted">Payment requests go to this number when your trip ends.</p>${K.momoField('mmNum')}
-      <p class="error" id="err" role="alert"></p><button class="btn btn-primary btn-block btn-lg" id="sv">Save number</button>`);
+      <p class="error" id="err" role="alert"></p><button data-top="Save" class="btn btn-primary btn-block btn-lg" id="sv">Save number</button>`);
     const field = K.bindMomoField(m.el, 'mmNum', myMomo());
     K.$('#sv', m.el).onclick = async () => {
       const v = field.value(); if (!v) return;
@@ -3128,7 +3123,7 @@
       });
       const add = K.$('#addPl', sp.body);
       if (add) add.onclick = () => {
-        const m = K.modal(`<h2>Name this place</h2><form id="lf"><input id="lb" maxlength="30" placeholder="e.g. Mum’s place" aria-label="Place name"><p class="error" id="err"></p><button class="btn btn-primary btn-block btn-lg" type="submit">Next: find it</button></form>`);
+        const m = K.modal(`<h2>Name this place</h2><form id="lf"><input id="lb" maxlength="30" placeholder="e.g. Mum’s place" aria-label="Place name"><p class="error" id="err"></p><button data-top="Next" class="btn btn-primary btn-block btn-lg" type="submit">Next: find it</button></form>`);
         K.$('#lb', m.el).focus();
         K.$('#lf', m.el).onsubmit = (e) => {
           e.preventDefault();
@@ -3241,7 +3236,7 @@
       <p class="muted small">If you press SOS during a trip, we’ll help you alert this person with your live location.</p>
       <label for="ec">Phone number</label><input id="ec" type="tel" placeholder="0772 123456" value="${K.esc(prettyPhone(S.user.emergencyContact || ''))}">
       <p class="error" id="err"></p>
-      <button class="btn btn-primary btn-block btn-lg" id="save">Save</button>`);
+      <button data-top="Save" class="btn btn-primary btn-block btn-lg" id="save">Save</button>`);
     const live = K.live(m.el, { ec: K.rule.phone({ optional: true, cc: myCc() }) });
     K.$('#save', m.el).onclick = async () => {
       if (!live.check()) return;
