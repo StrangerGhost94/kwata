@@ -38,6 +38,7 @@ const PERMS = {
   'business.view': ALL,
   'business.manage': ['super', 'finance'],
   staff: ['super'],                           // staff accounts and the audit log
+  company: ['super'],                         // Flytte's own money, freezing payouts, security, system
 };
 const SUPPORT_REFUND_MAX = 20000;
 const roleOf = (u) => (u && u.role === 'admin' ? (ROLES[u.staff_role] ? u.staff_role : 'support') : null);
@@ -173,12 +174,37 @@ function scrub(v, depth = 0) {
   for (const [k, x] of Object.entries(v)) out[k] = HIDE.test(k) ? '(hidden)' : scrub(x, depth + 1);
   return out;
 }
+// Each line carries a keyed fingerprint of itself and the line before it, so a line changed or removed in the
+// database shows up (checkLog). Lines are written one at a time, holding the audit_head row.
+const lineHash = (prev, x) => crypto.createHmac('sha256', keyOf()).update(JSON.stringify([prev, x.staff_id, x.staff_name, x.staff_role, x.action, x.target, x.detail, x.ip, new Date(x.created_at).toISOString()])).digest('hex');
 async function audit({ user, action, target, detail, ip }) {
+  const x = { staff_id: user ? user.id : null, staff_name: user ? user.name : null, staff_role: user ? roleOf(user) : null, action: String(action).slice(0, 120), target: target ? String(target).slice(0, 120) : null,
+    detail: detail == null ? null : JSON.stringify(scrub(detail)).slice(0, 4000), ip: ip || null };
   try {
-    await db.query('INSERT INTO admin_audit(staff_id, staff_name, staff_role, action, target, detail, ip) VALUES ($1,$2,$3,$4,$5,$6,$7)',
-      [user ? user.id : null, user ? user.name : null, user ? roleOf(user) : null, String(action).slice(0, 120), target ? String(target).slice(0, 120) : null,
-        detail == null ? null : JSON.stringify(scrub(detail)).slice(0, 4000), ip || null]);
+    await db.tx(async (t) => {
+      const head = await t.one('SELECT * FROM audit_head WHERE id = 1 FOR UPDATE');
+      x.created_at = new Date();
+      const hash = lineHash(head.hash, x);
+      const row = await t.one('INSERT INTO admin_audit(staff_id, staff_name, staff_role, action, target, detail, ip, created_at, hash) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id',
+        [x.staff_id, x.staff_name, x.staff_role, x.action, x.target, x.detail, x.ip, x.created_at, hash]);
+      await t.query('UPDATE audit_head SET first_id = COALESCE(first_id, $1), last_id = $1, lines = lines + 1, hash = $2 WHERE id = 1', [row.id, hash]);
+    });
   } catch (e) { console.error('audit log:', e.message); }
+}
+// Read the whole log again: is every line still as it was written, with none missing?
+async function checkLog() {
+  const head = await db.one('SELECT * FROM audit_head WHERE id = 1');
+  if (!head || !head.lines) return { ok: true, lines: 0 };
+  let prev = '', at = head.first_id - 1, n = 0;
+  while (at < head.last_id) {
+    const { rows } = await db.query('SELECT * FROM admin_audit WHERE id > $1 AND id <= $2 ORDER BY id LIMIT 2000', [at, head.last_id]);
+    if (!rows.length) break;
+    for (const x of rows) {
+      if (!x.hash || x.hash !== lineHash(prev, x)) return { ok: false, lines: n, badId: x.id, at: x.created_at };
+      prev = x.hash; at = x.id; n++;
+    }
+  }
+  return prev === head.hash && n === head.lines ? { ok: true, lines: n } : { ok: false, lines: n, missing: head.lines - n };
 }
 
 // Plain-English names for admin actions in the log, by method and route.
@@ -207,6 +233,18 @@ const ACTIONS = [
   [/^POST \/admin\/issues\/(\d+)$/, 'Replied to a customer report', 'issue'],
   [/^POST \/admin\/withdrawals\/(\d+)$/, 'Handled a driver cash out', 'withdrawal'],
   [/^POST \/admin\/payments\/([^/]+)\/recheck$/, 'Asked Relworx about a payment', 'payment'],
+  [/^POST \/admin\/company\/withdraw$/, 'Asked to withdraw company money'],
+  [/^POST \/admin\/company\/record$/, 'Recorded a bank withdrawal'],
+  [/^POST \/admin\/company\/withdrawals\/(\d+)\/cancel$/, 'Cancelled a company withdrawal', 'company withdrawal'],
+  [/^POST \/admin\/company\/withdrawals\/(\d+)\/check$/, 'Checked a company withdrawal', 'company withdrawal'],
+  [/^POST \/admin\/company\/withdrawals\/(\d+)\/settle$/, 'Settled a company withdrawal by hand', 'company withdrawal'],
+  [/^POST \/admin\/company\/name$/, 'Checked whose number it is'],
+  [/^POST \/admin\/company\/accounts$/, 'Added a company account'],
+  [/^POST \/admin\/company\/accounts\/(\d+)\/remove$/, 'Removed a company account', 'company account'],
+  [/^POST \/admin\/company\/limit$/, 'Changed the daily withdrawal limit'],
+  [/^POST \/admin\/company\/freeze$/, 'Froze all money going out'],
+  [/^POST \/admin\/company\/unfreeze$/, 'Let money go out again'],
+  [/^POST \/admin\/security\/sessions\/[^/]+\/end$/, 'Signed a staff device out'],
   [/^GET \/admin\/export\/([a-z]+)$/, 'Downloaded an export', 'export'],
   [/^POST \/admin\/staff$/, 'Added staff'],
   [/^POST \/admin\/staff\/bulk$/, 'Uploaded a staff list'],
@@ -222,7 +260,7 @@ function auditTrail(req, res, next) {
     if (res.statusCode >= 400 || !req.user) return;
     const m = hit && key.match(hit[0]);
     const target = hit && hit[2] && m && m[1] ? `${hit[2]} ${m[1]}` : null;
-    const detail = { ...(req.method === 'GET' ? req.query : req.body || {}), ...(req.auditExtra || {}) };
+    const detail = req.auditOnly || { ...(req.method === 'GET' ? req.query : req.body || {}), ...(req.auditExtra || {}) };
     audit({ user: req.user, action: hit ? hit[1] : key, target, detail: Object.keys(detail).length ? detail : null, ip: req.ip });
   });
   next();
@@ -231,5 +269,5 @@ function auditTrail(req, res, next) {
 module.exports = {
   ROLES, PERMS, SUPPORT_REFUND_MAX, INVITE_HOURS, DEV_TOTP_SECRET,
   roleOf, can, permsOf, need, totp, matchStep, b32encode, seal, unseal, checkCode, backupLeft, startSetup, finishSetup,
-  newBackupCodes, createInvite, findInvite, hashInvite, audit, auditTrail, scrub,
+  newBackupCodes, createInvite, findInvite, hashInvite, audit, checkLog, auditTrail, scrub,
 };

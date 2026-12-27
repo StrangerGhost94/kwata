@@ -1,13 +1,15 @@
 // Flytte admin console
 (function () {
   const root = document.getElementById('root');
-  // Each section and the staff permission it needs (src/staff.js). Staff only see what their role allows.
-  const ALL_TABS = [['overview', 'Overview', 'view'], ['performance', 'Performance', 'performance'], ['find', 'Find', 'view'], ['drivers', 'Drivers', 'drivers.view'], ['checks', 'Photo & plate checks', 'drivers.manage'], ['driverRules', 'Driver rules', 'settings.view'],
-    ['riders', 'Riders', 'riders.view'], ['trips', 'Trips', 'trips.view'], ['pricing', 'Pricing', 'settings.view'], ['promos', 'Promotions', 'settings.view'], ['companies', 'Business', 'business.view'],
-    ['help', 'Customer help', 'help'], ['safety', 'Safety', 'help'], ['payouts', 'Payouts', 'money'], ['money', 'Payments', 'money'], ['exports', 'Reports & exports', 'export'],
-    ['staff', 'Staff', 'staff'], ['audit', 'Audit log', 'staff']];
-  const ICON = { overview: 'chart', performance: 'chart', find: 'search', drivers: 'idcard', checks: 'camera', trips: 'list', help: 'help', riders: 'person', payouts: 'cash', safety: 'shield', driverRules: 'settings', pricing: 'tag', promos: 'gift', companies: 'work', money: 'wallet', exports: 'receipt', staff: 'person', audit: 'lock' };
-  let me = null, perms = [], TABS = [], MTABS = [], MORE = [];
+  // The sections, in groups, and the staff permission each needs (src/staff.js). Staff only see what their role allows.
+  const GROUPS = [['', [['overview', 'Home', 'view', 'home'], ['find', 'Find', 'view', 'search']]],
+    ['Trips', [['trips', 'Trips', 'trips.view', 'nav'], ['help', 'Customer help', 'help', 'help'], ['safety', 'Safety', 'help', 'shield']]],
+    ['People', [['drivers', 'Drivers', 'drivers.view', 'idcard'], ['checks', 'Photo and plate checks', 'drivers.manage', 'camera'], ['riders', 'Riders', 'riders.view', 'person'], ['companies', 'Business accounts', 'business.view', 'work']]],
+    ['Money', [['company', 'Company money', 'company', 'wallet'], ['payouts', 'Driver cash outs', 'money', 'cash'], ['money', 'Payments', 'money', 'momo'], ['performance', 'Performance', 'performance', 'chart'], ['exports', 'Reports', 'export', 'receipt']]],
+    ['Settings', [['pricing', 'Pricing', 'settings.view', 'tag'], ['promos', 'Promotions', 'settings.view', 'gift'], ['driverRules', 'Driver rules', 'settings.view', 'settings']]],
+    ['Control', [['staff', 'Staff', 'staff', 'user'], ['security', 'Security', 'company', 'lock'], ['system', 'System', 'company', 'bolt'], ['audit', 'Audit log', 'staff', 'list']]]];
+  const ALL_TABS = GROUPS.flatMap(([, t]) => t), SHORT = { checks: 'Checks', company: 'Money', help: 'Help' };
+  let me = null, perms = [], TABS = [], MTABS = [], MORE = [], extra = null, codesLeft = null;
   const can = (p) => perms.includes(p);
   let fitRaf = 0;
   let tab = location.hash.slice(1) || 'overview';
@@ -22,17 +24,18 @@
     me = meOut.user; perms = me.perms || [];
     if (me.role !== 'admin') { K.session.clear(); return signIn('This account isn’t a Flytte staff account.'); }
     TABS = ALL_TABS.filter(([, , p]) => can(p)).map(([id, n]) => [id, n]);
-    const mob = ['overview', 'drivers', 'checks', 'trips', 'help'].filter((id) => TABS.some(([t]) => t === id)).slice(0, 4);
-    MTABS = [...mob.map((id) => [id, (TABS.find(([t]) => t === id) || [])[1].replace('Photo & plate checks', 'Checks'), ICON[id]]), ['more', 'More', 'menu']];
-    MORE = TABS.filter(([id]) => !mob.includes(id)).map(([id, n]) => [id, n, ICON[id] || 'list']);
+    const mob = ['overview', 'drivers', 'trips', 'company', 'help', 'checks'].filter((id) => TABS.some(([t]) => t === id)).slice(0, 4);
+    MTABS = [...mob.map((id) => { const t = ALL_TABS.find(([x]) => x === id); return [id, SHORT[id] || t[1], t[3]]; }), ['more', 'More', 'menu']];
+    MORE = TABS.filter(([id]) => !mob.includes(id)).map(([id]) => id);
+    codesLeft = meOut.backupLeft;
+    extra = FlytteAdmin({ can, me, form, go: (id) => { tab = id; location.hash = id; show(); }, tidy: { busy: busyBtn, codes: newCodes }, counts: refreshCounts, night: nightShareBlock,
+      live: { stats: () => stats, start: startLive } });
     if (!TABS.some(([id]) => id === tab)) tab = 'overview';
     watchIdle();
     root.innerHTML = `<div class="shell"><nav class="side" aria-label="Admin sections">
       <div class="logo" style="display:flex;align-items:center;gap:8px"><svg class="fl-mark" width="13.8" height="26" viewBox="0 0 76.82 145.05" aria-hidden="true"><path class="f1" fill="#073B42" d="M76.82 0V21.29C76.82 27.37 73.58 32.99 68.31 36.03L26.95 59.91C23.05 62.16 7.5 68.5 0 86.42V57.23C0 49.27 4.25 41.9 11.15 37.92L26.95 28.8Z"/><path class="f2" fill="#0E6E73" d="M68.7 52.48V72.14C68.7 79.23 64.92 85.78 58.78 89.33L38.18 101.22C31.23 105.24 26.95 112.65 26.95 120.68V145.05H0V116.04C0 101.26 7.89 87.6 20.69 80.2L26.95 76.59Z"/></svg><span class="fl-word">flytte</span></div>
-      ${TABS.map(([id, n]) => `<button data-t="${id}">${n}<span class="count hidden" id="c-${id}"></span></button>`).join('')}
-      <div class="who"><b>${K.esc(me.name)}</b><span>${K.esc(me.roleName || '')}</span>${meOut.backupLeft != null && meOut.backupLeft < 3 ? `<span class="warn">${meOut.backupLeft} backup code${meOut.backupLeft === 1 ? '' : 's'} left.</span>` : ''}
-        <button class="link-btn" id="newCodes" style="color:rgba(255,255,255,.8);font-size:.8rem;padding:4px 0">New backup codes</button></div>
-      <button id="out">Sign out</button></nav>
+      ${GROUPS.map(([name, tabs]) => { const mine = tabs.filter(([, , p]) => can(p)); return mine.length ? `${name ? `<h2>${name}</h2>` : ''}${mine.map(([id, n, , ic]) => `<button data-t="${id}">${K.ic(ic)}<span class="grow">${n}</span><span class="count hidden" id="c-${id}"></span></button>`).join('')}` : ''; }).join('')}
+      <button class="who" id="meBtn"><span class="who-i">${K.esc((me.name || '?').trim()[0] || '?').toUpperCase()}</span><span class="grow"><b>${K.esc(me.name)}</b><small>${K.esc(me.roleName || '')}</small></span>${K.ic('chev', 'sm')}</button></nav>
       <header class="m-top"><svg class="fl-mark" width="11.7" height="22" viewBox="0 0 76.82 145.05" aria-hidden="true"><path class="f1" fill="#073B42" d="M76.82 0V21.29C76.82 27.37 73.58 32.99 68.31 36.03L26.95 59.91C23.05 62.16 7.5 68.5 0 86.42V57.23C0 49.27 4.25 41.9 11.15 37.92L26.95 28.8Z"/><path class="f2" fill="#0E6E73" d="M68.7 52.48V72.14C68.7 79.23 64.92 85.78 58.78 89.33L38.18 101.22C31.23 105.24 26.95 112.65 26.95 120.68V145.05H0V116.04C0 101.26 7.89 87.6 20.69 80.2L26.95 76.59Z"/></svg>
         <b>Flytte <span>Admin</span></b><a class="m-sos hidden" id="m-sos" href="#safety">SOS</a></header>
       <main id="main"></main>
@@ -40,22 +43,13 @@
     root.querySelectorAll('[data-t]').forEach((b) => b.onclick = () => { tab = b.dataset.t; location.hash = tab; show(); });
     root.querySelectorAll('[data-mt]').forEach((b) => b.onclick = () => { K.haptic && K.haptic(); if (b.dataset.mt === 'more') return moreSheet(); tab = b.dataset.mt; location.hash = tab; show(); });
     new MutationObserver(() => { cancelAnimationFrame(fitRaf); fitRaf = requestAnimationFrame(() => fitPhone(K.$('#main'))); }).observe(K.$('#main'), { childList: true, subtree: true });
-    K.$('#out').onclick = () => staffLogout();
-    K.$('#newCodes').onclick = () => form('New backup codes', [['code', 'Current code from your authenticator app', '']], 'Make new codes', async (v) => {
-      const out = await K.api('/me/staff/backup-codes', { code: v.code });
-      const text = 'Flytte Admin backup codes (each works once)\n' + out.backupCodes.join('\n') + '\n';
-      const m2 = K.modal(`<h2>Your new backup codes</h2><p class="small muted">Your old backup codes no longer work. Each of these signs you in once if you lose your phone. Keep them private.</p>
-        <div class="backup-codes">${out.backupCodes.map((c) => `<code>${K.esc(c)}</code>`).join('')}</div>
-        <div class="row" style="gap:8px;margin-top:12px"><button class="btn fill" id="c1">Copy</button><button class="btn fill" id="c2">Download</button></div><button class="btn btn-block" data-close style="margin-top:10px">Done</button>`);
-      K.$('#c1', m2.el).onclick = () => copy(text, 'Backup codes copied');
-      K.$('#c2', m2.el).onclick = () => download('flytte-backup-codes.txt', text, 'text/plain');
-    }, 'Your old backup codes stop working.');
+    K.$('#meBtn').onclick = meSheet;
     sock = K.socket(K.token());
-    sock.on('admin:sos', (a) => { K.toast(`🚨 SOS from ${a.user} on trip #${a.tripId}`, 10000); beep(); refreshCounts(); if (tab === 'safety' || tab === 'overview') show(); });
+    sock.on('admin:sos', (a) => { K.toast(`SOS from ${a.user} on trip #${a.tripId}`, 10000); beep(); refreshCounts(); if (tab === 'safety' || tab === 'overview') show(); });
     sock.on('admin:new_driver', (d) => { K.toast(d.ready ? `${d.name} sent every document. Ready to check.` : `New driver signed up: ${d.name}`); refreshCounts(); });
     sock.on('admin:withdrawal', () => refreshCounts());
     sock.on('admin:change', (c) => { K.toast(`${c.name} sent a new ${c.kind === 'photo' ? 'profile photo' : 'vehicle / number plate'} to check`); refreshCounts(); if (tab === 'checks') show(); });
-    sock.on('admin:report', (r) => { K.toast(`⚠️ ${r.label}: ${r.driver} (trip #${r.tripId})${r.paused ? ' · driver paused automatically' : ''}`, 10000); beep(); refreshCounts(); if (tab === 'checks') show(); });
+    sock.on('admin:report', (r) => { K.toast(`${r.label}: ${r.driver} (trip #${r.tripId})${r.paused ? ' · driver paused automatically' : ''}`, 10000); beep(); refreshCounts(); if (tab === 'checks') show(); });
     sock.on('admin:trip', () => { if (tab === 'overview') loadLive(); });
     sock.on('admin:issue', (i) => { K.toast(`New ${i.role} report: ${i.label} (trip #${i.tripId})`, 8000); refreshCounts(); if (tab === 'help') show(); });
     await refreshCounts();
@@ -67,7 +61,7 @@
     const set = (id, n) => { for (const el of [K.$('#c-' + id), K.$('#m-' + id)]) if (el) { el.textContent = n > 99 ? '99+' : n; el.classList.toggle('hidden', !n); } };
     set('drivers', stats.pendingDrivers); set('safety', stats.openSos); set('help', stats.openIssues); set('payouts', stats.pendingWithdrawals);
     set('checks', (stats.pendingChanges || 0) + (stats.openReports || 0));
-    set('more', (stats.openSos || 0) + (stats.pendingWithdrawals || 0) + (stats.openIssues || 0));
+    const n = moreCounts(); set('more', MORE.reduce((a, id) => a + (n[id] || 0), 0));
     const sos = K.$('#m-sos'); if (sos) { sos.textContent = `SOS ${stats.openSos}`; sos.classList.toggle('hidden', !stats.openSos); }
   }
 
@@ -79,7 +73,7 @@
     window.scrollTo(0, 0);
     const main = K.$('#main');
     main.innerHTML = K.skeleton('title-list', 5);
-    ({ overview, performance: performanceTab, find, drivers, checks, driverRules, riders, trips, pricing, promos, companies, help, safety, payouts, money, exports, staff: staffTab, audit }[tab] || overview)(main).then(() => viewOnly(main)).catch((e) => { main.innerHTML = `<p class="error">${K.esc(e.message)}</p>`; });
+    ({ ...extra, overview: extra.home, performance: performanceTab, find, drivers, checks, driverRules, riders, trips, pricing, promos, companies, help, safety, payouts, money, exports, staff: staffTab, audit }[tab] || extra.home)(main).then(() => viewOnly(main)).catch((e) => { main.innerHTML = `<p class="error">${K.esc(e.message)}</p>`; });
   }
 
   // Settings and business accounts are read-only for staff whose role can't change them.
@@ -92,23 +86,43 @@
     if (h && !main.querySelector('.view-only')) h.insertAdjacentHTML('afterend', '<p class="view-only badge warn" style="display:inline-block;margin:0 0 10px">View only: your role can’t change this</p>');
   }
 
+  const moreCounts = () => ({ payouts: stats.pendingWithdrawals, safety: stats.openSos, help: stats.openIssues, drivers: stats.pendingDrivers, checks: (stats.pendingChanges || 0) + (stats.openReports || 0) });
+  const setRow = (ic, name, attrs, end = '') => `<button type="button" class="set-row" ${attrs}>${ic ? K.ic(ic) : ''}<span class="grow">${name}</span>${end}${K.ic('chev', 'sm')}</button>`;
   // The rest of the sections, as a sheet.
   function moreSheet() {
-    const c = { payouts: stats.pendingWithdrawals, safety: stats.openSos, help: stats.openIssues, checks: (stats.pendingChanges || 0) + (stats.openReports || 0) };
-    const m = K.modal(`<div class="more-sheet"><h2>More</h2>
-      ${MORE.map(([id, n, ic]) => `<button class="more-row ${tab === id ? 'on' : ''}" data-go="${id}"><span class="mr-ic">${K.ic(ic)}</span><span class="grow">${n}</span>${c[id] ? `<span class="count ${id === 'safety' ? 'red' : ''}">${c[id]}</span>` : ''}${K.ic('chev')}</button>`).join('')}
-      <button class="more-row out" data-go="out"><span class="mr-ic">${K.ic('logout')}</span><span class="grow">Sign out</span></button></div>`);
-    m.el.querySelectorAll('[data-go]').forEach((b) => b.onclick = () => {
-      m.close();
-      if (b.dataset.go === 'out') { staffLogout(); return; }
-      tab = b.dataset.go; location.hash = tab; show();
-    });
+    const c = moreCounts();
+    const m = K.modal(`<h2 data-done>More</h2><div class="set-card list">${setRow('person', `<b>${K.esc(me.name)}</b><small>${K.esc(me.roleName || '')}</small>`, 'data-me')}</div>
+      ${GROUPS.map(([name, tabs]) => { const mine = tabs.filter(([id]) => MORE.includes(id)); return mine.length ? `${name ? `<h3 class="set-h">${name}</h3>` : ''}<div class="set-card list">${mine.map(([id, n, , ic]) => setRow(ic, `<b>${n}</b>`, `data-go="${id}" ${tab === id ? 'aria-current="page"' : ''}`, c[id] ? `<span class="count ${id === 'safety' ? 'red' : ''}">${c[id]}</span>` : '')).join('')}</div>` : ''; }).join('')}`);
+    m.el.querySelectorAll('[data-go]').forEach((b) => b.onclick = () => { m.close(); tab = b.dataset.go; location.hash = tab; show(); });
+    K.$('[data-me]', m.el).onclick = () => { m.close(); meSheet(); };
+  }
+  // Your own account: light or dark, backup codes, sign out.
+  function meSheet() {
+    const now = K.themePref();
+    const m = K.modal(`<h2 data-done>${K.esc(me.name)}</h2><h3 class="set-h">Appearance</h3>
+      <div class="seg" role="radiogroup" aria-label="Appearance">${[['light', 'Light'], ['dark', 'Dark'], ['auto', 'Automatic']].map(([v, n]) => `<button type="button" role="radio" data-th="${v}" aria-checked="${v === now}">${n}</button>`).join('')}</div>
+      <h3 class="set-h">Sign-in</h3><div class="set-card list">${setRow('lock', `<b>New backup codes</b>${codesLeft == null ? '' : `<small>${codesLeft} left</small>`}`, 'data-codes')}</div>
+      <button class="btn btn-block red" data-out>Sign out</button>`);
+    m.el.querySelectorAll('[data-th]').forEach((b) => b.onclick = () => { K.setTheme(b.dataset.th); m.el.querySelectorAll('[data-th]').forEach((x) => x.setAttribute('aria-checked', x === b)); });
+    K.$('[data-codes]', m.el).onclick = () => { m.close(); newCodes(); };
+    K.$('[data-out]', m.el).onclick = () => staffLogout();
+  }
+  function newCodes() {
+    form('New backup codes', [['code', 'Code from your authenticator app', '', 'tel']], 'Next', async (v) => {
+      const out = await K.api('/me/staff/backup-codes', { code: v.code });
+      codesLeft = out.backupCodes.length;
+      const text = 'Flytte Admin backup codes (each works once)\n' + out.backupCodes.join('\n') + '\n';
+      const m2 = K.modal(`<h2 data-done>Your new backup codes</h2><p class="muted">Each one signs you in once if you lose your phone. Keep them private.</p>
+        <div class="backup-codes">${out.backupCodes.map((c) => `<code>${K.esc(c)}</code>`).join('')}</div><button class="btn btn-block" id="c1">Copy</button><button class="btn btn-block" id="c2">Download</button>`);
+      K.$('#c1', m2.el).onclick = () => copy(text, 'Backup codes copied');
+      K.$('#c2', m2.el).onclick = () => download('flytte-backup-codes.txt', text, 'text/plain');
+    }, 'Your old backup codes stop working.');
   }
 
   // Phones: tables become cards (each value labelled with its column), and long notes fold to two lines.
   function fitPhone(main) {
     if (!main) return;
-    main.querySelectorAll('table:not(.fitted)').forEach((t) => {
+    main.querySelectorAll('table:not(.fitted, .keep)').forEach((t) => {
       t.classList.add('fitted', 'cards');
       const heads = [...t.querySelectorAll('thead th')].map((th) => th.textContent.trim());
       t.querySelectorAll('tbody tr').forEach((tr) => {
@@ -135,54 +149,20 @@
 
   const badge = (s) => `<span class="badge ${({ approved: 'ok', completed: 'ok', paid: 'ok', pending: 'warn', sending: 'warn', failed: 'bad', requested: 'warn', accepted: 'warn', arrived: 'warn', in_progress: 'warn', suspended: 'bad', rejected: 'bad', cancelled: 'bad', no_drivers: 'bad' })[s] || ''}">${K.esc(String(s).replace('_', ' '))}</span>`;
 
-  async function overview(main) {
-    await refreshCounts();
-    const s = stats;
-    main.innerHTML = `
-      <h1>Today in Kampala</h1>
-      ${s.openSos ? `<div class="sos-live">🚨 ${s.openSos} open SOS alert${s.openSos > 1 ? 's' : ''}. <a href="#safety" style="color:#fff">Review now</a></div>` : ''}
-      <div class="kpis">
-        <div class="kpi"><span class="small muted">Trips (24h)</span><b>${s.today.trips}</b></div>
-        <div class="kpi"><span class="small muted">Rider spend (24h)</span><b>${K.ugx(s.today.gmv)}</b></div>
-        <div class="kpi"><span class="small muted">Flytte revenue (24h)</span><b>${K.ugx(s.today.revenue)}</b></div>
-        ${s.fees ? `<div class="kpi"><span class="small muted">Payment fees (24h)</span><b>${K.ugx(s.fees.inToday + s.fees.outToday)}</b><span class="small muted">charged by Relworx</span></div>` : ''}
-        <div class="kpi"><span class="small muted">Drivers online</span><b>${s.onlineDrivers}</b><span class="small muted">of ${s.drivers} approved</span></div>
-        <div class="kpi"><span class="small muted">Live trips</span><b>${s.activeTrips}</b></div>
-        <div class="kpi"><span class="small muted">Riders</span><b>${s.riders}</b></div>
-      </div>
-      ${nightShareBlock(s.nightShare)}
-      <h2>Live map</h2>
-      <p class="small muted">Black vehicles are free drivers, gold markers are drivers on a trip, white circles are riders waiting.</p>
-      <div id="liveMap"></div>
-      <h2 style="margin-top:24px">All time</h2>
-      <div class="kpis">
-        <div class="kpi"><span class="small muted">Completed trips</span><b>${s.allTime.trips}</b></div>
-        <div class="kpi"><span class="small muted">Rider spend</span><b>${K.ugx(s.allTime.gmv)}</b></div>
-        <div class="kpi"><span class="small muted">Flytte revenue</span><b>${K.ugx(s.allTime.revenue)}</b></div>
-        ${s.fees ? `<div class="kpi"><span class="small muted">Payment fees</span><b>${K.ugx(s.fees.inAll + s.fees.outAll)}</b><span class="small muted">${K.ugx(s.fees.inAll)} on payments${s.fees.inAmount ? ` (${(100 * s.fees.inAll / s.fees.inAmount).toFixed(1)}%)` : ''} · ${K.ugx(s.fees.outAll)} on payouts${s.fees.unknown ? ` · ${s.fees.unknown} still being checked` : ''}</span></div>
-        <div class="kpi"><span class="small muted">Revenue after fees</span><b>${K.ugx(s.allTime.revenue - s.fees.inAll - s.fees.outAll)}</b></div>` : ''}
-        ${s.byService.map((x) => `<div class="kpi"><span class="small muted">${K.SERVICE_LABEL[x.service] || x.service}</span><b>${x.trips}</b><span class="small muted">${K.ugx(x.gmv)}</span></div>`).join('')}
-      </div>`;
+  async function startLive() {
     liveMap = K.map('liveMap', K.KAMPALA, 12);
     liveLayer = L.layerGroup().addTo(liveMap);
     await loadLive();
-    liveTimer = setInterval(loadLive, 5000);
+    clearInterval(liveTimer); liveTimer = setInterval(loadLive, 5000);
   }
 
   // Night-trip sharing: whether SMS is set up, and what went out since Monday (Kampala time).
   function nightShareBlock(n) {
     if (!n) return '';
-    const w = n.week || {};
-    const state = n.sms === 'live' ? `<b style="color:var(--go)">SMS is on</b><span class="small muted">EgoSMS keys are set${n.senderId ? ' · own sender ID' : ' · default sender'}</span>`
-      : n.sms === 'demo' ? '<b>Test mode</b><span class="small muted">Local server: texts are printed in the log</span>'
-      : '<b style="color:var(--stop)">SMS is off</b><span class="small muted">Add EGOSMS_USERNAME and EGOSMS_PASSWORD in Railway. Riders get a one-tap WhatsApp send meanwhile.</span>';
-    return `<h2 style="margin-top:24px">Night-trip sharing</h2>
-      <div class="kpis" id="nightShareKpis">
-        <div class="kpi"><span class="small muted">Texts</span>${state}</div>
-        <div class="kpi"><span class="small muted">Sent by SMS this week</span><b>${w.sms || 0}</b></div>
-        <div class="kpi"><span class="small muted">Offered on WhatsApp this week</span><b>${w.whatsapp || 0}</b><span class="small muted">${w.opened || 0} opened by the rider</span></div>
-        <div class="kpi"><span class="small muted">Failed this week</span><b>${w.failed || 0}</b></div>
-      </div>`;
+    const w = n.week || {}, on = { live: ['On', 'ok'], demo: ['Test mode', 'warn'] }[n.sms] || ['Off', 'bad'];
+    const line = (title, value, sub) => extra.row({ title, value, sub });
+    return extra.group('Night trips shared this week', line('Text messages', `<em class="tone ${on[1]}">${on[0]}</em>`) + line('Sent by text', w.sms || 0) + line('Offered on WhatsApp', w.whatsapp || 0, `${w.opened || 0} opened by the rider`) + line('Failed', w.failed || 0),
+      on[0] === 'Off' ? 'Add EGOSMS_USERNAME and EGOSMS_PASSWORD in Railway. Until then riders send it on WhatsApp.' : '', 'id="nightShareKpis"');
   }
 
   async function loadLive() {
@@ -224,7 +204,7 @@
   async function decide(id, body) {
     try { return await K.api(`/admin/drivers/${id}/status`, body); }
     catch (e) {
-      if (e.code === 'SAME_PLATE' && confirm(`${e.message} Approve only if they share this vehicle. Approve?`)) return decide(id, { ...body, samePlateOk: true });
+      if (e.code === 'SAME_PLATE' && await extra.sure('Same number plate', `${K.esc(e.message)} Approve only if they share this vehicle.`, 'Approve', false)) return decide(id, { ...body, samePlateOk: true });
       if (e.code !== 'SAME_PLATE') K.toast(e.message, 6000);
       return null;
     }
@@ -245,7 +225,7 @@
     const img = (src, cap) => `<figure>${src ? `<a href="${src}" target="_blank" rel="noopener"><img src="${src}" alt="${K.esc(cap)}" loading="lazy" decoding="async"></a>` : '<div class="noimg">None</div>'}<figcaption>${K.esc(cap)}</figcaption></figure>`;
     const veh = (v) => `<b class="plate-tag">${K.esc(v.plate || '—')}</b><br><span class="small muted">${K.esc([v.vehicleColor, v.vehicleMake].filter(Boolean).join(' ') || '—')}</span>`;
     const open = reports.filter((r) => !r.resolved), done = reports.filter((r) => r.resolved);
-    main.innerHTML = `<h1>Photo & plate checks</h1>
+    main.innerHTML = `<h1>Photo and plate checks</h1>
       <p class="muted" style="max-width:760px">Drivers can’t change their photo or number plate on their own. Check each request against their ID, permit and vehicle photo. Riders keep seeing the approved details until you approve.</p>
       <h2 style="margin-top:22px">Waiting for you (${changes.length})</h2>
       ${changes.length ? changes.map((c) => `<div class="check-card" data-c="${c.id}">
@@ -344,7 +324,7 @@
       const by = (k) => docs.find((d) => d.kind === k && d.pending) || docs.find((d) => d.kind === k);
       const fig = (d, cap) => `<figure>${d ? `<a href="${d.url}" target="_blank" rel="noopener"><img src="${d.url}" alt="${K.esc(cap)}" loading="lazy" decoding="async"></a>` : '<div class="noimg">Not uploaded</div>'}<figcaption>${K.esc(cap)}${d ? `<br><span class="muted" style="font-weight:500">${K.when(d.at)}</span>` : ''}</figcaption></figure>`;
       const photo = by('photo');
-      m.el.innerHTML = `<h2>${K.esc(name)}</h2>
+      m.el.innerHTML = `<h2 data-done>${K.esc(name)}</h2>
         <h3 style="margin:10px 0 6px">Is this the same person?</h3>
         <div class="doc-thumbs four">${fig(photo, photo && photo.pending ? 'Profile photo (to check)' : 'Profile photo')}${fig(by('national_id'), 'National ID')}${fig(by('license'), 'Driving permit')}${fig(by('insurance'), 'Insurance (optional)')}</div>
         <h3 style="margin:14px 0 6px">Does the plate match?</h3>
@@ -363,6 +343,7 @@
         <div class="row" style="margin-top:14px" id="acts">
           ${status !== 'approved' ? `<button class="btn btn-danger-soft fill" data-st="rejected">Reject</button><button class="btn btn-primary fill" data-st="approved">Approve driver</button>` : '<button class="btn fill" data-close>Close</button>'}
         </div>`;
+      m.dress();
       K.$('#wd', m.el).onchange = async (e) => {
         try { await K.api(`/admin/drivers/${id}/woman`, { woman: e.target.checked }); K.toast(e.target.checked ? 'Marked as a woman driver' : 'No longer marked as a woman driver'); }
         catch (err) { e.target.checked = !e.target.checked; K.toast(err.message); }
@@ -402,7 +383,7 @@
         <div class="row"><div class="fill"><label for="d-lic">Driving permit no.</label><input id="d-lic" name="licenseNo" required></div>
           <div class="fill"><label for="d-momo">Mobile Money for payouts</label><input id="d-momo" name="momoNumber" type="tel" placeholder="Same as phone"></div></div>
         <p class="error" id="err"></p>
-        <button class="btn btn-primary btn-block btn-lg" type="submit">Add driver</button>
+        <button class="btn btn-primary btn-block btn-lg" type="submit" data-top="Add">Add</button>
       </form>`);
     const f = K.$('#df', m.el);
     f.onsubmit = async (e) => {
@@ -417,7 +398,7 @@
     root.querySelectorAll('[data-pw]').forEach((b) => b.onclick = () => {
       const m = K.modal(`<h2>Reset password</h2><p class="muted small">Set a new password for <b>${K.esc(b.dataset.name)}</b> and tell them in person or by phone.</p>
         <label for="np">New password</label><input id="np" minlength="6" autocomplete="off">
-        <p class="error" id="err"></p><button class="btn btn-primary btn-block btn-lg" id="go">Save password</button>`);
+        <p class="error" id="err"></p><button class="btn btn-primary btn-block btn-lg" id="go" data-top="Save">Save</button>`);
       K.$('#go', m.el).onclick = async () => {
         try { await K.api(`/admin/users/${b.dataset.pw}/password`, { password: K.$('#np', m.el).value }); m.close(); K.toast('Password updated'); }
         catch (ex) { K.$('#err', m.el).textContent = ex.message; }
@@ -433,8 +414,8 @@
         ${can('users.password') ? `<button class="btn btn-ghost btn-sm" data-pw="${u.id}" data-name="${K.esc(u.name)}">Reset password</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No riders yet.</td></tr>'}
       </tbody></table></div>`;
     main.querySelectorAll('[data-b]').forEach((b) => b.onclick = async () => {
-      if (b.dataset.b === 'true' && !confirm('Block this rider? They will not be able to book.')) return;
-      await K.api(`/admin/users/${b.dataset.id}/block`, { blocked: b.dataset.b === 'true' }); show();
+      if (b.dataset.b === 'true' && !(await extra.sure('Block this rider?', 'They won’t be able to book.', 'Block'))) return;
+      try { await K.api(`/admin/users/${b.dataset.id}/block`, { blocked: b.dataset.b === 'true' }); } catch (e) { K.toast(e.message); } show();
     });
     bindReset(main); bindPeople(main);
   }
@@ -465,7 +446,7 @@
     const s = await K.api('/admin/settings');
     const ids = Object.keys(s.services);
     main.innerHTML = `<h1>Pricing</h1>
-      <p class="muted">Fare = (base + per km × distance + per minute × time in traffic, never below the minimum) × surge. Rounded to the nearest UGX 100 (nearest 500 above UGX 20,000). Default rates are set about 8–10% below Bolt’s Kampala prices.</p>
+      <p class="muted">Fare = (base + per km × distance + per minute × time in traffic, never below the minimum) × surge. Rounded to the nearest UGX 100 (nearest 500 above UGX 20,000).</p>
       <div class="table-wrap"><table class="price"><thead><tr><th>Ride type</th><th>Base</th><th>Per km</th><th>Per min</th><th>Minimum</th><th>Fixed boost ×</th><th>On</th><th>Description riders see</th></tr></thead><tbody>
       ${ids.map((id) => { const v = s.services[id]; return `<tr data-id="${id}"><td>${v.icon} <b>${K.esc(v.name)}</b></td>
         ${['base', 'perKm', 'perMin', 'minFare'].map((f) => `<td><input type="number" min="0" step="50" data-f="${f}" value="${v[f]}" aria-label="${f}"></td>`).join('')}
@@ -492,7 +473,7 @@
         <div><label for="sp">Support phone</label><input id="sp" type="tel" value="${K.esc(s.supportPhone || '')}" placeholder="Not set: the company number is used"></div>
       </div>
       <h2 style="margin-top:26px">Dynamic pricing</h2>
-      <p class="muted" style="max-width:720px">Like Bolt and Uber, fares rise automatically when an area has more ride requests than free drivers, or when it rains. Increases are gentle, smoothed and capped, and riders always pay the upfront price they accepted. “Fixed boost” above is a manual minimum on top of this.</p>
+      <p class="muted" style="max-width:720px">Fares rise by themselves when an area has more requests than free drivers, or when it rains. Riders always pay the price they accepted. “Fixed boost” above is a manual minimum on top of this.</p>
       <div class="kpis" style="max-width:720px">
         <div><label><input type="checkbox" id="dyn" ${s.dynamic.enabled ? 'checked' : ''} style="width:auto"> Automatic surge</label></div>
         <div><label><input type="checkbox" id="wx" ${s.dynamic.weather ? 'checked' : ''} style="width:auto"> Rain boost (live weather)</label></div>
@@ -517,7 +498,7 @@
       await K.api('/admin/pricing/rain', { mm: b.dataset.rain === '' ? null : +b.dataset.rain });
       K.toast(b.dataset.rain === '' ? 'Using live weather' : b.dataset.rain === '0' ? 'Rain boost off' : 'Rain boost on'); live();
     });
-    K.$('#save').onclick = async () => {
+    extra.press(K.$('#save'), async () => {
       // An emptied or impossible box is pointed out, never saved as 0.
       const wrong = [...main.querySelectorAll('input[type=number]')].find((i) => !i.value.trim() || !i.checkValidity() && !i.validity.stepMismatch);
       if (wrong) { wrong.focus(); K.toast(wrong.value.trim() ? wrong.max ? `That number must be between ${wrong.min || 0} and ${wrong.max}.` : `That number must be ${wrong.min || 0} or more.` : 'Fill in this box first.'); return; }
@@ -532,7 +513,7 @@
         pass: { price: num('#pp'), percent: num('#ppc'), maxDiscount: num('#ppm'), enabled: K.$('#ppe').value === '1' }, business: { creditLimit: num('#bcl') }, supportPhone: K.$('#sp').value,
         dynamic: { enabled: K.$('#dyn').checked, weather: K.$('#wx').checked, sensitivity: num('#sens'), maxBoda: num('#mb'), maxCar: num('#mc') } }, 'PUT');
       K.toast('Pricing saved. New requests use it right away.');
-    };
+    });
   }
 
   // Flytte for Business and Shops: who owes what, and each account's limit.
@@ -596,14 +577,14 @@
           <td><button class="btn btn-sm" data-code="${K.esc(p.code)}" data-on="${!p.active}">${p.active ? 'Switch off' : 'Switch on'}</button></td></tr>`).join('') || '<tr><td colspan="7" class="muted">No promo codes yet.</td></tr>'}
       </tbody></table></div>`;
     const v = (id) => K.$('#' + id).value;
-    K.$('#saveG').onclick = async () => {
+    extra.press(K.$('#saveG'), async () => {
       await K.api('/admin/settings', { growth: {
         firstRide: { enabled: K.$('#fr-on').checked, percent: +v('fr-p'), max: +v('fr-m') },
         referral: { enabled: K.$('#rf-on').checked, referrer: +v('rf-a'), friend: +v('rf-b') },
         rewards: { enabled: K.$('#rw-on').checked, pointsPer1000: +v('rw-e'), redeemPoints: +v('rw-p'), redeemValue: +v('rw-v') },
       } }, 'PUT');
       K.toast('Offers saved');
-    };
+    });
     K.$('#pf').onsubmit = async (e) => {
       e.preventDefault();
       try {
@@ -611,7 +592,7 @@
         K.toast('Promo code created'); promos(main);
       } catch (err) { K.$('#perr').textContent = err.message; }
     };
-    main.querySelectorAll('[data-code]').forEach((b) => b.onclick = async () => { await K.api(`/admin/promos/${b.dataset.code}/active`, { active: b.dataset.on === 'true' }); promos(main); });
+    main.querySelectorAll('[data-code]').forEach((b) => extra.press(b, async () => { await K.api(`/admin/promos/${b.dataset.code}/active`, { active: b.dataset.on === 'true' }); promos(main); }));
   }
 
   async function safety(main) {
@@ -624,7 +605,7 @@
         <td>${a.emergency_contact ? `<a href="tel:${K.esc(a.emergency_contact)}">${K.esc(a.emergency_contact)}</a>` : '—'}</td>
         <td>${a.resolved ? badge('resolved') : `<button class="btn btn-sm btn-primary" data-id="${a.id}">Mark resolved</button>`}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">No alerts. Good.</td></tr>'}
       </tbody></table></div>`;
-    main.querySelectorAll('[data-id]').forEach((b) => b.onclick = async () => { await K.api(`/admin/sos/${b.dataset.id}/resolve`, {}); await refreshCounts(); show(); });
+    main.querySelectorAll('[data-id]').forEach((b) => extra.press(b, async () => { await K.api(`/admin/sos/${b.dataset.id}/resolve`, {}); await refreshCounts(); show(); }));
   }
 
   // Customer help: reports from a trip (lost items, fares, behaviour). Reply closes it and alerts the customer.
@@ -674,12 +655,12 @@
       </tbody></table></div>`;
     if (K.$('#poRefresh', main)) K.$('#poRefresh', main).onclick = () => payouts(main);
     main.querySelectorAll('[data-s]').forEach((b) => b.onclick = async () => {
-      if (b.dataset.confirm && !confirm(b.dataset.confirm)) return;
-      if (b.dataset.s === 'send' && !confirm('Send this cash out to the driver’s Mobile Money now?')) return;
+      if (b.dataset.confirm && !(await extra.sure(b.textContent.trim() + '?', K.esc(b.dataset.confirm), 'Yes', false))) return;
+      if (b.dataset.s === 'send' && !(await extra.sure('Send this cash out?', 'It goes to the driver’s Mobile Money now.', 'Send', false))) return;
       b.disabled = true;
       try {
         const r = await K.api(`/admin/withdrawals/${b.dataset.id}`, { status: b.dataset.s });
-        if (b.dataset.s === 'send') K.toast(r.withdrawal && r.withdrawal.status === 'paid' ? 'Paid ✅' : 'Sent to Relworx. It shows paid once Relworx confirms.', 4500);
+        if (b.dataset.s === 'send') K.toast(r.withdrawal && r.withdrawal.status === 'paid' ? 'Paid' : 'Sent to Relworx. It shows paid once Relworx confirms.', 4500);
       } catch (e) { K.toast(e.message, 6000); }
       await refreshCounts(); payouts(main);
     });
@@ -693,7 +674,11 @@
       ${inner}</div></div>`;
     K.ready && K.ready();
   };
-  const busyBtn = (f, on) => { const b = f.querySelector('button[type=submit]'); if (b) { b.disabled = on; if (on) b.dataset.label = b.dataset.label || b.textContent; b.textContent = on ? 'Please wait…' : b.dataset.label; } };
+  const busyBtn = (f, on) => {
+    const b = [...f.elements].find((x) => x.type === 'submit'); if (!b) return;
+    b.disabled = on; if (on) b.dataset.label = b.dataset.label || b.textContent;
+    if (on && b.closest('.pk-bar')) b.innerHTML = '<span class="spin"></span><span>Please wait</span>'; else b.textContent = on ? 'Please wait…' : b.dataset.label;
+  };
 
   function signIn(msg) {
     authBox(`<h1>Staff sign in</h1><p class="muted">For Flytte staff only. You need your password and the 6-digit code from your authenticator app.</p>
@@ -805,7 +790,7 @@
 
   // ---------- Small helpers ----------
   function copy(text, done = 'Copied') {
-    (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(() => K.toast(done)).catch(() => { prompt('Copy this:', text); });
+    (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(() => K.toast(done)).catch(() => K.modal(`<h2 data-done>Copy this</h2><textarea readonly rows="6">${K.esc(text)}</textarea>`));
   }
   function download(name, text, type = 'text/csv') {
     const a = document.createElement('a');
@@ -863,7 +848,7 @@
       let p;
       try { p = await K.api('/admin/users/' + id); } catch (e) { m.el.innerHTML = `<p class="error">${K.esc(e.message)}</p>`; return; }
       const u = p.user, d = p.driver;
-      m.el.innerHTML = `<h2>${K.esc(u.name)} ${u.blocked ? '<span class="badge bad">blocked</span>' : ''}</h2>
+      m.el.innerHTML = `<h2 data-done>${K.esc(u.name)} ${u.blocked ? '<span class="badge bad">blocked</span>' : ''}</h2>
         <p class="muted" style="margin-top:0">${u.role === 'driver' ? 'Driver' : 'Rider'} · <a href="tel:${K.esc(u.phone)}">${K.esc(K.prettyPhone(u.phone))}</a>${u.email ? ' · ' + K.esc(u.email) : ''} · joined ${K.when(u.createdAt)}${u.rating ? ' · ★ ' + u.rating : ''}</p>
         <div class="kpis">
           <div class="kpi"><span class="small muted">Wallet</span><b>${K.ugx(u.wallet)}</b></div>
@@ -893,26 +878,26 @@
         <h3 style="margin-top:16px">Signed in on</h3>
         <p class="small">${p.sessions.map((x) => `${K.esc(x.device || 'Device')} <span class="muted">(last used ${K.when(x.lastSeen)})</span>`).join('<br>') || '<span class="muted">No phones signed in.</span>'}</p>
         <button class="btn btn-block" data-close style="margin-top:10px">Close</button>`;
-      bindTrips(m.el, draw);
+      m.dress(); bindTrips(m.el, draw);
       const act = (a) => m.el.querySelector(`[data-act="${a}"]`);
       if (act('edit')) act('edit').onclick = () => form(`Edit ${u.name}`, [['name', 'Full name', u.name], ['phone', 'Phone number', K.prettyPhone(u.phone)]], 'Save', async (v) => { await K.api(`/admin/users/${id}/profile`, v); K.toast('Saved'); draw(); });
-      if (act('signout')) act('signout').onclick = async () => { if (!confirm(`Sign ${u.name} out of every phone? They sign in again with their password or a code.`)) return; await K.api(`/admin/users/${id}/signout`, {}); K.toast('Signed out everywhere'); draw(); };
+      if (act('signout')) act('signout').onclick = async () => { if (!(await extra.sure(`Sign ${K.esc(u.name)} out?`, 'They sign in again on every phone.', 'Sign out'))) return; await K.api(`/admin/users/${id}/signout`, {}); K.toast('Signed out everywhere'); draw(); };
       m.el.querySelectorAll('[data-act="adjust"]').forEach((b) => b.onclick = () => {
         const drv = b.dataset.acc === 'driver';
         form(drv ? 'Change driver balance' : 'Change wallet', [['amount', 'Amount in UGX (use a minus to take money, e.g. -2000)', '', 'number'], ['reason', 'Reason (the person sees it)', '']],
           'Save', async (v) => { const r = await K.api(`/admin/users/${id}/adjust`, { account: b.dataset.acc, amount: +v.amount, reason: v.reason }); K.toast(`Done. Now ${K.ugx(r.after)}`); draw(); },
           `${drv ? 'Positive adds to what Flytte owes the driver; negative takes from it.' : 'The wallet can’t go below zero.'} Every change is in the audit log.`);
       });
-      if (act('block')) act('block').onclick = async () => { if (!u.blocked && !confirm(`Block ${u.name}? They can’t use Flytte until unblocked.`)) return; await K.api(`/admin/users/${id}/block`, { blocked: !u.blocked }); draw(); };
+      if (act('block')) act('block').onclick = async () => { if (!u.blocked && !(await extra.sure(`Block ${K.esc(u.name)}?`, 'They can’t use Flytte until you unblock them.', 'Block'))) return; await K.api(`/admin/users/${id}/block`, { blocked: !u.blocked }); draw(); };
     };
     await draw();
   }
 
   // A small form in a dialog. fields: [name, label, value, type]
   function form(title, fields, button, onSave, note) {
-    const m = K.modal(`<h2>${K.esc(title)}</h2>${note ? `<p class="small muted">${K.esc(note)}</p>` : ''}<form id="ff" novalidate>
+    const m = K.modal(`<h2>${K.esc(title)}</h2>${note ? `<p class="muted">${K.esc(note)}</p>` : ''}<form id="ff" novalidate>
       ${fields.map(([n, l, v, t]) => `<label for="ff-${n}">${K.esc(l)}</label>${t === 'textarea' ? `<textarea id="ff-${n}" name="${n}" rows="2" maxlength="200">${K.esc(v || '')}</textarea>` : `<input id="ff-${n}" name="${n}" type="${t || 'text'}" value="${K.esc(v == null ? '' : v)}" autocomplete="off">`}`).join('')}
-      <p class="error" id="ff-err"></p><button class="btn btn-primary btn-block btn-lg" type="submit">${K.esc(button)}</button></form>`);
+      <p class="error" id="ff-err"></p><button class="btn btn-primary btn-block btn-lg" type="submit" ${button.length < 9 ? `data-top="${K.esc(button)}"` : ''}>${K.esc(button)}</button></form>`);
     const f = K.$('#ff', m.el);
     f.onsubmit = async (e) => {
       e.preventDefault(); busyBtn(f, true);
@@ -949,7 +934,8 @@
         <div class="kpi"><span class="small muted">Paid in through Relworx</span><b>${K.ugx(b.inAmount)}</b><span class="small muted">fees ${K.ugx(b.inFees)}</span></div>
         <div class="kpi"><span class="small muted">Paid out to drivers</span><b>${K.ugx(b.outAmount)}</b><span class="small muted">fees ${K.ugx(b.outFees)} · ${K.ugx(b.outWaiting)} waiting</span></div>
         <div class="kpi"><span class="small muted">Relworx balance now</span><b>${b.relworxBalance == null ? '—' : K.ugx(b.relworxBalance)}</b><span class="small muted">expected about ${K.ugx(b.expected)}${diff == null ? '' : ` · difference ${K.ugx(diff)}`}</span></div>
-        <div class="kpi"><span class="small muted">Riders’ wallets (Flytte holds)</span><b>${K.ugx(b.riderWallets)}</b></div>
+        <div class="kpi"><span class="small muted">Riders’ wallets</span><b>${K.ugx(b.riderWallets)}</b><span class="small muted">businesses ${K.ugx(b.businessWallets || 0)}</span></div>
+        <div class="kpi"><span class="small muted">Taken out by Flytte</span><b>${K.ugx(b.companyOut || 0)}</b></div>
         <div class="kpi"><span class="small muted">Owed to drivers</span><b>${K.ugx(b.owedToDrivers)}</b><span class="small muted">drivers owe Flytte ${K.ugx(b.owedByDrivers)}</span></div>
         <div class="kpi"><span class="small muted">Need a look</span><b style="${b.stuck ? 'color:var(--stop)' : ''}">${b.stuck}</b><span class="small muted">stuck over 10 min · ${b.failedWeek} failed this week</span></div>
       </div>
@@ -968,7 +954,7 @@
     bindPeople(main);
     main.querySelectorAll('[data-recheck]').forEach((btn) => btn.onclick = async () => {
       btn.disabled = true;
-      try { const out = await K.api(`/admin/payments/${encodeURIComponent(btn.dataset.recheck)}/recheck`, {}); K.toast(out.status === 'successful' ? 'Confirmed by Relworx and applied ✅' : `Relworx says: ${out.reason || out.status}`, 6000); }
+      try { const out = await K.api(`/admin/payments/${encodeURIComponent(btn.dataset.recheck)}/recheck`, {}); K.toast(out.status === 'successful' ? 'Confirmed by Relworx and applied' : `Relworx says: ${out.reason || out.status}`, 6000); }
       catch (e) { K.toast(e.message); }
       money(main, K.$('#ps').value, K.$('#pq').value.trim());
     });
@@ -1071,7 +1057,7 @@
     const kinds = [['trips', 'Trips', 'Every trip with fare, discount, commission, refunds, fees and payment.'], ['payments', 'Payments', 'Mobile Money and card payments with Relworx fees.'],
       ['payouts', 'Driver cash outs', 'Every cash out, its status and fees.'], ['transactions', 'All money movements', 'Wallets and driver balances: top-ups, trip payments, commission, refunds, adjustments.'],
       ...(can('staff') ? [['audit', 'Audit log', 'Everything staff did, with who and when.']] : [])];
-    main.innerHTML = `<h1>Reports &amp; exports</h1><p class="muted">Download a CSV file to open in Excel or Google Sheets. Dates are Kampala time; up to one year at a time. Each download is noted in the audit log.</p>
+    main.innerHTML = `<h1>Reports</h1><p class="muted">Download a CSV file to open in Excel or Google Sheets. Dates are Kampala time; up to one year at a time. Each download is noted in the audit log.</p>
       <div class="row" style="gap:12px;flex-wrap:wrap;max-width:520px"><div class="fill"><label for="xf">From</label><input id="xf" type="date" value="${monthAgo}" max="${today}"></div><div class="fill"><label for="xt">To</label><input id="xt" type="date" value="${today}" max="${today}"></div></div>
       <div style="margin-top:14px">${kinds.map(([k, n, d]) => `<div class="card" style="display:flex;gap:12px;align-items:center;margin-bottom:10px;max-width:720px"><div class="grow"><b>${n}</b><br><span class="small muted">${d}</span></div><button class="btn btn-sm" data-x="${k}">Download CSV</button></div>`).join('')}</div>`;
     main.querySelectorAll('[data-x]').forEach((b) => b.onclick = async () => {
@@ -1102,24 +1088,24 @@
             <button class="btn btn-ghost btn-sm" data-edit="${x.id}" data-name="${K.esc(x.name)}" data-phone="${K.esc(x.phone)}">Edit</button>`}</td></tr>`; }).join('')}
       </tbody></table></div>
       <h2 style="margin-top:26px">What each role can do</h2>
-      <div class="table-wrap"><table><thead><tr><th>Area</th>${Object.values(r.roles).map((n) => `<th>${n}</th>`).join('')}</tr></thead><tbody>
+      <div class="table-wrap"><table class="keep"><thead><tr><th>Area</th>${Object.values(r.roles).map((n) => `<th>${n}</th>`).join('')}</tr></thead><tbody>
         ${PERM_ROWS.map(([p, n]) => `<tr><td>${n}</td>${Object.keys(r.roles).map((k) => `<td>${(r.perms[p] || []).includes(k) ? (p === 'refund' && k === 'support' ? `Up to ${K.ugx(r.supportRefundMax)}` : '✓') : '<span class="muted">—</span>'}</td>`).join('')}</tr>`).join('')}
       </tbody></table></div>`;
     main.querySelectorAll('[data-role]').forEach((s) => s.onchange = async () => {
-      if (!confirm(`Change this person’s role to ${r.roles[s.value]}? They’ll be signed out and sign in again with the new access.`)) { staffTab(main); return; }
+      if (!(await extra.sure(`Make them ${r.roles[s.value]}?`, 'They’re signed out, then sign in again with the new access.', 'Change role', false))) { staffTab(main); return; }
       try { await K.api(`/admin/staff/${s.dataset.role}`, { role: s.value }); K.toast('Role changed'); } catch (e) { K.toast(e.message); }
       staffTab(main);
     });
     main.querySelectorAll('[data-on]').forEach((b) => b.onclick = async () => {
       const on = b.dataset.v === 'true';
-      if (!on && !confirm(`Turn off ${b.dataset.name}? They’re signed out everywhere at once and can’t sign in until turned back on.`)) return;
+      if (!on && !(await extra.sure(`Turn off ${K.esc(b.dataset.name)}?`, 'They’re signed out at once and can’t sign in until you turn them back on.', 'Turn off'))) return;
       try { await K.api(`/admin/staff/${b.dataset.on}`, { active: on }); K.toast(on ? 'Turned on' : 'Turned off and signed out'); } catch (e) { K.toast(e.message); }
       staffTab(main);
     });
     main.querySelectorAll('[data-edit]').forEach((b) => b.onclick = () => form(`Edit ${b.dataset.name}`, [['name', 'Full name', b.dataset.name], ['phone', 'Phone number', K.prettyPhone(b.dataset.phone)]], 'Save',
       async (v) => { await K.api(`/admin/staff/${b.dataset.edit}`, v); K.toast('Saved'); staffTab(main); }));
     main.querySelectorAll('[data-inv]').forEach((b) => b.onclick = async () => {
-      if (!confirm(`Make a new invite link for ${b.dataset.name}? Use it when their link ran out or they lost their phone. When they open it they choose a new password and set up the authenticator again.`)) return;
+      if (!(await extra.sure('Make a new invite link?', `${K.esc(b.dataset.name)} chooses a new password and sets up the authenticator again.`, 'Make link', false))) return;
       try { const out = await K.api(`/admin/staff/${b.dataset.inv}/invite`, {}); showLinks([{ name: b.dataset.name, link: out.link }]); staffTab(main); } catch (e) { K.toast(e.message); }
     });
     K.$('#addStaff').onclick = () => {
@@ -1128,7 +1114,7 @@
         <label for="sf-p">Phone number</label><input id="sf-p" name="phone" type="tel" placeholder="0772 123456" required>
         <p class="small muted">Use a number that isn’t a rider or driver account.</p>
         <label for="sf-r">Role</label><select id="sf-r" name="role">${Object.entries(r.roles).map(([k, n]) => `<option value="${k}" ${k === 'support' ? 'selected' : ''}>${n}</option>`).join('')}</select>
-        <p class="error" id="sf-err"></p><button class="btn btn-primary btn-block btn-lg" type="submit">Add and make invite link</button></form>`);
+        <p class="error" id="sf-err"></p><button class="btn btn-primary btn-block btn-lg" type="submit" data-top="Add">Add</button></form>`);
       const f = K.$('#sf', m.el);
       f.onsubmit = async (e) => {
         e.preventDefault(); busyBtn(f, true);
@@ -1142,7 +1128,7 @@
         <button class="btn btn-sm" id="tpl">Download an example file</button>
         <label for="up" style="margin-top:12px">Choose the file</label><input id="up" type="file" accept=".csv,text/csv,text/plain">
         <div id="prev" class="small" style="margin-top:10px"></div><p class="error" id="up-err"></p>
-        <button class="btn btn-primary btn-block btn-lg" id="upGo" disabled>Add these staff</button>`);
+        <button class="btn btn-primary btn-block btn-lg" id="upGo" data-top="Add" disabled>Add</button>`);
       let rows = [];
       K.$('#tpl', m.el).onclick = () => download('flytte-staff-example.csv', 'name,phone,role\nAisha Nakato,0772 123456,Support\nJohn Okello,0701 234567,Operations\n');
       K.$('#up', m.el).onchange = async (e) => {
@@ -1167,11 +1153,11 @@
   const PERM_ROWS = [['view', 'Overview, live map, find people'], ['performance', 'Performance: trips, money and results against the plan'], ['drivers.manage', 'Approve, suspend and add drivers'], ['drivers.docs', 'See ID and permit documents'], ['riders.block', 'Block riders and drivers'],
     ['users.manage', 'Edit accounts, sign out of all phones'], ['users.password', 'Reset passwords'], ['trips.manage', 'Cancel a stuck trip'], ['help', 'Customer help and SOS'], ['refund', 'Refund trips'],
     ['wallet.adjust', 'Change wallets and driver balances'], ['money', 'Payments and driver cash outs'], ['export', 'Download reports'], ['settings', 'Pricing, commission, driver rules, promotions'],
-    ['business.manage', 'Business account credit'], ['staff', 'Staff and the audit log']];
+    ['business.manage', 'Business account credit'], ['staff', 'Staff and the audit log'], ['company', 'Company money, security and system']];
   // Invite links: shown once, to copy and send privately (WhatsApp, in person).
   function showLinks(list) {
     const good = list.filter((x) => x.link), bad = list.filter((x) => x.error);
-    const m = K.modal(`<h2>${good.length ? 'Send each person their link' : 'Nobody was added'}</h2>
+    const m = K.modal(`<h2 data-done>${good.length ? 'Send each person their link' : 'Nobody was added'}</h2>
       ${good.length ? `<p class="small muted">Send each link privately, to that person only (WhatsApp or in person). It works once, for 48 hours. Anyone with the link can set up that account, so don’t post it in a group.</p>
         ${good.map((x, i) => `<div class="card" style="margin-bottom:8px"><b>${K.esc(x.name)}</b>${x.role ? ` · ${K.esc(ROLE_NAME[x.role] || x.role)}` : ''}<br><code class="link-code">${K.esc(x.link)}</code><br><button class="btn btn-sm" data-cp="${i}" style="margin-top:6px">Copy link</button></div>`).join('')}
         ${good.length > 1 ? '<button class="btn btn-sm" id="allCsv">Download all links (CSV)</button>' : ''}` : ''}
@@ -1209,6 +1195,7 @@
   });
 
   const invite = location.hash.startsWith('#invite=') ? location.hash.slice(8) : null;
+  K.applyTheme();
   if (invite) { history.replaceState(null, '', location.pathname); K.session.clear(); inviteScreen(invite); }
   else if (K.token()) start(); else signIn();
 

@@ -616,7 +616,79 @@ async function migrate() {
   ALTER TABLE native_push_tokens ADD COLUMN IF NOT EXISTS sid TEXT;
   CREATE INDEX IF NOT EXISTS trips_driver_done_idx ON trips(driver_id, completed_at) WHERE status = 'completed';
   CREATE INDEX IF NOT EXISTS trips_rider_done_idx ON trips(rider_id) WHERE status = 'completed';
-  CREATE INDEX IF NOT EXISTS trips_promo_idx ON trips(promo_code) WHERE promo_code IS NOT NULL`;
+  CREATE INDEX IF NOT EXISTS trips_promo_idx ON trips(promo_code) WHERE promo_code IS NOT NULL;
+  CREATE TABLE IF NOT EXISTS company_accounts (
+    id SERIAL PRIMARY KEY,
+    label TEXT NOT NULL,
+    phone TEXT NOT NULL,
+    holder TEXT,
+    added_by INTEGER,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    usable_at TIMESTAMPTZ NOT NULL,
+    removed_at TIMESTAMPTZ
+  );
+  CREATE TABLE IF NOT EXISTS company_withdrawals (
+    id SERIAL PRIMARY KEY,
+    kind TEXT NOT NULL DEFAULT 'momo',
+    account_id INTEGER,
+    label TEXT NOT NULL,
+    phone TEXT,
+    amount INTEGER NOT NULL,
+    reason TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'waiting',
+    created_by INTEGER NOT NULL,
+    created_name TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    send_after TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    provider_ref TEXT,
+    provider_internal TEXT,
+    message TEXT,
+    fee INTEGER,
+    sent_at TIMESTAMPTZ,
+    checked_at TIMESTAMPTZ,
+    processed_at TIMESTAMPTZ,
+    ended_by TEXT
+  );
+  CREATE INDEX IF NOT EXISTS company_withdrawals_open_idx ON company_withdrawals(status) WHERE status IN ('waiting','sending');
+  CREATE TABLE IF NOT EXISTS company_state (
+    id INTEGER PRIMARY KEY,
+    daily_limit INTEGER NOT NULL DEFAULT 5000000,
+    next_limit INTEGER,
+    next_limit_at TIMESTAMPTZ,
+    frozen_at TIMESTAMPTZ,
+    frozen_by TEXT
+  );
+  INSERT INTO company_state(id) VALUES (1) ON CONFLICT DO NOTHING;
+  CREATE TABLE IF NOT EXISTS staff_keys (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    cred_id TEXT NOT NULL UNIQUE,
+    public_key TEXT NOT NULL,
+    counter BIGINT NOT NULL DEFAULT 0,
+    transports TEXT,
+    device TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    money_at TIMESTAMPTZ NOT NULL,
+    last_used_at TIMESTAMPTZ,
+    removed_at TIMESTAMPTZ
+  );
+  CREATE INDEX IF NOT EXISTS staff_keys_user_idx ON staff_keys(user_id);
+  CREATE TABLE IF NOT EXISTS staff_alerts (
+    id SERIAL PRIMARY KEY,
+    text TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
+  CREATE TABLE IF NOT EXISTS audit_head (
+    id INTEGER PRIMARY KEY,
+    first_id INTEGER,
+    last_id INTEGER,
+    lines INTEGER NOT NULL DEFAULT 0,
+    hash TEXT NOT NULL DEFAULT ''
+  );
+  INSERT INTO audit_head(id) VALUES (1) ON CONFLICT DO NOTHING;
+  ALTER TABLE admin_audit ADD COLUMN IF NOT EXISTS hash TEXT;
+  ALTER TABLE sessions ADD COLUMN IF NOT EXISTS ip TEXT;
+  ALTER TABLE transactions ADD COLUMN IF NOT EXISTS by_staff INTEGER`;
   for (const s of statements.split(';').map((x) => x.trim()).filter(Boolean)) {
     await query(s);
   }

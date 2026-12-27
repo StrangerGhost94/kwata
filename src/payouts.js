@@ -45,6 +45,7 @@ async function send(id, by) {
   const w = await db.tx(async (t) => {
     const x = await t.one("SELECT * FROM withdrawals WHERE id = $1 AND status = 'pending' FOR UPDATE", [id]);
     if (!x) return null;
+    if ((await t.one('SELECT frozen_at FROM company_state WHERE id = 1 FOR UPDATE')).frozen_at) return { error: 'Money going out is frozen. A super admin can turn it back on in Security.' };
     const phone = msisdn(x.momo_number);
     if (!phone) return { error: `${x.momo_number} isn’t an MTN or Airtel Uganda number. Ask the driver to fix their Mobile Money number, or reject it.` };
     if (net(x) < MIN || net(x) > MAX) return { error: `Mobile Money payouts must be between ${ugx(MIN)} and ${ugx(MAX)}.` };

@@ -184,4 +184,4 @@ async function clearBiometrics(userId) {
 // Everything that spends wallet money calls this: a fresh wallet pass is always needed.
 function needsPass(user, pass) { return !auth.verifyWalletPass(pass, user.id); }
 
-module.exports = { registrationOptions, register, authOptions, authenticate, registerDevice, unlockDevice, status, turnOff, needsPass, setPin, unlockPin, weakPin, _challenges: challenges };
+module.exports = { site, registrationOptions, register, authOptions, authenticate, registerDevice, unlockDevice, status, turnOff, needsPass, setPin, unlockPin, weakPin, _challenges: challenges };

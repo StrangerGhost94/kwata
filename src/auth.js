@@ -67,7 +67,10 @@ function reissue(req, res, user, sid) {
 // Staff sessions: the session row must exist before the first request, so it's awaited.
 async function issueStaff(req, res, user) {
   const sid = require('crypto').randomBytes(12).toString('base64url');
-  await db.query('INSERT INTO sessions(id, user_id, device) VALUES ($1,$2,$3)', [sid, user.id, deviceName(String(req.headers['user-agent'] || ''))]);
+  const device = deviceName(String(req.headers['user-agent'] || ''));
+  const past = await db.one('SELECT COUNT(*)::int AS n, COUNT(*) FILTER (WHERE device = $2)::int AS same FROM sessions WHERE user_id = $1', [user.id, device]);
+  await db.query('INSERT INTO sessions(id, user_id, device, ip) VALUES ($1,$2,$3,$4)', [sid, user.id, device, req.ip || null]);
+  if (past.n && !past.same) require('./stepup').alert(`${user.name} signed in to Flytte Admin on a new device: ${device}.`).catch((e) => console.error('sign-in alert:', e.message));
   const token = sign(user, sid); setSessionCookie(req, res, user, token); return token;
 }
 

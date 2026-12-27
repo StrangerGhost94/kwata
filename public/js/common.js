@@ -294,8 +294,8 @@
       }
     }
   };
-  K.api = async function (path, body, method, { timeout = 20000 } = {}) {
-    const headers = { 'Content-Type': 'application/json' };
+  K.api = async function (path, body, method, { timeout = 20000, headers: more } = {}) {
+    const headers = { 'Content-Type': 'application/json', ...more };
     const t = K.token();
     if (t) headers.Authorization = 'Bearer ' + t;
     let res;
@@ -820,7 +820,7 @@
     ov.className = 'overlay';
     ov.innerHTML = `<div class="${drawer ? 'drawer' : 'modal'}" role="dialog" aria-modal="true">${html}</div>`;
     const dlg = ov.firstElementChild, h = dlg.querySelector('h1, h2, h3');
-    if (ask) dlg.classList.add('ask'); else if (!drawer && APP !== 'admin') dress(dlg);
+    if (ask) dlg.classList.add('ask'); else if (!drawer) dress(dlg);
     if (h) { h.id = h.id || 'dlg-' + Math.random().toString(36).slice(2, 8); dlg.setAttribute('aria-labelledby', h.id); }
     const opener = document.activeElement;
     let closed = false;
@@ -832,6 +832,7 @@
       setTimeout(() => { ov.remove(); onClose && onClose(); }, K.reduced() ? 0 : 260);
     };
     const esc = (e) => {
+      if (closed || [...document.querySelectorAll('.overlay:not(.closing)')].pop() !== ov) return;   // only the pop-up on top
       if (e.key === 'Escape') { close(); return; }
       if (e.key !== 'Tab') return; // keep keyboard focus inside the dialog
       const f = [...dlg.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]):not([type=hidden]), select, textarea, [tabindex]:not([tabindex="-1"])')].filter((x) => x.offsetParent !== null);
@@ -888,7 +889,7 @@
     // On phones, don't pop the keyboard open for a text box; focus the dialog itself instead.
     if (first && (first.tagName === 'BUTTON' || matchMedia('(pointer: fine)').matches)) first.focus({ preventScroll: true });
     else { dlg.tabIndex = -1; dlg.focus({ preventScroll: true }); }
-    return { el: dlg, close, top: (b) => topBtn(dlg, b) };
+    return { el: dlg, close, top: (b) => topBtn(dlg, b), dress: () => dress(dlg) };
   };
 
   // ---------- installed app ----------
@@ -1671,24 +1672,28 @@
     // Registration options are fetched ahead of the tap, so the browser sees the tap as the trigger.
     let regOpts = null;
     async function prepare(pass) { try { regOpts = await K.api('/wallet/lock/options', pass ? { pass } : {}); } catch (e) { regOpts = null; throw e; } return regOpts; }
+    // The browser's own passkey step: a new one, or using one. Also used by Flytte Admin (K.passkey).
+    async function make(o) {
+      const publicKey = { ...o, challenge: toBuf(o.challenge), user: { ...o.user, id: toBuf(o.user.id) }, excludeCredentials: (o.excludeCredentials || []).map((c) => ({ ...c, id: toBuf(c.id) })) };
+      const c = await navigator.credentials.create({ publicKey });
+      return { id: c.id, rawId: b64u(c.rawId), type: c.type, authenticatorAttachment: c.authenticatorAttachment,
+        response: { clientDataJSON: b64u(c.response.clientDataJSON), attestationObject: b64u(c.response.attestationObject), transports: c.response.getTransports ? c.response.getTransports() : [] },
+        clientExtensionResults: c.getClientExtensionResults ? c.getClientExtensionResults() : {} };
+    }
+    async function use(o) {
+      const publicKey = { ...o, challenge: toBuf(o.challenge), allowCredentials: (o.allowCredentials || []).map((c) => ({ ...c, id: toBuf(c.id) })) };
+      const c = await navigator.credentials.get({ publicKey });
+      return { id: c.id, rawId: b64u(c.rawId), type: c.type, authenticatorAttachment: c.authenticatorAttachment,
+        response: { clientDataJSON: b64u(c.response.clientDataJSON), authenticatorData: b64u(c.response.authenticatorData), signature: b64u(c.response.signature), userHandle: c.response.userHandle ? b64u(c.response.userHandle) : undefined },
+        clientExtensionResults: c.getClientExtensionResults ? c.getClientExtensionResults() : {} };
+    }
+    K.passkey = { make, use };
     async function create(opts) {
       const o = opts || regOpts; regOpts = null;
       if (!o) throw new Error('Try again.');
-      const publicKey = { ...o, challenge: toBuf(o.challenge), user: { ...o.user, id: toBuf(o.user.id) }, excludeCredentials: (o.excludeCredentials || []).map((c) => ({ ...c, id: toBuf(c.id) })) };
-      const c = await navigator.credentials.create({ publicKey });
-      const credential = { id: c.id, rawId: b64u(c.rawId), type: c.type, authenticatorAttachment: c.authenticatorAttachment,
-        response: { clientDataJSON: b64u(c.response.clientDataJSON), attestationObject: b64u(c.response.attestationObject), transports: c.response.getTransports ? c.response.getTransports() : [] },
-        clientExtensionResults: c.getClientExtensionResults ? c.getClientExtensionResults() : {} };
-      return K.api('/wallet/lock/register', { credential, device: device() });
+      return K.api('/wallet/lock/register', { credential: await make(o), device: device() });
     }
-    async function assert(o) {
-      const publicKey = { ...o, challenge: toBuf(o.challenge), allowCredentials: (o.allowCredentials || []).map((c) => ({ ...c, id: toBuf(c.id) })) };
-      const c = await navigator.credentials.get({ publicKey });
-      const credential = { id: c.id, rawId: b64u(c.rawId), type: c.type, authenticatorAttachment: c.authenticatorAttachment,
-        response: { clientDataJSON: b64u(c.response.clientDataJSON), authenticatorData: b64u(c.response.authenticatorData), signature: b64u(c.response.signature), userHandle: c.response.userHandle ? b64u(c.response.userHandle) : undefined },
-        clientExtensionResults: c.getClientExtensionResults ? c.getClientExtensionResults() : {} };
-      return (await K.api('/wallet/unlock', { credential })).pass;
-    }
+    const assert = async (o) => (await K.api('/wallet/unlock', { credential: await use(o) })).pass;
     // How the fingerprint / face step works: passkeys on the web. The store apps swap in the phone's
     // own biometric secure storage (native.js), because passkeys don't work in every app web view.
     // auto: false here, because a browser only shows a passkey after a tap; the store apps set it true.
