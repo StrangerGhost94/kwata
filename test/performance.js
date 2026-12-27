@@ -34,6 +34,7 @@ const ok = (c, m) => { console.log(`${c ? '✓' : '✗'} ${m}`); if (!c) failed+
   ok(p.owed.total === 2000 && p.owed.drivers === 1 && p.unpaid.trips === 1 && p.unpaid.total === 4000, 'commission drivers owe, and trips not paid yet');
   const row = (k) => p.plan.rows.find((x) => x.key === k);
   ok(row('fareBoda').ok && row('fareCar').ok && row('tripsBoda').ok === false && row('tripsBoda').off === -85 && row('discountPct').ok === false, 'each plan line says whether it’s within 20%');
+  const sm = (k) => p.series.reduce((a, x) => a + x[k], 0); ok(sm('fares') === n.fares && sm('commission') === n.commission && sm('unserved') === n.unserved, 'the chart adds up for fares, commission and riders with no driver too');
   // Home: the same trips for today, 7 days, 30 days and everything, looked at from half past three this afternoon.
   const now = +at(0, 15) + 30 * 60e3, sum = (d, k) => d.series.reduce((a, x) => a + x[k], 0);
   await db.query("UPDATE users SET created_at = $1 WHERE role = 'rider'", [at(50)]); await db.query('UPDATE users SET created_at = $1 WHERE id = $2', [at(0, 8), r2]);
@@ -44,6 +45,7 @@ const ok = (c, m) => { console.log(`${c ? '✓' : '✗'} ${m}`); if (!c) failed+
   ok(w.series.length === 7 && w.now.trips === 8 && w.before.trips === 0 && m.series.length === 30 && m.now.trips === 8 && m.before.trips === 1, '7 and 30 days count today and compare with the days before');
   ok(a.now.trips === 9 && a.before === null && a.by === 'week' && a.now.joined === 2 && +a.from === +at(50, 0), 'All starts at the first day and has nothing to compare with');
   ok([d, w, m, a].every((x) => ['trips', 'fares', 'commission', 'joined'].every((k) => sum(x, k) === x.now[k]) && x.services.reduce((t, y) => t + y.trips, 0) === x.now.trips), 'every chart adds up to the number above it, and so do the trip types');
+  const same = await report(30, now), same7 = await report(7, now); ok(same.now.trips === m.now.trips && same.now.fares === m.now.fares && same.before.trips === m.before.trips && same7.now.trips === w.now.trips && +same.from === +m.from, 'Performance and Home count the same days');
   const later = await home('all', now + 300 * 86400e3); ok(later.by === 'month' && later.series.length >= 11 && later.series.length <= 13 && sum(later, 'trips') === 9, 'and after a year it’s month by month');
   console.log(failed ? `${failed} FAILED` : 'all performance checks passed');
   fs.rmSync(tmp, { recursive: true, force: true });

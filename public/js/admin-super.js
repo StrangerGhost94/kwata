@@ -102,6 +102,12 @@
     // key, name, how it's written, and what the chart calls it
     const BIG = [['trips', 'Trips', count, 'trips'], ['fares', 'Fares', K.ugx, ''], ['commission', 'Commission', K.ugx, ''], ['joined', 'New riders', count, 'new riders']];
     let span = 'day', shown = 'trips', homeTimer = 0;
+    // How a number moved against the time before. up: false when less is better.
+    const change = (a, b, up = true) => {
+      if (a == null || b == null || (!a && !b)) return '<small>No change</small>';
+      const pc = b ? Math.round((100 * (a - b)) / Math.abs(b)) : null;
+      return `<small>${a === b ? 'Same as before' : pc == null ? '<em class="flat">Up</em> from 0' : `<em class="${a > b === up ? 'up' : 'down'}">${a > b ? '▲' : '▼'} ${Math.abs(pc)}%</em> from ${compact(b)}`}</small>`;
+    };
     async function home(main) {
       const [h] = await Promise.all([K.api('/admin/home'), counts()]);
       main.innerHTML = `<h1>${new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Africa/Kampala' })}</h1>
@@ -138,12 +144,6 @@
       const n = d.now, w = d.before, kla = { timeZone: 'Africa/Kampala' };
       const date = (x, o) => new Date(x).toLocaleDateString('en-GB', { ...kla, ...o });
       const versus = { day: 'yesterday by this time', week: 'the 7 days before', month: 'the 30 days before' }[d.span];
-      const change = (key) => {
-        if (!w) return '';
-        const a = n[key], b = w[key]; if (!a && !b) return '<small>No change</small>';
-        const pc = b ? Math.round((100 * (a - b)) / Math.abs(b)) : null;
-        return `<small>${a === b ? 'Same as before' : pc == null ? `<em>Up</em> from 0` : `<em class="${a > b ? 'up' : 'down'}">${a > b ? '▲' : '▼'} ${Math.abs(pc)}%</em> from ${compact(b)}`}</small>`;
-      };
       const hr = (h) => `${h % 12 || 12}${h < 12 ? 'am' : 'pm'}`;
       const name = (at) => {
         if (d.by === 'hour') return { label: hr(+at), tip: `${hr(+at)} to ${hr((+at + 1) % 24)}` };
@@ -155,7 +155,7 @@
       const cash = [['Commission', n.commission], ['Flytte Pass sales', n.passes], ['Cash-out fees from drivers', n.cashoutFees], ['Rider discounts', -n.discounts], ['Invite rewards', -n.rewards], ['Driver bonuses', -n.bonuses], ['Refunds', -n.refunds], ['Payment fees', -n.fees]].filter(([k, v]) => v || k === 'Commission');
       const most = Math.max(1, ...d.services.map((s) => s.trips));
       const secs = (v) => (v < 90 ? `${v} sec` : `${Math.round(v / 6) / 10} min`);
-      box.innerHTML = `<section class="ag"><div class="ag-box"><div class="figs hm-big" role="group" aria-label="Choose what the chart shows">${BIG.map(([k, t, show]) => `<button type="button" class="fig" data-show="${k}" aria-pressed="${k === shown}"><span>${t}</span><b>${show(n[k])}</b>${change(k)}</button>`).join('')}</div><div id="hmChart"></div></div>
+      box.innerHTML = `<section class="ag"><div class="ag-box"><div class="figs hm-big" role="group" aria-label="Choose what the chart shows">${BIG.map(([k, t, show]) => `<button type="button" class="fig" data-show="${k}" aria-pressed="${k === shown}"><span>${t}</span><b>${show(n[k])}</b>${w ? change(n[k], w[k]) : ''}</button>`).join('')}</div><div id="hmChart"></div></div>
           <p class="ag-f">${versus ? `Compared with ${versus}.` : `Since ${date(d.from, { day: 'numeric', month: 'long', year: 'numeric' })}.`}</p></section>
         <div class="two"><div>${group('What Flytte earned', cash.map(([k, v]) => line(k, signed(v))).join('') + line('Left for Flytte', signed(n.left), `total${n.left < 0 ? ' bad' : ''}`), 'Before salaries, marketing and hosting.')}
           ${d.services.length ? group('Trips by type', d.services.map((s) => `<div class="ar hm-type"><span class="ar-t"><b>${K.SERVICE_LABEL[s.service] || K.esc(s.service)}</b><i style="width:${Math.max(2, (100 * s.trips) / most)}%"></i></span><span class="ar-v">${count(s.trips)}</span></div>`).join('')) : ''}</div>
@@ -303,6 +303,6 @@
         ${group('', row({ title: 'Check again', act: 'data-again', cls: 'link', go: false }), `Checked at ${clock(s.at)}.`)}</div></div>`;
       press(K.$('[data-again]', main), () => system(main));
     }
-    return { home, company, security, system, group, row, sure, press };
+    return { home, company, security, system, group, row, sure, press, change, compact };
   };
 })();

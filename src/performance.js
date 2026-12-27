@@ -61,13 +61,16 @@ async function windowStats(from, to) {
   };
 }
 
+// Riders who asked and got nobody. Requests the system ended, and unmatched bookings, don't count (as in windowStats).
+const MISSED = `(t.status = 'no_drivers' OR (t.status = 'cancelled' AND t.accepted_at IS NULL AND t.cancelled_by = 'rider' AND t.scheduled_for IS NULL)) AND COALESCE(t.cancelled_by,'') <> 'system'`;
 async function report(days, now = Date.now()) {
-  const to = new Date(now), from = new Date(now - days * DAY), before = new Date(now - 2 * days * DAY);
+  // Whole days, today included, exactly as Home counts them. The time before runs up to the same time of day.
+  const to = new Date(now), from = new Date(Date.parse(dayOf(now) + 'T00:00:00+03:00') - (days - 1) * DAY);
   const p = [from, to, demoIds()], real = 'NOT (t.rider_id = ANY($3::int[]))';
   const s = await getSettings();
-  const [cur, prev, daily, gaps, hours, owed, unpaid, first] = await Promise.all([
-    windowStats(from, to), windowStats(before, from),
-    db.query(`SELECT to_char(t.completed_at ${KLA}, 'YYYY-MM-DD') d, COUNT(*)::int trips, SUM(t.commission)::float8 commission FROM trips t
+  const [cur, prev, daily, gaps, hours, missed, owed, unpaid, first] = await Promise.all([
+    windowStats(from, to), windowStats(new Date(+from - days * DAY), new Date(now - days * DAY)),
+    db.query(`SELECT to_char(t.completed_at ${KLA}, 'YYYY-MM-DD') d, COUNT(*)::int trips, SUM(t.fare)::float8 fares, SUM(t.commission)::float8 commission FROM trips t
       WHERE t.status = 'completed' AND t.completed_at >= $1 AND t.completed_at < $2 AND ${real} GROUP BY 1`, p),
     // Where riders found nobody: about one square kilometre each, named after its most common pickup.
     db.query(`SELECT ROUND(t.pickup_lat::numeric, 2)::float8 lat, ROUND(t.pickup_lng::numeric, 2)::float8 lng, mode() WITHIN GROUP (ORDER BY split_part(t.pickup_address, ',', 1)) AS name,
@@ -76,14 +79,15 @@ async function report(days, now = Date.now()) {
       GROUP BY 1, 2 HAVING COUNT(*) FILTER (WHERE t.status = 'no_drivers' OR (t.status = 'cancelled' AND t.accepted_at IS NULL AND t.cancelled_by = 'rider')) > 0 ORDER BY unserved DESC, asked DESC LIMIT 8`, p),
     db.query(`SELECT EXTRACT(HOUR FROM t.created_at ${KLA})::int h, COUNT(*)::int asked, COUNT(*) FILTER (WHERE t.status = 'no_drivers' OR (t.status = 'cancelled' AND t.accepted_at IS NULL AND t.cancelled_by = 'rider'))::int unserved
       FROM trips t WHERE t.created_at >= $1 AND t.created_at < $2 AND t.status IN ('completed','no_drivers','cancelled') AND ${real} GROUP BY 1`, p),
+    db.query(`SELECT to_char(t.created_at ${KLA}, 'YYYY-MM-DD') d, COUNT(*)::int n FROM trips t WHERE t.created_at >= $1 AND t.created_at < $2 AND ${MISSED} AND ${real} GROUP BY 1`, p),
     db.one("SELECT COALESCE(SUM(-earnings_balance),0)::float8 total, COUNT(*)::int drivers FROM drivers WHERE earnings_balance < 0"),
     db.one("SELECT COALESCE(SUM(fare - discount + COALESCE(goods_total,0)),0)::float8 total, COUNT(*)::int trips FROM trips WHERE status = 'completed' AND payment_status = 'pending' AND payment_method IN ('momo','card')"),
     db.one(`SELECT MIN(t.completed_at) at FROM trips t WHERE t.status = 'completed' AND NOT (t.rider_id = ANY($1::int[]))`, [demoIds()]),
   ]);
   const series = [];
   for (let i = days - 1; i >= 0; i--) {
-    const d = new Date(now + 3 * 3600e3 - i * DAY).toISOString().slice(0, 10), x = daily.rows.find((r) => r.d === d);
-    series.push({ day: d, trips: x ? x.trips : 0, commission: x ? x.commission : 0 });
+    const d = new Date(now + 3 * 3600e3 - i * DAY).toISOString().slice(0, 10), x = daily.rows.find((r) => r.d === d), m = missed.rows.find((r) => r.d === d);
+    series.push({ day: d, trips: x ? x.trips : 0, fares: x ? x.fares : 0, commission: x ? x.commission : 0, unserved: m ? m.n : 0 });
   }
   const row = (key, label, planned, actual, unit) => {
     const off = actual == null ? null : Math.round((100 * (actual - planned)) / planned);
