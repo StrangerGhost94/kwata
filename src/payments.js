@@ -46,7 +46,7 @@ const ugx = (n) => 'UGX ' + Number(n).toLocaleString('en-US');
 
 // `payer`: someone other than the account holder pays (a friend's share of a split fare).
 // The number the payer chose for this payment ("network" is mtn or airtel; the number must be on it).
-// It's remembered as their Mobile Money number. Returns { phone } (null when none was sent) or { error }.
+// It's remembered as their Mobile Money number. Paying once this way never changes the default way to pay (cash). Returns { phone } (null when none was sent) or { error }.
 const NET_PREFIX = { mtn: /^\+2567[678]\d{7}$/, airtel: /^\+2567[045]\d{7}$/ };
 async function chosenPhone(user, body) {
   const b = body || {};
@@ -58,7 +58,7 @@ async function chosenPhone(user, body) {
   if (net && !NET_PREFIX[net].test(phone)) return { error: net === 'mtn' ? 'That isn’t an MTN number. MTN numbers start with 076, 077 or 078.' : 'That isn’t an Airtel number. Airtel numbers start with 070, 074 or 075.' };
   if (!NET_PREFIX.mtn.test(phone) && !NET_PREFIX.airtel.test(phone)) return { error: 'Mobile Money works with MTN and Airtel Uganda numbers.' };
   const pref = NET_PREFIX.mtn.test(phone) ? 'mtn' : 'airtel';
-  await db.query("UPDATE users SET pay_phone = $1, pay_pref = CASE WHEN pay_pref IN ('mtn','airtel') OR pay_pref IS NULL THEN $2 ELSE pay_pref END WHERE id = $3", [phone, pref, user.id]);
+  await db.query("UPDATE users SET pay_phone = $1, pay_pref = CASE WHEN pay_pref IN ('mtn','airtel') THEN $2 ELSE pay_pref END WHERE id = $3", [phone, pref, user.id]);
   user.pay_phone = phone;
   return { phone };
 }

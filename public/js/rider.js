@@ -36,7 +36,8 @@
   // Mobile Money is one choice: MTN or Airtel follows the number the prompt goes to.
   const myMomo = () => (S.user && (S.user.payPhone || S.user.phone)) || '';
   const momoKey = () => K.momoNet(S.user && (S.user.payPhone || S.user.phone)) || (S.user && S.user.payPref === 'airtel' ? 'airtel' : 'mtn');
-  const pref = () => { const p = S.user && S.user.payPref; if (!PAY[p] || !payOK(p)) return 'cash'; return ['mtn', 'airtel'].includes(p) ? momoKey() : p; };
+  const pref = () => { const p = S.payOnce || (S.user && S.user.payPref); if (!PAY[p] || !payOK(p)) return 'cash'; return ['mtn', 'airtel'].includes(p) ? momoKey() : p; };
+  // S.payOnce: picked for this ride only. Every other ride uses the default from Payment methods (cash until they change it).
   const payOfTrip = (t) => t.paymentMethod === 'momo' ? momoKey() : t.paymentMethod;
 
   const prettyPhone = (p) => K.prettyPhone(p);
@@ -132,7 +133,13 @@
       sock.emit('rider:visible', vis);
       if (!vis) { hiddenAt = Date.now(); return; }
       // Back after the screen locked, a call or another app: catch up with the trip at once.
-      if (hiddenAt && Date.now() - hiddenAt > 5000) catchUp();
+      const away = hiddenAt ? Date.now() - hiddenAt : 0;
+      if (away > 5000) catchUp();
+      // Back on Home after a while: they may have moved, so find them again. A pickup set by hand lasts ten minutes away.
+      if (away > 60000 && S.view === 'home' && !document.querySelector('.page') && (S.loc === 'ok' || !S.pickup)) {
+        if (away > 600000 && S.pickup) S.pickup.manual = false;
+        locate(false);
+      }
       hiddenAt = 0;
     });
     if (active) onTrip(active); else {
@@ -176,19 +183,38 @@
     };
     if (!navigator.geolocation) return failed('unsupported');
     if (!S.pickup) { S.loc = 'finding'; patchHome('loc'); }
-    navigator.geolocation.getCurrentPosition((p) => {
+    let settle; const mine = S.locating = new Promise((ok) => { settle = () => { if (S.locating === mine) S.locating = null; ok(); }; });
+    const got = (p, refine) => {
       S.loc = 'ok';
+      const was = S.gps;
       S.gps = { lat: p.coords.latitude, lng: p.coords.longitude };
       const ll = [S.gps.lat, S.gps.lng];
       if (!meMarker) meMarker = L.marker(ll, { icon: K.divIcon('<div class="me-dot"></div>', [18, 18]), interactive: false, zIndexOffset: 500 }).addTo(map);
       else meMarker.setLatLng(ll);
-      if (userAsked) S.mapTouched = false;
-      if (S.view === 'home') centerOn(S.gps, 16, !!userAsked);
-      else if (userAsked) map.setView(ll, 16, { animate: true });
-      if ((S.view === 'home' && (!S.pickup || !S.pickup.manual || userAsked)) || !S.pickup) setPickup(S.gps.lat, S.gps.lng, 'Current location');
+      if (refine && was && K.km(was, S.gps) < 0.015) return;   // the same spot: nothing to redraw
+      if (userAsked && !refine) S.mapTouched = false;
+      if (S.view === 'home') { if (!refine || !S.mapTouched) centerOn(S.gps, 16, !!userAsked || !!refine); }
+      else if (userAsked && !refine) map.setView(ll, 16, { animate: true });
+      if ((S.view === 'home' && (!S.pickup || !S.pickup.manual || (userAsked && !refine))) || !S.pickup) setPickup(S.gps.lat, S.gps.lng, 'Current location');
       patchHome('loc');
-    }, (err) => failed(err && err.code === 1 ? 'denied' : err && err.code === 3 ? 'timeout' : 'unavailable'),
-    { enableHighAccuracy: true, timeout: 12000, maximumAge: 30000 });
+    };
+    const first = (p) => { got(p); settle(); if (p.coords.accuracy > 40) sharpen(p.coords.accuracy, got); };
+    const get = (fine, bad) => navigator.geolocation.getCurrentPosition(first, bad, fine ? { enableHighAccuracy: true, timeout: 12000, maximumAge: 10000 } : { enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 });
+    const why = (err) => { failed(err && err.code === 1 ? 'denied' : err && err.code === 3 ? 'timeout' : 'unavailable'); settle(); };
+    // Indoors the exact position can fail while the rough one (Wi-Fi, masts) still works: try that before giving up.
+    get(true, (err) => (err && err.code === 1 ? why(err) : get(false, why)));
+  }
+  // The first position is often rough. Keep listening for a few seconds and move the pickup when a better one comes.
+  let sharpId = null, sharpTimer;
+  function sharpen(best, got) {
+    const stop = () => { clearTimeout(sharpTimer); if (sharpId != null) navigator.geolocation.clearWatch(sharpId); sharpId = null; };
+    stop();
+    if (!navigator.geolocation.watchPosition) return;
+    sharpId = navigator.geolocation.watchPosition((p) => {
+      if (p.coords.accuracy < best) { best = p.coords.accuracy; got(p, true); }
+      if (best <= 25) stop();
+    }, () => {}, { enableHighAccuracy: true, maximumAge: 0 });
+    sharpTimer = setTimeout(stop, 15000);
   }
 
   function setPickup(lat, lng, label, manual) {
@@ -387,9 +413,9 @@
   // Pickup status on the home sheet: finding you, couldn't find you, or the pickup you set yourself.
   function locHtml() {
     if (S.pickup && S.pickup.manual) {
-      return `<div class="pick-set"><span class="dot-pick" aria-hidden="true"></span><span class="grow"><small>Pickup</small><b class="ellipsis">${K.esc(S.pickup.short || S.pickup.address)}</b></span><button class="btn btn-sm btn-ghost" id="chgPick">Change</button></div>`;
+      return `<div class="pick-set"><span class="dot-pick" aria-hidden="true"></span><span class="grow"><small>Pickup</small><b class="ellipsis">${K.esc(S.pickup.short || S.pickup.address)}</b></span>${S.gps ? `<button class="btn btn-sm btn-ghost" id="gpsPick" aria-label="Use my current location">${K.ic('locate')}</button>` : ''}<button class="btn btn-sm btn-ghost" id="chgPick">Change</button></div>`;
     }
-    if (S.pickup) return '';
+    if (S.pickup) return `<div class="pick-set"><span class="dot-pick" aria-hidden="true"></span><span class="grow"><small>Pickup at your location</small><b class="ellipsis" id="pickLabel">${K.esc(S.pickup.short || S.pickup.address)}</b></span><button class="btn btn-sm btn-ghost" id="chgPick">Change</button></div>`;
     if (S.loc === 'finding' || S.loc === 'ok' || !S.loc) return `<p class="loc-finding" role="status"><span class="spin" aria-hidden="true"></span>Finding your location…</p>`;
     return `<div class="loc-card" role="alert">
       <span class="ic" aria-hidden="true">${K.ic('locate')}</span>
@@ -398,7 +424,8 @@
     </div>`;
   }
   function bindLoc() {
-    const sp = K.$('#setPick'), rl = K.$('#retryLoc'), cp = K.$('#chgPick');
+    const sp = K.$('#setPick'), rl = K.$('#retryLoc'), cp = K.$('#chgPick'), gp = K.$('#gpsPick');
+    if (gp) gp.onclick = () => locate(true);
     if (sp) sp.onclick = () => openSearch({ pickFirst: true });
     if (cp) cp.onclick = () => openSearch({ pickFirst: true });
     if (rl) rl.onclick = () => { S.loc = 'finding'; patchHome('loc'); locate(true); };
@@ -605,6 +632,7 @@
         if (opts.thenQuote && S.drop) { close(); prepareQuote(); return; }
         target = 'drop'; qDrop.focus(); return;
       }
+      if (!S.pickup && S.locating) { close(); chooseDrop(p); return; }   // GPS is still looking: prepareQuote waits for it
       if (!S.pickup) { // keep the destination and ask for the pickup next
         pendingDrop = p; qDrop.value = p.name;
         sErr.textContent = 'Now set your pickup point.';
@@ -629,6 +657,11 @@
   }
 
   async function prepareQuote() {
+    if (!S.pickup && S.locating) {   // give GPS a moment before asking them to type where they are
+      const to = S.drop; K.toast('Finding your location…', 6000);
+      await Promise.race([S.locating, new Promise((ok) => setTimeout(ok, 6000))]);
+      if (S.drop !== to) return;
+    }
     if (!S.pickup) { // never quote from a guessed location
       S.view = 'home'; render();
       openSearch({ pickFirst: true, thenQuote: true });
@@ -827,7 +860,7 @@
       if (b.dataset.s === S.service) return;
       setService(b.dataset.s); render(); showRoute();
     });
-    K.$('#payRow').onclick = () => openPayments({ onPick: render });
+    K.$('#payRow').onclick = () => openPayments({ onPick: (k) => { S.payOnce = k; render(); } });
     const mo = K.$('#moreOpts'); if (mo) mo.onclick = () => { S.allOpts = true; render(); };
     K.$('#dropRow').onclick = () => openSearch();
     const asb = K.$('#addStop'); if (asb) asb.onclick = () => openSearch({ addStop: true });
@@ -850,7 +883,7 @@
     K.$('#request').onclick = () => {
       if (S.service === 'parcel' && !S.parcel) { openParcel(); return; }
       if (S.service === 'errand' && !S.errand) { openErrandForm(render); return; }
-      if (p === 'wallet' && S.user.walletBalance < payOf(sel)) { K.toast(S.config.paymentsAvailable ? 'Not enough in your wallet. Top up or pick another way to pay.' : 'Not enough in your wallet. Choose cash instead.', 4000); openPayments({ onPick: render }); return; }
+      if (p === 'wallet' && S.user.walletBalance < payOf(sel)) { K.toast(S.config.paymentsAvailable ? 'Not enough in your wallet. Top up or pick another way to pay.' : 'Not enough in your wallet. Choose cash instead.', 4000); openPayments({ onPick: (k) => { S.payOnce = k; render(); } }); return; }
       book();
     };
   }
@@ -1469,13 +1502,16 @@
   function payPanel(t, P) {
     const pp = t.payPrompt, st = pp && pp.state, net = pp && K.momoNet(pp.phone), other = '<button class="btn btn-link btn-block" id="otherPay">Other ways to pay</button>';
     const err = (m) => `<p class="error" id="err" role="alert" style="margin:0 0 6px;min-height:0;text-align:center">${m ? K.esc(m) : ''}</p>`;
+    if (t.cashState === 'claimed') {   // said cash: it isn't paid until the driver says so
+      return `<div class="pay-wait" role="status">${PAY.cash.logo}<span class="grow"><b>Give your ${who(t)} ${K.ugx(t.payable)} in cash</b><small>Waiting for them to confirm</small></span></div>${err()}${S.config.paymentsAvailable ? other : ''}`;
+    }
     if (st === 'sending' || st === 'waiting') {
       return `<div class="pay-wait" role="status"><div class="momo-phone" aria-hidden="true"><span class="momo-mark">${K.momoLogo(net)}</span><i></i></div>
           <span class="grow"><b>Approve on your phone</b><small>${st === 'waiting' ? `Enter your PIN on ${K.esc(K.prettyPhone(pp.phone))}` : 'Sending the request…'}</small></span>${st === 'waiting' ? '<span class="pay-left" id="payLeft" role="timer" aria-label="Time left to approve"></span>' : ''}</div>
         ${st === 'waiting' && K.momoUssd(net) ? `<p class="tiny muted wait-help" style="text-align:center;margin:6px 0 0">No prompt yet? Dial ${K.momoUssd(net)} and check your pending approvals.</p>` : ''}${err()}${st === 'waiting' ? other : ''}`;
     }
     if (!S.config.paymentsAvailable) return `${err()}<button class="btn btn-primary btn-block btn-lg" id="cashPaid">Pay in cash</button>`;
-    return `${err(st === 'failed' ? pp.message : st === 'stale' ? 'We didn’t get your approval in time.' : '')}
+    return `${err(t.cashState === 'denied' ? `Your ${who(t)} hasn’t received the cash yet.` : st === 'failed' ? pp.message : st === 'stale' ? 'We didn’t get your approval in time.' : '')}
       <button class="btn btn-primary btn-block btn-lg momo-btn" id="pay">${t.paymentMethod === 'momo' ? K.momoTile(net || momoKey()) : ''}<span>${st === 'failed' ? 'Try again' : st === 'stale' ? 'Send the request again' : `Pay ${K.ugx(t.payable)} with ${P.name}`}</span></button>${other}`;
   }
 
@@ -1486,7 +1522,7 @@
     const fail = (e) => { const el = K.$('#err'); if (el) el.textContent = e.message; else K.toast(e.message, 4500); };
     const paid = (method, text) => { S.trip.paymentStatus = 'paid'; if (method) S.trip.paymentMethod = method; K.toast(text); render(); };
     const pp = t.payPrompt;
-    if (pp && pp.state === 'waiting') {
+    if (t.cashState === 'claimed') { /* the driver's answer arrives by itself */ } else if (pp && pp.state === 'waiting') {
       // The server tells this screen when it's paid; asking too covers a phone that lost its connection.
       const ask = async () => {
         const r = await K.api('/payments/' + encodeURIComponent(pp.txRef) + '/status').catch(() => null);
@@ -1509,13 +1545,13 @@
     }
     const send = async (body) => {
       const out = await K.api(`/trips/${t.id}/pay`, body || {});
-      if (out.pending) { if (here()) { S.trip.payPrompt = { state: 'waiting', secs: 180, txRef: out.tx_ref, phone: out.phone }; render(); } return; }
+      if (out.pending) { if (here()) { S.trip.cashState = null; S.trip.payPrompt = { state: 'waiting', secs: 180, txRef: out.tx_ref, phone: out.phone }; render(); } return; }
       const res = await K.awaitPayment(out);
       if (res === 'success' && here()) paid(null, 'Payment received');
     };
     const pay = K.$('#pay');
     if (pay) pay.onclick = async () => { const free = K.busy(pay, 'Sending the request…'); try { await send(); } catch (e) { fail(e); } if (pay.isConnected) free(); };
-    const cash = async () => { await K.api(`/trips/${t.id}/pay-cash`, {}); paid('cash', `Pay your ${who(t)} ${K.ugx(t.payable)} in cash`); };
+    const cash = async () => { await K.api(`/trips/${t.id}/pay-cash`, {}); if (here()) { S.trip.cashState = 'claimed'; render(); } };
     const cp = K.$('#cashPaid');
     if (cp) cp.onclick = async () => { cp.disabled = true; try { await cash(); } catch (e) { cp.disabled = false; fail(e); } };
     const op = K.$('#otherPay');
@@ -1525,7 +1561,7 @@
       const m = paySheet = K.modal(`<h2>Pay ${K.ugx(t.payable)}</h2><div class="set-card list">
         ${t.paymentMethod === 'momo' ? row('num', K.momoPair(), 'Another Mobile Money number', 'MTN or Airtel') : ''}
         ${S.user.walletBalance >= t.payable ? row('wallet', PAY.wallet.logo, 'Flytte Wallet', `Balance ${K.ugx(S.user.walletBalance)}`) : ''}
-        ${justNow ? row('cash', PAY.cash.logo, 'Cash', 'Pay your rider or driver directly') : ''}</div><button class="btn btn-block" data-close style="margin-top:12px">Close</button>`, { onClose: () => { if (paySheet === m) paySheet = null; } });
+        ${justNow && t.cashState !== 'claimed' ? row('cash', PAY.cash.logo, 'Cash', `Your ${who(t)} confirms it`) : ''}</div><button class="btn btn-block" data-close style="margin-top:12px">Close</button>`, { onClose: () => { if (paySheet === m) paySheet = null; } });
       const on = (id, fn) => { const b = m.el.querySelector(`[data-w="${id}"]`); if (b) b.onclick = async () => { m.close(); try { await fn(); } catch (e) { fail(e); } }; };
       on('num', () => K.payMomo({ amount: t.payable, title: 'Pay for your trip', saved: null, send: async (x) => { await send(x); return null; } }));
       on('wallet', async () => {
@@ -1542,18 +1578,17 @@
     clearRoute(); routedPhase = null;
     if (driverMarker) { map.removeLayer(driverMarker); driverMarker = null; }
     const needsPay = t.paymentStatus === 'pending' && ['momo', 'card'].includes(t.paymentMethod);
-    const P = PAY[payOfTrip(t)];
+    const claimed = needsPay && t.cashState === 'claimed', P = claimed ? PAY.cash : PAY[payOfTrip(t)];
     const colors = ['#F2B544', '#073B42', '#0E6E73', '#12A150', '#FF8A00'];
     const confetti = Array.from({ length: 26 }, (_, i) => `<i style="background:${colors[i % 5]};--x:${Math.round(Math.cos(i * 0.9) * (90 + (i % 4) * 30))}px;--y:${Math.round(Math.sin(i * 0.9) * 60 - 20)}px;--r:${i * 47}deg;animation-delay:${(i % 6) * 0.03}s"></i>`).join('');
     sheet.innerHTML = `
       <div class="grabber"></div>
       <div class="done-wrap">
-        <div class="confetti">${confetti}</div>
-        <div class="check-big">${K.ic('check')}</div>
+        ${needsPay ? `<div class="check-big due">${K.ic('receipt')}</div>` : `<div class="confetti">${confetti}</div><div class="check-big">${K.ic('check')}</div>`}
         <h2>${t.school ? `${K.esc((t.passenger || {}).name || 'Your child')} ${t.school.leg === 'morning' ? 'is at school' : 'is home'}` : t.service === 'parcel' ? 'Parcel delivered' : t.service === 'errand' ? 'Your items are here' : 'You’ve arrived'}</h2>
         <p class="small muted">${t.service === 'parcel' ? 'Your package has been handed over' : t.service === 'errand' ? `${K.ugx(t.goodsTotal || 0)} of items, plus the delivery` : 'Thanks for riding with Flytte'}</p>
         <div class="fare-card">
-          <span class="small muted">${t.paymentMethod === 'cash' ? 'Pay in cash' : needsPay ? 'Amount due' : 'Total paid'}</span>
+          <span class="small muted">${t.paymentMethod === 'cash' ? (t.cashState === 'confirmed' ? 'Paid in cash' : 'Pay in cash') : needsPay ? 'Amount due' : 'Total paid'}</span>
           <div class="amt">${K.ugx(t.payable)}</div>
           ${t.discount ? `<span class="deal" style="display:block;margin-top:2px">${K.ic('tag', 'sm')} You saved ${K.ugx(t.discount)}${t.promoLabel ? ' · ' + K.esc(t.promoLabel) : ''}</span>` : ''}
           <span class="row" style="justify-content:center;gap:8px;margin-top:6px">${P.logo}<span class="small bold">${P.name}</span></span>
@@ -1567,11 +1602,11 @@
         <button class="btn btn-link btn-block" id="details" style="min-height:36px">View details</button>
         <button class="link-report" data-report style="margin:0 auto">Driver or vehicle didn’t match?</button>
       </div>
-      ${needsPay ? splitRow(t) : ''}
+      ${needsPay && !claimed ? splitRow(t) : ''}
       <div class="sheet-foot">
         ${needsPay ? payPanel(t, P) : ''}
-        ${!t.riderRated ? `<button class="btn ${needsPay ? '' : 'btn-primary'} btn-block btn-lg${needsPay && !S.rating ? ' hidden' : ''}" id="rate">${S.rating || needsPay ? `Rate ${who(t)}` : 'Done'}</button>
-          ${needsPay ? '' : `<p class="small muted" id="rateHint" style="text-align:center;margin:6px 0 0">${S.rating ? '' : 'Rating is optional'}</p>`}` : (!needsPay ? '<button class="btn btn-primary btn-block btn-lg" id="done">Done</button>' : '')}
+        ${!t.riderRated ? `<button class="btn ${needsPay ? '' : 'btn-primary'} btn-block btn-lg${needsPay && !claimed && !S.rating ? ' hidden' : ''}" id="rate">${S.rating || (needsPay && !claimed) ? `Rate ${who(t)}` : 'Done'}</button>
+          ${needsPay ? '' : `<p class="small muted" id="rateHint" style="text-align:center;margin:6px 0 0">${S.rating ? '' : 'Rating is optional'}</p>`}` : (!needsPay || claimed ? `<button class="btn ${claimed ? '' : 'btn-primary '}btn-block btn-lg" id="done">Done</button>` : '')}
       </div>`;
     sheet.querySelectorAll('[data-n]').forEach((b) => b.onclick = () => {
       S.rating = +b.dataset.n;
@@ -1588,7 +1623,7 @@
       catch (e) { rate.disabled = false; K.toast(`Rating not saved: ${e.message}`, 4500); return; }
       if (S.rating === 5) K.onGreatRating();   // store app: maybe the store's own "rate Flytte" prompt
       S.trip.riderRated = true; S.rating = 0;
-      if (needsPay) render(); else { K.toast('Thanks for riding with Flytte'); reset(); }
+      if (needsPay && S.trip.cashState !== 'claimed') render(); else { K.toast('Thanks for riding with Flytte'); reset(); }
     };
     const dn = K.$('#done'); if (dn) dn.onclick = reset;
     K.$('#details').onclick = () => tripDetails(t);
@@ -1950,7 +1985,7 @@
   function reset() {
     const hadTrip = !!S.trip;
     S.view = 'home'; S.drop = null; S.quote = null; S.route = null; S.trip = null; S.rating = 0; S.parcel = null; S.allOpts = false;
-    S.when = null; S.passenger = null; S.promoCode = null; S.tipped = false; S.womanDriver = false; S.stops = [];
+    S.payOnce = null; S.when = null; S.passenger = null; S.promoCode = null; S.tipped = false; S.womanDriver = false; S.stops = [];
     if (S.errandHome) { S.pickup = S.errandHome; S.errandHome = null; }
     S.errand = null;
     // After an errand or parcel, Home is back to the rider's usual ride.
@@ -1963,8 +1998,8 @@
     K.api('/me').then((m) => { S.user = m.user; K.cache.set('me', m); }).catch(() => {});
     K.api('/trips/history').then((h) => { S.history = h; buildRecent(h); if (S.view === 'home') render(); }).catch(() => {});
     if (hadTrip || !S.pickup) { S.pickup = null; locate(false); }       // after a trip: find where they are now
-    else if (S.pickup.manual || !S.gps) map.setView([S.pickup.lat, S.pickup.lng], 16); // just backed out: keep the pickup they set
-    else setPickup(S.gps.lat, S.gps.lng, 'Current location');
+    else if (!S.gps) map.setView([S.pickup.lat, S.pickup.lng], 16); // no GPS: keep the pickup they set
+    else { setPickup(S.gps.lat, S.gps.lng, 'Current location'); locate(false); }   // every new booking starts from where they are
     render();
   }
 
@@ -3024,18 +3059,19 @@
       const cur = pref();
       const num = `${K.esc(K.prettyPhone(myMomo()))}, paid at the end`, sub = { mtn: num, airtel: num, card: 'Visa or Mastercard, paid at the end', cash: 'Pay your rider or driver directly', wallet: 'Balance ' + K.ugx(S.user.walletBalance), business: (bizCompanies('business')[0] ? budgetText(bizCompanies('business')[0]) : '') };
       const live = S.config.paymentsAvailable;
-      sp.body.innerHTML = `<p class="small muted" style="margin:0 0 12px">Your default is used for every trip. Change it any time.</p>
-        <div role="radiogroup" aria-label="Default payment method">
+      sp.body.innerHTML = `<p class="small muted" style="margin:0 0 12px">${onPick ? 'For this ride only. Your default is in Account.' : 'Your default is used for every trip. Change it any time.'}</p>
+        <div role="radiogroup" aria-label="${onPick ? 'Payment method' : 'Default payment method'}">
         ${Object.keys(PAY).filter((k) => (k !== 'business' || payOK(k)) && (!['mtn', 'airtel'].includes(k) || k === momoKey())).map((k) => payOK(k)
-          ? `<button class="pay-item ${k === cur ? 'on' : ''}" data-p="${k}" role="radio" aria-checked="${k === cur}">${PAY[k].logo}<span class="grow"><b>${['mtn', 'airtel'].includes(k) ? K.momoName(k) : PAY[k].name}</b><span>${sub[k]}</span></span>${k === cur ? '<span class="default-badge">Default</span>' : ''}</button>`
+          ? `<button class="pay-item ${k === cur ? 'on' : ''}" data-p="${k}" role="radio" aria-checked="${k === cur}">${PAY[k].logo}<span class="grow"><b>${['mtn', 'airtel'].includes(k) ? K.momoName(k) : PAY[k].name}</b><span>${sub[k]}</span></span>${k === cur && !onPick ? '<span class="default-badge">Default</span>' : ''}</button>`
           : `<div class="pay-item off" role="radio" aria-checked="false" aria-disabled="true">${PAY[k].logo}<span class="grow"><b>${PAY[k].name}</b><span>Not available yet</span></span><span class="soon-badge">Coming soon</span></div>`).join('')}
         </div>
         ${live ? `<div class="set-card list" style="margin-top:14px"><button class="set-row" id="momoCh">${K.momoPair()}<span class="grow"><b>Change Mobile Money number</b><small>MTN or Airtel</small></span>${K.ic('chev', 'sm')}</button></div>` : ''}
         ${live ? `<button class="btn btn-outline btn-block" id="top" style="margin-top:8px">${K.ic('plus', 'sm')} Add money to wallet</button>` : '<p class="small muted" style="margin-top:10px">Mobile Money and card payments are coming soon. For now, pay with cash or with wallet credit from rewards and invites.</p>'}
         ${S.config.paymentsDemo ? '<p class="tiny faint" style="margin-top:10px">Test mode: Mobile Money and card payments complete instantly without charging you.</p>' : ''}`;
       sp.body.querySelectorAll('[data-p]').forEach((b) => b.onclick = async () => {
+        if (onPick) { sp.close(); onPick(b.dataset.p); return; }
         try { S.user = (await K.api('/me', { payPref: b.dataset.p }, 'PATCH')).user; } catch (e) { K.toast(e.message); return; }
-        if (onPick) { sp.close(); onPick(); } else draw();
+        draw();
       });
       if (live) { K.$('#top', sp.page).onclick = () => openWallet(draw); K.$('#momoCh', sp.page).onclick = () => changeMomo(() => { draw(); if (S.view === 'choose') render(); }); }
     };
