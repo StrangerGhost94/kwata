@@ -615,7 +615,8 @@
       : `<svg viewBox="0 0 34 34" aria-hidden="true"><rect width="34" height="34" rx="9" fill="#1F2A44"/><rect x="11" y="7" width="12" height="20" rx="2.6" fill="none" stroke="#fff" stroke-width="2"/><circle cx="17" cy="23.2" r="1.2" fill="#fff"/></svg>`;
 
   // A line in someone's money history, in plain words (payment references stay in Flytte's own records).
-  K.txNote = (x) => String(x.note || x.type || '').replace(/ \((?:FLY|KWT)-[^)]*\)/, '').replace(/^Top-up (?:FLY|KWT)-\S+$/, 'Wallet top-up').replace(/^Paid by momo$/, 'Paid by Mobile Money');
+  K.txNote = (x) => String(x.note || x.type || '').replace(/ \((?:FLY|KWT)-[^)]*\)/, '').replace(/^Top-up (?:FLY|KWT)-\S+$/, 'Wallet top-up').replace(/^Paid by momo$/, 'Paid by Mobile Money')
+    .replace(/^Fare (\d+) less commission (\d+)$/, (m, f, c) => `Fare ${K.ugx(+f)}, less ${K.ugx(+c)} commission`);
 
   K.momoTile = (net) => `<span class="paylogo ${net || 'momo'}">${K.momoLogo(net)}</span>`;
   K.momoPair = () => `<span class="pay-duo">${K.momoTile('mtn')}${K.momoTile('airtel')}</span>`;
@@ -2046,7 +2047,7 @@
   K.themePref = () => { try { return localStorage.getItem('flytte_theme') || 'light'; } catch { return 'light'; } };
   K.dark = () => document.documentElement.classList.contains('theme-dark');
   // Flytte's own map look (tools/map-style.js): calm greys, soft teal water and parks; map data from OpenFreeMap.
-  K.mapStyle = (dark) => `/map/flytte-${dark ? 'dark' : 'light'}.json?v=2`;   // in the store apps this is their own copy
+  K.mapStyle = (dark) => `/map/flytte-${dark ? 'dark' : 'light'}.json?v=3`;   // in the store apps this is their own copy
   const mqDark = matchMedia('(prefers-color-scheme: dark)');
   K.applyTheme = function () {
     const p = K.themePref(), dark = p === 'dark' || (p === 'auto' && mqDark.matches), was = K.dark();

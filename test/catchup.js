@@ -72,7 +72,7 @@ async function api(path, body, token) {
   await dp.reload(); await dp.waitForSelector('[data-tab="earnings"]', { timeout: 20000 }); await sleep(2500);
   const next = await dp.$('#next'); if (next) { await next.click(); await sleep(500); }   // done with the last trip
   await dp.evaluate(() => document.querySelector('[data-tab="earnings"]').click());
-  await dp.waitForSelector('#wd', { timeout: 10000 }); await dp.fill('#wamt', '20000');
+  await dp.waitForSelector('#cash:not([disabled])', { timeout: 10000 }); await dp.click('#cash'); await dp.waitForSelector('#wd'); await dp.fill('#wamt', '20000');
   await dp.evaluate(() => { const w = document.querySelector('#wd'); w.click(); w.click(); });
   await dp.waitForSelector('text=is on its way', { timeout: 10000 }); await sleep(500);
   ok((await api('/driver/earnings', null, driver.token)).withdrawals.length === 1, 'tapping Cash out twice sends one cash out');

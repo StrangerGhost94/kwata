@@ -35,7 +35,6 @@ html.theme-dark .tool-card.bad { background: #3B1513; }
 html.theme-dark .bonus-bar { background: rgba(28,28,30,.16); }
 html.theme-dark .route-sketch { background: #2C2C2E; }
 html.theme-dark .sum-grid > div { background: var(--ios-cell, #1C1C1E); }
-html.theme-dark .trip-line { background: var(--ios-cell, #1C1C1E); }
 html.theme-dark .stats-card { background: var(--ios-cell, #1C1C1E); }
 html.theme-dark .doc-row { background: var(--ios-cell, #1C1C1E); }
 html.theme-dark .st-table th, html.theme-dark .st-table td { border-bottom: 1px solid #3A3A3C; }

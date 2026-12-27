@@ -128,7 +128,8 @@
         m.close();
         const r = await K.payMomo({ amount: o.owed, title: 'Pay your commission', saved: S.user.payPhone || S.user.phone, send: (x) => K.api('/driver/pay-debt', x) });
         if (r !== 'success') return;
-        K.toast('Payment received'); await loadEarnings(); loadOverview();
+        K.toast('Payment received'); await Promise.all([loadEarnings(), loadOverview()]);
+        const pg = document.querySelector('.page[data-tabpage="earnings"] .page-inner'); if (pg) { S.money = {}; paintEarnings(pg); }
       } catch (e) { b.disabled = false; b.textContent = 'Try again'; K.$('#perr', m.el).textContent = e.message; }
     };
   }
@@ -410,7 +411,7 @@
       <button class="earn-card" id="earn"><span><small>Today’s earnings</small><b>${K.ugx(e.today.net)}</b></span>${K.ic('chev')}</button>
       <div class="stats3">
         <div><b>${e.today.trips}</b><span>Trips today</span></div>
-        <div><b>★ ${S.user.rating || '–'}</b><span>Rating</span></div>
+        <div><b>${K.ugx(e.week ? e.week.net : 0).replace('UGX ', '')}</b><span>7 days (UGX)</span></div>
         <div><b>${K.ugx(e.balance).replace('UGX ', '')}</b><span>Balance (UGX)</span></div>
       </div>
       <div class="sheet-foot">${S.online
@@ -894,102 +895,117 @@
     old.forEach((p) => p.remove());                 // only after the new page is in place: no gap to see through
   }
 
+  // The Earnings page: what came in, what can be cashed out, how it adds up, and trip by trip.
+  // Every figure comes from the server's one calculation, so the parts always add up to the whole.
   const CASHOUT = { pending: ['Waiting', 'warn'], sending: ['On its way', 'warn'], paid: ['Paid', 'ok'], failed: ['Didn’t go through', 'bad'], rejected: ['Rejected', 'bad'] };
-  // Earnings were loaded when the app opened: show them instantly, refresh in the background.
+  const PERIOD = { 1: 'Today', 7: 'Last 7 days', 30: 'Last 30 days' };
+  const place = (a) => String(a || '').split(',')[0].trim();
+  const klaDay = (d) => new Date(new Date(d).getTime() + 3 * 3600e3).toISOString().slice(0, 10);
+  const dayTitle = (key) => (key === klaDay(Date.now()) ? 'Today' : key === klaDay(Date.now() - 86400e3) ? 'Yesterday'
+    : new Date(key + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }).replace(',', ''));
+  const nTrips = (n) => `${n} trip${n === 1 ? '' : 's'}`;
+  const feeName = (t) => (t.feeKind === 'cancel' ? 'Cancellation fee' : 'No-show fee');
+
   async function drawEarnings(el, fresh = false) {
-    if (!S.earnings || fresh) await loadEarnings();
-    else loadEarnings().then(() => { if (el.isConnected && !el._refreshed) { el._refreshed = true; drawEarnings(el, false); } });
-    const e = S.earnings;
-    if (!e) { K.failed(el, 'Couldn’t load your earnings. Check your connection.', () => drawEarnings(el, true)); return; }
-    const max = Math.max(1, ...e.days.map((d) => d.net));
-    const today = e.days[e.days.length - 1].day;
-    const dayName = (d) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-UG', { weekday: 'short' }).slice(0, 3);
-    // Weekly goal (the driver's own, kept on this phone): a ring that fills as the week's earnings come in.
-    const goal = earnGoal(e), pct = Math.min(1, e.week.net / goal), R = 34, C = 2 * Math.PI * R;
-    const left = goal - e.week.net;
-    const best = e.days.reduce((b, d) => (d.net > (b ? b.net : 0) ? d : b), null);
-    const canCash = e.balance >= S.config.minWithdrawal;
-    el.innerHTML = `
-      <div class="page-title">Earnings</div>
-      <div class="seg-tabs"><button aria-pressed="false" data-r="today">Today</button><button aria-pressed="true" data-r="week">This week</button></div>
-      <div class="earn-hero">
-        <div class="eh-ring" role="img" aria-label="${Math.round(pct * 100)}% of your weekly goal">
-          <svg viewBox="0 0 80 80"><circle class="bg" cx="40" cy="40" r="${R}"/><circle class="fg" cx="40" cy="40" r="${R}" stroke-dasharray="${C.toFixed(1)}" stroke-dashoffset="${(C * (1 - pct)).toFixed(1)}"/></svg>
-          <b>${Math.round(pct * 100)}%</b></div>
-        <div class="eh-main"><div id="range"></div>
-          <p class="eh-goal">${left > 0 ? `<b>${K.ugx(left)}</b> to go to your ${K.ugx(goal)} weekly goal` : `Weekly goal of ${K.ugx(goal)} reached${left < 0 ? `, <b>${K.ugx(-left)}</b> over` : ''}`}
-            <button id="goalBtn">Change goal</button></p></div>
-      </div>
-      <div class="chart" aria-label="Earnings for the last 7 days">${e.days.map((d) => `<div class="b ${d.net ? '' : 'zero'} ${d.day === today ? 'today' : ''} ${best && d.day === best.day ? 'best' : ''}" title="${dayName(d.day)}: ${K.ugx(d.net)}"><i style="height:${Math.max(2, (d.net / max) * 100)}%"></i><span>${dayName(d.day)}</span></div>`).join('')}</div>
-      ${best ? `<p class="best-day">${K.ic('chart', 'sm')}<span>Best day: <b>${new Date(best.day + 'T12:00:00Z').toLocaleDateString('en-UG', { weekday: 'long' })}</b> · ${K.ugx(best.net)} from ${best.trips} trip${best.trips === 1 ? '' : 's'}</span></p>` : ''}
-      ${weekSummary(e)}
-      <div class="kv"><span>Completed trips</span><b>${e.week.trips}</b></div>
-      <div class="kv"><span>Cash collected</span><b>${K.ugx(e.cashWeek)}</b></div>
-      <div class="kv"><span>Flytte commission</span><b>−${K.ugx(e.commissionWeek)}</b></div>
-      <div class="card cashout ${canCash ? 'ready' : ''}" style="margin-top:16px"><span class="small muted">${canCash ? 'Ready to cash out' : 'Balance you can cash out'}</span><div class="money">${K.ugx(e.balance)}</div>
-        ${e.balance < 0 ? `<p class="small" style="margin:6px 0 0">Negative because commission on cash trips is taken here. It clears from your next Mobile Money or wallet trips${S.config.paymentsAvailable ? ', or pay it now' : ''}.</p>${S.config.paymentsAvailable ? '<button class="btn btn-dark btn-sm" id="payd" style="margin-top:8px">Pay commission by Mobile Money</button>' : ''}` : ''}
-        <label for="wamt" class="cash-to">${K.momoNet(e.momoNumber) ? K.momoTile(K.momoNet(e.momoNumber)) : ''}<span>Cash out to ${K.esc(prettyPhone(e.momoNumber))}</span></label>
-        <div class="row"><input id="wamt" class="fill" type="text" inputmode="numeric" data-money autocomplete="off" value="${K.num(Math.max(0, e.balance))}"><button class="btn btn-primary" id="wd">Cash out</button></div>
-        <p class="small" id="wfee" aria-live="polite" style="margin:8px 0 0"></p>
-        <p class="error" id="err"></p></div>
-      ${e.withdrawals.length ? `<h3 style="margin-top:18px">Cash outs</h3>${e.withdrawals.map((w) => { const st = CASHOUT[w.status] || [w.status, 'warn']; return `<div class="tx"><span>${K.when(w.created_at)}${w.status === 'failed' ? '<br><span class="tiny faint">Back in your balance</span>' : ''}</span><span>${K.ugx(w.amount - (w.driver_fee || 0))} <span class="badge ${st[1]}">${st[0]}</span></span></div>`; }).join('')}` : ''}
-      <h3 style="margin-top:18px">Trips</h3>
-      <div class="seg-tabs" id="tr"><button aria-pressed="true" data-d="1">Today</button><button aria-pressed="false" data-d="7">7 days</button><button aria-pressed="false" data-d="30">30 days</button></div>
-      <div id="tlist">${K.skeleton('list', 2)}</div>
-      <h3 style="margin-top:18px">Activity</h3>
-      ${e.transactions.length ? e.transactions.map((x) => `<div class="tx"><span>${K.esc(K.txNote(x))}<br><span class="tiny faint">${K.when(x.created_at)}</span></span><span class="${x.amount > 0 ? 'pos' : 'neg'}">${x.amount > 0 ? '+' : ''}${K.ugx(x.amount)}</span></div>`).join('') : '<p class="small muted">Complete your first trip to see earnings here.</p>'}`;
-    const range = (r) => {
-      el.querySelectorAll('[data-r]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.r === r));
-      const v = r === 'today' ? e.today : e.week;
-      K.$('#range', el).innerHTML = `<span class="eh-label">${r === 'today' ? 'Today' : 'Last 7 days'}</span><div class="money">${K.ugx(v.net)}</div><span class="eh-label">${v.trips} trip${v.trips === 1 ? '' : 's'}</span>`;
+    if (fresh) S.money = {};
+    S.money = S.money || {};
+    const usable = () => S.earnings && S.earnings.week && S.earnings.week.earning != null;   // (an older saved copy has fewer figures)
+    // Loaded when the app opened: shown at once, then brought up to date in the background.
+    if (!usable() || fresh) await loadEarnings();
+    else { const was = JSON.stringify(S.earnings); loadEarnings().then(() => { if (el.isConnected && JSON.stringify(S.earnings) !== was) { S.money = {}; paintEarnings(el); } }); }
+    if (!usable()) { K.failed(el, 'Couldn’t load your earnings. Check your connection.', () => drawEarnings(el, true)); return; }
+    paintEarnings(el);
+  }
+
+  function paintEarnings(el) {
+    const e = S.earnings, days = S.period || 7;
+    const last = e.withdrawals.find((w) => ['pending', 'sending'].includes(w.status)), net = K.momoNet(e.momoNumber);
+    const canCash = e.balance > 0 && e.balance >= S.config.minWithdrawal;
+    el.innerHTML = `<div class="page-title">Earnings</div>
+      <div class="seg-tabs act-tabs">${[[1, 'Today'], [7, '7 days'], [30, '30 days']].map(([d, l]) => `<button data-p="${d}" aria-pressed="${d === days}">${l}</button>`).join('')}</div>
+      <section class="pf-card er-sum" data-sum></section>
+      <section class="pf-card er-bal">
+        <div class="er-row"><div class="grow"><small>Balance</small><b class="er-num${e.balance < 0 ? ' neg' : ''}">${K.ugx(e.balance).replace('UGX -', '−UGX ')}</b></div>
+          ${e.balance < 0 ? (S.config.paymentsAvailable ? '<button class="btn btn-primary" id="payd">Pay now</button>' : '') : `<button class="btn btn-primary" id="cash" ${canCash ? '' : 'disabled'}>Cash out</button>`}</div>
+        ${e.balance < 0 ? '<p>This is commission from cash trips. It clears from your next Mobile Money or wallet trips.</p>'
+          : canCash ? `<p class="er-to">${net ? K.momoTile(net) : ''}<span>Goes to ${K.esc(prettyPhone(e.momoNumber))}</span></p>` : `<p>You can cash out from ${K.ugx(S.config.minWithdrawal)}.</p>`}
+        ${last ? `<p class="er-way">${K.ic('clock', 'sm')}<span>${K.ugx(last.amount - (last.driver_fee || 0))} is on its way to you</span></p>` : ''}
+      </section>
+      <div data-trips></div>
+      <div class="menu-gap"></div>
+      ${[['history', 'wallet', 'Balance history', 'Cash outs, commission and payments'], ['stmt', 'receipt', 'Statement', 'Save as PDF or print'], ['csv', 'list', 'Download CSV', 'Opens in Excel']].map(([a, i, t, s]) => `<button class="menu-item" data-a="${a}"><span class="ic">${K.ic(i)}</span><span class="grow">${t}<br><span class="small muted">${s}</span></span>${K.ic('chev', 'sm')}</button>`).join('')}`;
+    el.querySelectorAll('[data-p]').forEach((b) => b.onclick = () => {
+      S.period = +b.dataset.p; el.querySelectorAll('[data-p]').forEach((x) => x.setAttribute('aria-pressed', x === b)); drawPeriod(el);
+    });
+    const cash = K.$('#cash', el); if (cash) cash.onclick = () => cashOut(el);
+    const pd = K.$('#payd', el); if (pd) pd.onclick = async () => { pd.disabled = true; await loadOverview(); pd.disabled = false; if (S.ov && S.ov.owed > 0) { await payDebt(); } };
+    K.$('[data-a="history"]', el).onclick = balanceHistory;
+    // The statement and the download always hold every trip, however many there are.
+    for (const [a, go] of [['stmt', statement], ['csv', downloadCsv]]) K.$(`[data-a="${a}"]`, el).onclick = async (ev) => {
+      const b = ev.currentTarget, n = S.period || 7; b.disabled = true;
+      try { go(await K.api(`/driver/trips?days=${n}&all=1`)); } catch (x) { K.toast(x.message); }
+      b.disabled = false;
     };
-    el.querySelectorAll('[data-r]').forEach((b) => b.onclick = () => range(b.dataset.r));
-    range('week');
-    // The cash-out fee, worked out as the server does: shown before the driver taps Cash out.
-    const cf = e.cashoutFee || { pct: 0, fixed: 0, freeLeft: 0 };
-    const feeFor = (a) => (cf.freeLeft || !(a > 0) ? 0 : Math.min(Math.floor(a / 2), Math.ceil((a * cf.pct / 100 + cf.fixed) / 50) * 50));
-    const showFee = () => {
-      const a = (K.amount(K.$('#wamt', el).value) || 0), f = feeFor(a), box = K.$('#wfee', el);
-      if (!(a > 0)) { box.textContent = ''; return; }
-      box.innerHTML = cf.freeLeft
-        ? `You get <b>${K.ugx(a)}</b>. Free cash out (${cf.freeLeft} free left this week).`
-        : f ? `You get <b>${K.ugx(a - f)}</b> on Mobile Money, after the ${K.ugx(f)} cash-out fee${cf.pct ? ` (${cf.pct}%${cf.fixed ? ` + ${K.ugx(cf.fixed)}` : ''})` : ''}.`
-          : `You get <b>${K.ugx(a)}</b> on Mobile Money.`;
+    drawPeriod(el);
+  }
+
+  // One period. The totals show at once where they are already here; the trips follow.
+  async function drawPeriod(el) {
+    const days = S.period || 7, e = S.earnings, host = K.$('[data-trips]', el), box = K.$('[data-sum]', el);
+    const have = S.money[days];
+    if (have) { drawSum(el, box, days, have.totals, have.byDay, have.before); drawTrips(host, have, days); return; }
+    if (days === 30) box.innerHTML = `<div class="er-wait">${K.skeleton('earnings')}</div>`;
+    else drawSum(el, box, days, days === 1 ? e.today : e.week, e.days, e.summary.prevWeek);
+    host.innerHTML = K.skeleton('list', 3);
+    let d;
+    try { d = await K.api(`/driver/trips?days=${days}`); }
+    catch (x) {
+      if (!host.isConnected || (S.period || 7) !== days) return;
+      if (days === 30) box.innerHTML = '';
+      K.failed(host, 'Couldn’t load your trips. Check your connection.', () => drawPeriod(el)); return;
+    }
+    S.money[days] = d;
+    if (!host.isConnected || (S.period || 7) !== days) return;   // another tab was tapped meanwhile
+    drawSum(el, box, days, d.totals, d.byDay, d.before); drawTrips(host, d, days);
+  }
+
+  function drawSum(el, box, days, t, byDay, before) {
+    const max = Math.max(1, ...byDay.map((d) => d.net)), today = klaDay(Date.now());
+    const wk = (d) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' }).slice(0, 3);
+    const diff = days > 1 && before && before.net > 0 && t.earning > 0 ? Math.round(((t.earning - before.net) / before.net) * 100) : null;
+    const bar = (d) => `<i style="height:${d.net > 0 ? Math.max(4, (d.net / max) * 100).toFixed(1) : 0}%"></i>`;
+    const chart = days === 7 && t.earning > 0 ? `<div class="er-chart" role="group" aria-label="Earnings by day">${byDay.map((d, i) => `<button data-i="${i}" aria-pressed="false" class="${d.day === today ? 'now' : ''}" aria-label="${dayTitle(d.day)}, ${K.ugx(d.net)}, ${nTrips(d.trips)}"><span class="er-col">${bar(d)}</span><span>${wk(d.day)}</span></button>`).join('')}</div>`
+      : days === 30 && t.earning > 0 ? `<div class="er-chart thin" aria-hidden="true">${byDay.map((d) => `<span class="er-col">${bar(d)}</span>`).join('')}</div><div class="er-ends" aria-hidden="true"><span>${dayTitle(byDay[0].day)}</span><span>Today</span></div>` : '';
+    const goal = days === 7 ? earnGoal(S.earnings) : 0, left = goal - t.earning;
+    box.innerHTML = `<div class="er-head" data-head></div>${chart}
+      ${goal ? `<div class="er-goal"><div class="pf-bar" role="img" aria-label="${Math.min(100, Math.round((t.earning / goal) * 100))}% of your weekly goal"><i style="width:${Math.max(0, Math.min(100, (t.earning / goal) * 100)).toFixed(1)}%"></i></div>
+        <div class="er-row"><p class="grow">${left > 0 ? `<b>${K.ugx(left)}</b> <span>to go to your ${K.ugx(goal)} weekly goal</span>` : `<span>Weekly goal of ${K.ugx(goal)} reached</span>`}</p><button id="goalBtn">Change goal</button></div></div>` : ''}`;
+    // The headline: the whole period, or the day whose bar was tapped.
+    const head = (d) => {
+      K.$('[data-head]', box).innerHTML = `<small>${d ? dayTitle(d.day) : PERIOD[days]}</small><b class="er-big">${K.ugx(d ? d.net : t.earning)}</b>
+        <small><span>${nTrips(d ? d.trips : t.trips)}</span>${!d && diff != null && diff !== 0 ? ` <span class="er-diff ${diff > 0 ? 'up' : ''}">${Math.abs(diff)}% ${diff > 0 ? 'more' : 'less'} than the ${days} days before</span>` : ''}</small>`;
     };
-    K.$('#wamt', el).oninput = showFee; showFee();
-    K.$('#wd', el).onclick = async () => {
-      const amount = K.amount(K.$('#wamt', el).value);
-      if (!(amount >= S.config.minWithdrawal)) { K.$('#err', el).textContent = `The minimum cash out is ${K.ugx(S.config.minWithdrawal)}.`; return; }
-      if (amount > e.balance) { K.$('#err', el).textContent = `You can cash out up to ${K.ugx(e.balance)}.`; return; }
-      const fee = feeFor(amount), wd = K.$('#wd', el);
-      wd.disabled = true;   // one tap, one cash out
-      try {
-        await K.api('/driver/withdraw', { amount, fee });
-        K.hapticNotify('SUCCESS');
-        K.modal(`<div class="cash-done"><div class="cd-ic">${K.ic('check')}</div><h2>${K.ugx(amount - fee)} is on its way</h2>
-          <p class="muted">We’re sending it to ${K.esc(prettyPhone(e.momoNumber))}. Follow it under <b>Cash outs</b> on this page.</p>
-          <button class="btn btn-primary btn-block btn-lg" data-close>Done</button></div>`);
-        drawEarnings(el, true);
-      }
-      catch (err) { K.$('#err', el).textContent = err.message; wd.disabled = false; }
+    head(null);
+    box.querySelectorAll('[data-i]').forEach((b) => b.onclick = () => {
+      const on = b.getAttribute('aria-pressed') === 'true';
+      box.querySelectorAll('[data-i]').forEach((x) => x.setAttribute('aria-pressed', !on && x === b));
+      b.parentElement.classList.toggle('picked', !on); head(on ? null : byDay[+b.dataset.i]);
+    });
+    const g = K.$('#goalBtn', box); if (g) g.onclick = () => changeGoal(goal, () => drawPeriod(el));
+  }
+
+  function changeGoal(goal, done) {
+    const m = K.modal(`<h2>Your weekly goal</h2><p class="small muted">What you’d like to earn in 7 days. It’s yours alone: Flytte doesn’t see it.</p>
+      <div class="chip-row" style="flex-wrap:wrap;margin:10px 0">${[100000, 200000, 300000, 500000].map((g) => `<button class="pill-opt ${g === goal ? 'on' : ''}" data-g="${g}">${K.ugx(g)}</button>`).join('')}</div>
+      <label for="gamt">Or type an amount (UGX)</label><input id="gamt" type="text" inputmode="numeric" data-money autocomplete="off" value="${K.num(goal)}">
+      <p class="error" role="alert"></p><button class="btn btn-primary btn-block btn-lg" id="gsave" style="margin-top:12px">Save goal</button>`);
+    const inp = K.$('#gamt', m.el), live = K.live(m.el, { gamt: K.rule.money({ min: 10000, max: 50000000 }) });
+    m.el.querySelectorAll('[data-g]').forEach((b) => b.onclick = () => { K.fill(inp, b.dataset.g); m.el.querySelectorAll('[data-g]').forEach((x) => x.classList.toggle('on', x === b)); });
+    K.$('#gsave', m.el).onclick = () => {
+      if (!live.check()) return;
+      try { localStorage.setItem('flytte_driver_goal', String(K.amount(inp.value))); } catch {}
+      m.close(); done();
     };
-    const pd = K.$('#payd', el); if (pd) pd.onclick = async () => { if (!S.ov) await loadOverview(); if (S.ov) payDebt(); };
-    K.$('#goalBtn', el).onclick = () => {
-      const m = K.modal(`<h2>Your weekly goal</h2><p class="small muted">What you’d like to earn in 7 days. It’s yours alone: Flytte doesn’t see it.</p>
-        <div class="chip-row" style="flex-wrap:wrap;margin:10px 0">${[100000, 200000, 300000, 500000].map((g) => `<button class="pill-opt ${g === goal ? 'on' : ''}" data-g="${g}">${K.ugx(g)}</button>`).join('')}</div>
-        <label for="gamt">Or type an amount (UGX)</label><input id="gamt" type="text" inputmode="numeric" data-money autocomplete="off" value="${K.num(goal)}">
-        <p class="error" role="alert"></p><button class="btn btn-primary btn-block btn-lg" id="gsave" style="margin-top:12px">Save goal</button>`);
-      const inp = K.$('#gamt', m.el), live = K.live(m.el, { gamt: K.rule.money({ min: 10000, max: 50000000 }) });
-      m.el.querySelectorAll('[data-g]').forEach((b) => b.onclick = () => { K.fill(inp, b.dataset.g); m.el.querySelectorAll('[data-g]').forEach((x) => x.classList.toggle('on', x === b)); });
-      K.$('#gsave', m.el).onclick = () => {
-        if (!live.check()) return;
-        const g = K.amount(inp.value);
-        try { localStorage.setItem('flytte_driver_goal', String(g)); } catch {}
-        m.close(); drawEarnings(el);
-      };
-    };
-    el.querySelectorAll('[data-d]').forEach((b) => b.onclick = () => { el.querySelectorAll('[data-d]').forEach((x) => x.setAttribute('aria-pressed', x === b)); drawTrips(K.$('#tlist', el), +b.dataset.d); });
-    drawTrips(K.$('#tlist', el), 1);
   }
 
   // The weekly goal: the driver's own choice; until they set one, last week's earnings rounded up
@@ -1001,56 +1017,109 @@
     return prev > 0 ? Math.ceil((prev + 1) / 50000) * 50000 : 200000;
   }
 
-  // This week against last week, average per trip, and when riders book most.
-  function weekSummary(e) {
-    const sm = e.summary; if (!sm) return '';
-    const now = e.week.net, before = sm.prevWeek.net;
-    const diff = before ? Math.round(((now - before) / before) * 100) : null;
-    const trend = diff == null ? (now ? 'Your first week of earnings' : 'No trips yet this week')
-      : diff === 0 ? 'Same as last week' : `${diff > 0 ? '▲' : '▼'} ${Math.abs(diff)}% vs last week (${K.ugx(before)})`;
-    const hr = (h) => `${h % 12 || 12}${h < 12 ? 'am' : 'pm'}`;
-    return `<div class="week-sum">
-      <div class="ws-row"><span><small>Compared with last week</small><em class="${diff > 0 ? 'up' : diff < 0 ? 'down' : ''}">${trend}</em></span>
-        <span class="ws-side"><small>Average per trip</small><b>${sm.avgTrip ? K.ugx(sm.avgTrip) : '—'}</b></span></div>
-      ${sm.busyHours.length ? `<p class="ws-tip">${K.ic('clock', 'sm')}<span>Riders book most around <b>${sm.busyHours.map((x) => hr(x.hour)).join(', ')}</b>. Being online then usually means shorter waits between trips.</span></p>` : ''}
-    </div>`;
+  // Cash out: the amount, and exactly what arrives, before anything is sent.
+  function cashOut(el) {
+    const e = S.earnings, cf = e.cashoutFee || { pct: 0, fixed: 0, freeLeft: 0 }, net = K.momoNet(e.momoNumber);
+    const m = K.modal(`<h2>Cash out</h2><p class="er-to">${net ? K.momoTile(net) : ''}<span>Goes to ${K.esc(prettyPhone(e.momoNumber))}</span></p>
+      <label for="wamt">Amount (UGX)</label><input id="wamt" type="text" inputmode="numeric" data-money autocomplete="off" value="${K.num(e.balance)}">
+      <p class="small" id="wfee" aria-live="polite" style="margin:10px 0 0"></p><p class="error" id="err" role="alert"></p>
+      <button class="btn btn-primary btn-block btn-lg" id="wd" style="margin-top:12px">Cash out</button>`);
+    const inp = K.$('#wamt', m.el), wd = K.$('#wd', m.el), err = K.$('#err', m.el);
+    // The fee, worked out as the server does.
+    const feeFor = (a) => (cf.freeLeft || !(a > 0) ? 0 : Math.min(Math.floor(a / 2), Math.ceil((a * cf.pct / 100 + cf.fixed) / 50) * 50));
+    const showFee = () => {
+      const a = K.amount(inp.value) || 0, f = feeFor(a), box = K.$('#wfee', m.el); err.textContent = '';
+      if (!(a > 0)) { box.textContent = ''; return; }
+      box.innerHTML = cf.freeLeft
+        ? `You get <b>${K.ugx(a)}</b>. Free cash out (${cf.freeLeft} free left this week).`
+        : f ? `You get <b>${K.ugx(a - f)}</b> on Mobile Money, after the ${K.ugx(f)} cash-out fee${cf.pct ? ` (${cf.pct}%${cf.fixed ? ` + ${K.ugx(cf.fixed)}` : ''})` : ''}.`
+          : `You get <b>${K.ugx(a)}</b> on Mobile Money.`;
+    };
+    inp.oninput = showFee; showFee();
+    wd.onclick = async () => {
+      const amount = K.amount(inp.value);
+      if (!(amount >= S.config.minWithdrawal)) { err.textContent = `The minimum cash out is ${K.ugx(S.config.minWithdrawal)}.`; return; }
+      if (amount > e.balance) { err.textContent = `You can cash out up to ${K.ugx(e.balance)}.`; return; }
+      const fee = feeFor(amount);
+      wd.disabled = true;   // one tap, one cash out
+      try {
+        await K.api('/driver/withdraw', { amount, fee });
+        K.hapticNotify('SUCCESS'); m.close();
+        K.modal(`<div class="cash-done"><div class="cd-ic">${K.ic('check')}</div><h2>${K.ugx(amount - fee)} is on its way</h2>
+          <p class="muted">We’re sending it to ${K.esc(prettyPhone(e.momoNumber))}. Follow it under <b>Balance history</b>.</p>
+          <button class="btn btn-primary btn-block btn-lg" data-close>Done</button></div>`);
+        drawEarnings(el, true);
+      } catch (x) { err.textContent = x.message; wd.disabled = false; }
+    };
   }
 
-  // Trip-by-trip breakdown, plus a statement the driver can save or print.
-  const PERIOD = { 1: 'Today', 7: 'Last 7 days', 30: 'Last 30 days' };
-  async function drawTrips(host, days) {
-    host.innerHTML = K.skeleton('list', 2);
-    let d;
-    try { d = await K.api(`/driver/trips?days=${days}`); }
-    catch (e) { host.innerHTML = `<div class="state-box" role="alert"><b>Couldn’t load trips</b><span>${K.esc(e.message)}</span></div>`; return; }
-    if (!host.isConnected) return;
-    const tt = d.totals;
+  // How the total adds up, then the trips by day. A trip opens to show its own sum.
+  function drawTrips(host, d, days, shown = 10) {
+    const t = d.totals, e = S.earnings, kv = (l, v, c = '') => `<div class="kv ${c}"><span>${l}</span><b>${v}</b></div>`;
+    const items = [...d.trips.map((x) => ({ ...x, day: klaDay(x.at) })), ...d.bonuses.map((b) => ({ bonus: true, at: b.created_at, day: klaDay(b.created_at), note: b.note, earning: b.amount }))].sort((a, z) => new Date(z.at) - new Date(a.at));
+    if (!items.length) { host.innerHTML = `<div class="empty"><div class="illu">${K.ART[S.driver.vehicleType === 'car' ? 'car' : 'boda']}</div><h3>No trips yet</h3><p class="small">Go online and your trips will show here.</p></div>`; return; }
+    const groups = []; items.slice(0, shown).forEach((x, i) => { let g = groups[groups.length - 1]; if (!g || g.day !== x.day) groups.push(g = { day: x.day, rows: [] }); g.rows.push([x, i]); });
+    const of = Object.fromEntries(d.byDay.map((x) => [x.day, x]));
+    const row = ([x, i]) => (x.bonus ? `<div class="tc er-t"><span class="grow"><span class="tc-l"><b>${K.esc(x.note)}</b><span class="tc-p"><b>${K.ugx(x.earning)}</b></span></span><small>${K.clock(new Date(x.at))}</small></span></div>`
+      : `<button class="tc er-t" data-t="${i}"><span class="grow"><span class="tc-l"><b>${x.noShow ? feeName(x) : K.esc(place(x.to))}</b><span class="tc-p"><b>${K.ugx(x.earning)}</b></span></span>
+        <small><span>${K.esc(K.SERVICE_LABEL[x.service] || '')}</span> <span>from ${K.esc(place(x.from))}</span></small>
+        <span class="tc-l"><small>${K.clock(new Date(x.at))}</small><small>${x.noShow ? '' : x.paid ? K.PAY_LABEL[x.method] || x.method : '<span class="pf-tag warn">Not paid yet</span>'}</small></span></span></button>`);
+    const busy = e.summary && e.summary.busyHours || [], hr = (h) => `${h % 12 || 12}${h < 12 ? 'am' : 'pm'}`;
     host.innerHTML = `
-      <div class="sum-grid">
-        <div><span>Trips</span><b>${tt.trips}</b></div><div><span>Fares</span><b>${K.ugx(tt.fare)}</b></div>
-        <div><span>Commission</span><b>−${K.ugx(tt.commission)}</b></div><div><span>Tips, fees & bonuses</span><b>${K.ugx(tt.tips + tt.noShowFees + (tt.cancelFees || 0) + tt.bonuses)}</b></div>
-        <div class="wide"><span>You earned</span><b>${K.ugx(tt.earning)}</b></div></div>
-      ${d.trips.length ? d.trips.map((t) => `<div class="trip-line">
-          <div class="tl-top"><b class="ellipsis">${t.noShow ? (t.feeKind === 'cancel' ? 'Cancellation fee' : 'No-show fee') : `${K.esc(String(t.from).split(',')[0])} → ${K.esc(String(t.to).split(',')[0])}`}</b><b>${K.ugx(t.earning)}</b></div>
-          <div class="tl-sub"><span>${K.when(t.at)} · ${K.SERVICE_LABEL[t.service] || ''}${t.noShow ? '' : ` · ${K.PAY_LABEL[t.method] || t.method}`}</span>
-            ${t.noShow ? '' : `<span>Fare ${K.ugx(t.fare)} · commission −${K.ugx(t.commission)}${t.discount ? ` · discount covered ${K.ugx(t.discount)}` : ''}${t.tip ? ` · tip ${K.ugx(t.tip)}${t.tipMethod === 'cash' ? ' cash' : ''}` : ''}</span>`}</div></div>`).join('')
-        : '<p class="small muted">No trips in this period yet.</p>'}
-      ${d.bonuses.map((b) => `<div class="trip-line"><div class="tl-top"><b>${K.esc(b.note)}</b><b>${K.ugx(b.amount)}</b></div><div class="tl-sub"><span>${K.when(b.created_at)}</span></div></div>`).join('')}
-      <div class="row" style="margin-top:12px;gap:8px">
-        <button class="btn btn-outline btn-sm fill" id="stmt">${K.ic('receipt', 'sm')} Statement</button>
-        <button class="btn btn-outline btn-sm fill" id="csv">${K.ic('list', 'sm')} Download CSV</button></div>`;
-    K.$('#csv', host).onclick = () => downloadCsv(d);
-    K.$('#stmt', host).onclick = () => statement(d);
+      <div class="act-h"><h2>How it adds up</h2></div>
+      <section class="pf-card er-kv">${kv('Fares', K.ugx(t.fare))}${kv('Flytte commission', `−${K.ugx(t.commission)}`)}
+        ${t.tips ? kv('Tips', K.ugx(t.tips)) : ''}${t.cancelFees ? kv('Cancellation fees', K.ugx(t.cancelFees)) : ''}${t.noShowFees ? kv('No-show fees', K.ugx(t.noShowFees)) : ''}${t.bonuses ? kv('Bonuses', K.ugx(t.bonuses)) : ''}
+        ${kv('You earned', K.ugx(t.earning), 'sum')}</section>
+      ${t.cash ? `<p class="er-note">You collected ${K.ugx(t.cash)} in cash.</p>` : ''}
+      ${groups.map((g) => `<div class="act-h"><h2>${days === 1 ? 'Trips' : dayTitle(g.day)}</h2>${days > 1 && of[g.day] ? `<span class="er-day"><span>${nTrips(of[g.day].trips)}</span> <b>${K.ugx(of[g.day].net)}</b></span>` : ''}</div><div class="pf-card">${g.rows.map(row).join('')}</div>`).join('')}
+      ${items.length > shown || d.more ? '<button class="btn btn-block" id="moreT">Show more trips</button>' : ''}
+      ${busy.length ? `<p class="er-note er-busy">${K.ic('clock', 'sm')}<span><span>Riders book most around</span> <b>${busy.map((x) => hr(x.hour)).join(', ')}</b></span></p>` : ''}`;
+    host.querySelectorAll('[data-t]').forEach((b) => b.onclick = () => tripMoney(items[+b.dataset.t]));
+    const mb = K.$('#moreT', host);
+    if (mb) mb.onclick = async () => {
+      mb.disabled = true; mb.textContent = 'Loading…';
+      try { if (d.more && shown + 20 > items.length) { d = await K.api(`/driver/trips?days=${days}&all=1`); S.money[days] = d; } }
+      catch (x) { K.toast(x.message); mb.disabled = false; mb.textContent = 'Show more trips'; return; }
+      if (!host.isConnected || (S.period || 7) !== days) return;
+      drawTrips(host, d, days, shown + 20);
+      const next = host.querySelector(`[data-t="${shown}"]`); if (next) next.focus({ preventScroll: true });
+    };
+  }
+
+  function tripMoney(t) {
+    const kv = (l, v, c = '') => `<div class="kv ${c}"><span>${l}</span><b>${v}</b></div>`;
+    K.modal(`<h2>${t.noShow ? feeName(t) : K.esc(place(t.to))}</h2>
+      <p class="small muted" style="margin:0 0 8px"><span>${K.esc(K.SERVICE_LABEL[t.service] || '')}</span> <span>from ${K.esc(place(t.from))}</span><br><span>${dayTitle(klaDay(t.at))}</span> <span>${K.clock(new Date(t.at))}</span></p>
+      ${t.noShow ? '' : kv('Fare', K.ugx(t.fare)) + kv('Flytte commission', `−${K.ugx(t.commission)}`) + (t.tip ? kv(t.tipMethod === 'cash' ? 'Cash tip' : 'Tip', K.ugx(t.tip)) : '')}
+      ${kv('You earned', K.ugx(t.earning), 'sum')}
+      ${t.noShow ? '' : kv('Paid by', K.PAY_LABEL[t.method] || t.method) + (t.discount ? kv('Discount paid by Flytte', K.ugx(t.discount)) : '') + (t.method === 'cash' ? kv('Cash you collected', K.ugx(t.fare - t.discount)) : '')}
+      ${t.paid ? '' : '<p class="small muted">The rider hasn’t paid yet. It goes to your balance as soon as they do.</p>'}
+      <button class="btn btn-block btn-lg" data-close style="margin-top:14px">Close</button>`);
+  }
+
+  // Everything that moved the balance: cash outs with where they stand, then each payment and commission.
+  function balanceHistory() {
+    const e = S.earnings, page = document.createElement('div');
+    page.className = 'page push-in grouped nav-large'; page.style.zIndex = 870;
+    const line = (title, sub, amt, cls = '') => `<div class="tc er-t"><span class="grow"><span class="tc-l"><b>${title}</b><span class="tc-p ${cls}"><b>${amt}</b></span></span><small>${sub}</small></span></div>`;
+    const at = (d) => `<span>${dayTitle(klaDay(d))}</span> <span>${K.clock(new Date(d))}</span>`;
+    const moves = e.transactions.filter((x) => x.amount);   // (a cash tip never touches the balance)
+    page.innerHTML = `<div class="page-inner"><div class="page-head"><button class="btn icon-btn btn-ghost" data-x aria-label="Back">${K.ic('back')}</button><h2 aria-hidden="true">Balance history</h2></div><h1 class="page-title">Balance history</h1>
+      ${e.withdrawals.length ? `<div class="act-h"><h2>Cash outs</h2></div><div class="pf-card">${e.withdrawals.map((w) => { const st = CASHOUT[w.status] || [w.status, 'warn']; return line(`<span class="pf-tag ${st[1]}">${st[0]}</span>`, `${at(w.created_at)}${w.status === 'failed' ? ' <span>Back in your balance</span>' : ''}`, K.ugx(w.amount - (w.driver_fee || 0))); }).join('')}</div>` : ''}
+      ${moves.length ? `<div class="act-h"><h2>In and out</h2></div><div class="pf-card">${moves.map((x) => line(K.esc(K.txNote(x)), at(x.created_at), `${x.amount > 0 ? '+' : '−'}${K.ugx(Math.abs(x.amount))}`, x.amount > 0 ? 'in' : '')).join('')}</div>`
+        : '<p class="small muted" style="padding:0 16px">Complete your first trip to see earnings here.</p>'}</div>`;
+    root.querySelector('#app').appendChild(page);
+    K.$('[data-x]', page).onclick = () => K.pop(page);
   }
   function downloadCsv(d) {
     const q = (v) => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`;
-    const rows = [['Date', 'Trip', 'Service', 'Payment', 'From', 'To', 'Fare (UGX)', 'Commission (UGX)', 'Discount covered (UGX)', 'Tip (UGX)', 'No-show fee (UGX)', 'You earned (UGX)']];
-    for (const t of d.trips) rows.push([new Date(t.at).toISOString().slice(0, 16).replace('T', ' '), t.id, t.service, t.noShow ? (t.feeKind === 'cancel' ? 'cancellation' : 'no-show') : t.method, t.from, t.to, t.fare, t.commission, t.discount, t.tip, t.noShowFee + (t.cancelFee || 0), t.earning]);
-    for (const b of d.bonuses) rows.push([new Date(b.created_at).toISOString().slice(0, 16).replace('T', ' '), '', 'bonus', '', b.note, '', '', '', '', '', '', b.amount]);
+    const rows = [['Date', 'Trip', 'Service', 'Payment', 'From', 'To', 'Fare (UGX)', 'Commission (UGX)', 'Discount covered (UGX)', 'Tip (UGX)', 'Cancellation or no-show fee (UGX)', 'You earned (UGX)']];
+    for (const t of d.trips) rows.push([new Date(new Date(t.at).getTime() + 3 * 3600e3).toISOString().slice(0, 16).replace('T', ' '), t.id, t.service, t.noShow ? (t.feeKind === 'cancel' ? 'cancellation' : 'no-show') : t.method, t.from, t.to, t.fare, t.commission, t.discount, t.tip, t.noShowFee + (t.cancelFee || 0), t.earning]);
+    for (const b of d.bonuses) rows.push([new Date(new Date(b.created_at).getTime() + 3 * 3600e3).toISOString().slice(0, 16).replace('T', ' '), '', 'bonus', '', b.note, '', '', '', '', '', '', b.amount]);
     const csv = rows.map((r) => r.map(q).join(',')).join('\r\n');
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv' }));
-    a.download = `flytte-earnings-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `flytte-earnings-${klaDay(Date.now())}.csv`;
     document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
   }
   function statement(d) {
@@ -1062,7 +1131,7 @@
       <div class="page-head no-print"><button class="btn icon-btn btn-ghost" data-x aria-label="Back">${K.ic('back')}</button><h2>Statement</h2></div>
       <div class="st-head"><div><b class="st-brand">Flytte Driver</b><span>Earnings statement</span></div><div class="st-right"><b>${K.esc(S.user.name)}</b><span>${K.esc(prettyPhone(S.user.phone))} · ${K.esc(S.driver.plate)}</span><span>${fmt(from)} – ${fmt(to)}</span></div></div>
       <table class="st-table"><thead><tr><th>Date</th><th>Trip</th><th class="n">Fare</th><th class="n">Commission</th><th class="n">Earned</th></tr></thead><tbody>
-        ${d.trips.map((t) => `<tr><td>${new Date(t.at).toLocaleDateString('en-UG', { day: 'numeric', month: 'short' })}</td><td>${t.noShow ? 'No-show fee' : `${K.esc(String(t.from).split(',')[0])} → ${K.esc(String(t.to).split(',')[0])}<br><small>${K.SERVICE_LABEL[t.service] || ''} · ${K.PAY_LABEL[t.method] || t.method}${t.tip ? ` · tip ${K.ugx(t.tip)}` : ''}</small>`}</td><td class="n">${t.noShow ? '' : K.ugx(t.fare)}</td><td class="n">${t.noShow ? '' : '−' + K.ugx(t.commission)}</td><td class="n">${K.ugx(t.earning)}</td></tr>`).join('')}
+        ${d.trips.map((t) => `<tr><td>${new Date(t.at).toLocaleDateString('en-UG', { day: 'numeric', month: 'short' })}</td><td>${t.noShow ? feeName(t) : `${K.esc(String(t.from).split(',')[0])} → ${K.esc(String(t.to).split(',')[0])}<br><small>${K.SERVICE_LABEL[t.service] || ''} · ${K.PAY_LABEL[t.method] || t.method}${t.tip ? ` · tip ${K.ugx(t.tip)}` : ''}</small>`}</td><td class="n">${t.noShow ? '' : K.ugx(t.fare)}</td><td class="n">${t.noShow ? '' : '−' + K.ugx(t.commission)}</td><td class="n">${K.ugx(t.earning)}</td></tr>`).join('')}
         ${d.bonuses.map((b) => `<tr><td>${new Date(b.created_at).toLocaleDateString('en-UG', { day: 'numeric', month: 'short' })}</td><td>${K.esc(b.note)}</td><td></td><td></td><td class="n">${K.ugx(b.amount)}</td></tr>`).join('')}
       </tbody><tfoot><tr><td colspan="2">${tt.trips} trip${tt.trips === 1 ? "" : "s"}</td><td class="n">${K.ugx(tt.fare)}</td><td class="n">−${K.ugx(tt.commission)}</td><td class="n">${K.ugx(tt.earning)}</td></tr></tfoot></table>
       <p class="tiny muted">Cash fares were collected by you; commission on them is taken from your Flytte balance. Discounts are paid by Flytte and added to your balance.</p>
