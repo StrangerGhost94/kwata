@@ -1535,6 +1535,7 @@
     "Earnings by day": ["Z’okoze buli lunaku", "Mapato kwa siku"],
     "7 days (UGX)": ["Ennaku 7 (UGX)", "Siku 7 (UGX)"],
     "Not paid yet": ["Tannasasula", "Haijalipwa bado"],
+    "Pickup at your location": ["Tukukima w’oli", "Kuchukuliwa mahali ulipo"],
     "Automatic directions": ["Ekkubo lyeraga lyokka", "Uelekezaji wa moja kwa moja"],
     "Open when you accept a trip": ["Eggukawo ng’okkirizza olugendo", "Hufunguka ukikubali safari"],
     "How these are worked out": ["Engeri bino gye bibalibwamu", "Jinsi hizi zinavyohesabiwa"],

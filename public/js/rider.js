@@ -132,7 +132,13 @@
       sock.emit('rider:visible', vis);
       if (!vis) { hiddenAt = Date.now(); return; }
       // Back after the screen locked, a call or another app: catch up with the trip at once.
-      if (hiddenAt && Date.now() - hiddenAt > 5000) catchUp();
+      const away = hiddenAt ? Date.now() - hiddenAt : 0;
+      if (away > 5000) catchUp();
+      // Back on Home after a while: they may have moved, so find them again. A pickup set by hand lasts ten minutes away.
+      if (away > 60000 && S.view === 'home' && !document.querySelector('.page') && (S.loc === 'ok' || !S.pickup)) {
+        if (away > 600000 && S.pickup) S.pickup.manual = false;
+        locate(false);
+      }
       hiddenAt = 0;
     });
     if (active) onTrip(active); else {
@@ -176,19 +182,38 @@
     };
     if (!navigator.geolocation) return failed('unsupported');
     if (!S.pickup) { S.loc = 'finding'; patchHome('loc'); }
-    navigator.geolocation.getCurrentPosition((p) => {
+    let settle; const mine = S.locating = new Promise((ok) => { settle = () => { if (S.locating === mine) S.locating = null; ok(); }; });
+    const got = (p, refine) => {
       S.loc = 'ok';
+      const was = S.gps;
       S.gps = { lat: p.coords.latitude, lng: p.coords.longitude };
       const ll = [S.gps.lat, S.gps.lng];
       if (!meMarker) meMarker = L.marker(ll, { icon: K.divIcon('<div class="me-dot"></div>', [18, 18]), interactive: false, zIndexOffset: 500 }).addTo(map);
       else meMarker.setLatLng(ll);
-      if (userAsked) S.mapTouched = false;
-      if (S.view === 'home') centerOn(S.gps, 16, !!userAsked);
-      else if (userAsked) map.setView(ll, 16, { animate: true });
-      if ((S.view === 'home' && (!S.pickup || !S.pickup.manual || userAsked)) || !S.pickup) setPickup(S.gps.lat, S.gps.lng, 'Current location');
+      if (refine && was && K.km(was, S.gps) < 0.015) return;   // the same spot: nothing to redraw
+      if (userAsked && !refine) S.mapTouched = false;
+      if (S.view === 'home') { if (!refine || !S.mapTouched) centerOn(S.gps, 16, !!userAsked || !!refine); }
+      else if (userAsked && !refine) map.setView(ll, 16, { animate: true });
+      if ((S.view === 'home' && (!S.pickup || !S.pickup.manual || (userAsked && !refine))) || !S.pickup) setPickup(S.gps.lat, S.gps.lng, 'Current location');
       patchHome('loc');
-    }, (err) => failed(err && err.code === 1 ? 'denied' : err && err.code === 3 ? 'timeout' : 'unavailable'),
-    { enableHighAccuracy: true, timeout: 12000, maximumAge: 30000 });
+    };
+    const first = (p) => { got(p); settle(); if (p.coords.accuracy > 40) sharpen(p.coords.accuracy, got); };
+    const get = (fine, bad) => navigator.geolocation.getCurrentPosition(first, bad, fine ? { enableHighAccuracy: true, timeout: 12000, maximumAge: 10000 } : { enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 });
+    const why = (err) => { failed(err && err.code === 1 ? 'denied' : err && err.code === 3 ? 'timeout' : 'unavailable'); settle(); };
+    // Indoors the exact position can fail while the rough one (Wi-Fi, masts) still works: try that before giving up.
+    get(true, (err) => (err && err.code === 1 ? why(err) : get(false, why)));
+  }
+  // The first position is often rough. Keep listening for a few seconds and move the pickup when a better one comes.
+  let sharpId = null, sharpTimer;
+  function sharpen(best, got) {
+    const stop = () => { clearTimeout(sharpTimer); if (sharpId != null) navigator.geolocation.clearWatch(sharpId); sharpId = null; };
+    stop();
+    if (!navigator.geolocation.watchPosition) return;
+    sharpId = navigator.geolocation.watchPosition((p) => {
+      if (p.coords.accuracy < best) { best = p.coords.accuracy; got(p, true); }
+      if (best <= 25) stop();
+    }, () => {}, { enableHighAccuracy: true, maximumAge: 0 });
+    sharpTimer = setTimeout(stop, 15000);
   }
 
   function setPickup(lat, lng, label, manual) {
@@ -387,9 +412,9 @@
   // Pickup status on the home sheet: finding you, couldn't find you, or the pickup you set yourself.
   function locHtml() {
     if (S.pickup && S.pickup.manual) {
-      return `<div class="pick-set"><span class="dot-pick" aria-hidden="true"></span><span class="grow"><small>Pickup</small><b class="ellipsis">${K.esc(S.pickup.short || S.pickup.address)}</b></span><button class="btn btn-sm btn-ghost" id="chgPick">Change</button></div>`;
+      return `<div class="pick-set"><span class="dot-pick" aria-hidden="true"></span><span class="grow"><small>Pickup</small><b class="ellipsis">${K.esc(S.pickup.short || S.pickup.address)}</b></span>${S.gps ? `<button class="btn btn-sm btn-ghost" id="gpsPick" aria-label="Use my current location">${K.ic('locate')}</button>` : ''}<button class="btn btn-sm btn-ghost" id="chgPick">Change</button></div>`;
     }
-    if (S.pickup) return '';
+    if (S.pickup) return `<div class="pick-set"><span class="dot-pick" aria-hidden="true"></span><span class="grow"><small>Pickup at your location</small><b class="ellipsis" id="pickLabel">${K.esc(S.pickup.short || S.pickup.address)}</b></span><button class="btn btn-sm btn-ghost" id="chgPick">Change</button></div>`;
     if (S.loc === 'finding' || S.loc === 'ok' || !S.loc) return `<p class="loc-finding" role="status"><span class="spin" aria-hidden="true"></span>Finding your location…</p>`;
     return `<div class="loc-card" role="alert">
       <span class="ic" aria-hidden="true">${K.ic('locate')}</span>
@@ -398,7 +423,8 @@
     </div>`;
   }
   function bindLoc() {
-    const sp = K.$('#setPick'), rl = K.$('#retryLoc'), cp = K.$('#chgPick');
+    const sp = K.$('#setPick'), rl = K.$('#retryLoc'), cp = K.$('#chgPick'), gp = K.$('#gpsPick');
+    if (gp) gp.onclick = () => locate(true);
     if (sp) sp.onclick = () => openSearch({ pickFirst: true });
     if (cp) cp.onclick = () => openSearch({ pickFirst: true });
     if (rl) rl.onclick = () => { S.loc = 'finding'; patchHome('loc'); locate(true); };
@@ -605,6 +631,7 @@
         if (opts.thenQuote && S.drop) { close(); prepareQuote(); return; }
         target = 'drop'; qDrop.focus(); return;
       }
+      if (!S.pickup && S.locating) { close(); chooseDrop(p); return; }   // GPS is still looking: prepareQuote waits for it
       if (!S.pickup) { // keep the destination and ask for the pickup next
         pendingDrop = p; qDrop.value = p.name;
         sErr.textContent = 'Now set your pickup point.';
@@ -629,6 +656,11 @@
   }
 
   async function prepareQuote() {
+    if (!S.pickup && S.locating) {   // give GPS a moment before asking them to type where they are
+      const to = S.drop; K.toast('Finding your location…', 6000);
+      await Promise.race([S.locating, new Promise((ok) => setTimeout(ok, 6000))]);
+      if (S.drop !== to) return;
+    }
     if (!S.pickup) { // never quote from a guessed location
       S.view = 'home'; render();
       openSearch({ pickFirst: true, thenQuote: true });
@@ -1963,8 +1995,8 @@
     K.api('/me').then((m) => { S.user = m.user; K.cache.set('me', m); }).catch(() => {});
     K.api('/trips/history').then((h) => { S.history = h; buildRecent(h); if (S.view === 'home') render(); }).catch(() => {});
     if (hadTrip || !S.pickup) { S.pickup = null; locate(false); }       // after a trip: find where they are now
-    else if (S.pickup.manual || !S.gps) map.setView([S.pickup.lat, S.pickup.lng], 16); // just backed out: keep the pickup they set
-    else setPickup(S.gps.lat, S.gps.lng, 'Current location');
+    else if (!S.gps) map.setView([S.pickup.lat, S.pickup.lng], 16); // no GPS: keep the pickup they set
+    else { setPickup(S.gps.lat, S.gps.lng, 'Current location'); locate(false); }   // every new booking starts from where they are
     render();
   }
 
