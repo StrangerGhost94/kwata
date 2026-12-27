@@ -2047,7 +2047,7 @@
   K.themePref = () => { try { return localStorage.getItem('flytte_theme') || 'light'; } catch { return 'light'; } };
   K.dark = () => document.documentElement.classList.contains('theme-dark');
   // Flytte's own map look (tools/map-style.js): calm greys, soft teal water and parks; map data from OpenFreeMap.
-  K.mapStyle = (dark) => `/map/flytte-${dark ? 'dark' : 'light'}.json?v=3`;   // in the store apps this is their own copy
+  K.mapStyle = (dark) => `/map/flytte-${dark ? 'dark' : 'light'}.json?v=4`;   // in the store apps this is their own copy
   const mqDark = matchMedia('(prefers-color-scheme: dark)');
   K.applyTheme = function () {
     const p = K.themePref(), dark = p === 'dark' || (p === 'auto' && mqDark.matches), was = K.dark();
@@ -2089,7 +2089,9 @@
         // The library finishes a resize or zoom a moment later and crashes if the map was closed meanwhile
         // (a quick look at “exact spot”, say). A closed map is skipped here.
         const ifOpen = (f) => function (...x) { if (this._map && this._glMap) f.apply(this, x); };
-        gl._zoomEnd = ifOpen(gl._zoomEnd); gl._resizeContainer = ifOpen(gl._resizeContainer);
+        gl._zoomEnd = ifOpen(gl._zoomEnd);
+        // This one also gives the map its first size, before _glMap exists: only a closed map is skipped, or the map stays blank.
+        const size = gl._resizeContainer; gl._resizeContainer = function () { if (this._map) size.call(this); };
         const settle = gl._transitionEnd;
         gl._transitionEnd = function (e) {
           L.Util.requestAnimFrame(function () {
@@ -2102,7 +2104,9 @@
         gl.addTo(m);
         const glMap = gl.getMaplibreMap && gl.getMaplibreMap();
         if (glMap) { (K._maps = K._maps || []).push(glMap); const c = glMap.getCanvas(); c.style.opacity = 0; c.style.transition = 'opacity .35s ease'; const show = () => { c.style.opacity = 1; }; glMap.once('load', show); setTimeout(show, 2500); }
-        if (glMap) glMap.on('error', (e) => { if (!m._fellBack && /style|Failed to fetch/i.test(String(e && e.error && e.error.message))) { m._fellBack = true; m.removeLayer(gl); osm(); } });
+        // The plain map is only for when ours can't start. Once it has, a piece lost to a weak signal just comes later.
+        let styled = false, up = false; if (glMap) glMap.once('style.load', () => { styled = true; }).on('sourcedata', (e) => { if (e.sourceId === 'openmaptiles' && e.sourceDataType === 'metadata') up = true; });
+        if (glMap) glMap.on('error', (e) => { if ((!styled || (!up && e.sourceId === 'openmaptiles')) && !m._fellBack && /style|Failed to fetch|Load failed/i.test(String(e && e.error && e.error.message))) { m._fellBack = true; m.removeLayer(gl); osm(); } });
       } catch { osm(); }
     };
     if (!webgl) osm();
@@ -2114,6 +2118,9 @@
     const fill = () => { if (!gone) m.invalidateSize({ pan: false }); };
     if (window.ResizeObserver && box) { const ro = new ResizeObserver(fill); ro.observe(box); m.on('unload', () => ro.disconnect()); }
     setTimeout(fill, 300);
+    // A name tag that would run off the right edge goes to the other side of its pin.
+    const tags = () => { if (gone) return; const r = m.getContainer().getBoundingClientRect(); m.getContainer().querySelectorAll('.map-label').forEach((el) => { el.classList.remove('flip'); const b = el.getBoundingClientRect(); if (b.right > r.right - 6 && b.left - b.width - 28 > r.left) el.classList.add('flip'); }); };
+    m.on('moveend', tags).on('resize', tags); m.on('layeradd', (e) => { if (e.layer.options && e.layer.options.icon) requestAnimationFrame(tags); });
     return m;
   };
   K.divIcon = (html, size = [20, 20], anchor) => L.divIcon({ className: '', html, iconSize: size, iconAnchor: anchor || [size[0] / 2, size[1] / 2] });

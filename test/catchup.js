@@ -69,7 +69,7 @@ async function api(path, body, token) {
   await api(`/trips/${later.id}/cancel`, {}, rider.token);
 
   // 5. Cash out tapped twice.
-  await dp.reload(); await dp.waitForSelector('[data-tab="earnings"]', { timeout: 20000 }); await sleep(2500);
+  await dp.reload(); await dp.waitForSelector('[data-tab="earnings"]', { state: 'attached', timeout: 20000 }); await sleep(2500);   // the last trip's screen may already cover it
   const next = await dp.$('#next'); if (next) { await next.click(); await sleep(500); }   // done with the last trip
   await dp.evaluate(() => document.querySelector('[data-tab="earnings"]').click());
   await dp.waitForSelector('#cash:not([disabled])', { timeout: 10000 }); await dp.click('#cash'); await dp.waitForSelector('#wd'); await dp.fill('#wamt', '20000');

@@ -1535,7 +1535,6 @@
     "Earnings by day": ["Z’okoze buli lunaku", "Mapato kwa siku"],
     "7 days (UGX)": ["Ennaku 7 (UGX)", "Siku 7 (UGX)"],
     "Not paid yet": ["Tannasasula", "Haijalipwa bado"],
-    "Pickup at your location": ["Tukukima w’oli", "Kuchukuliwa mahali ulipo"],
     "For this ride only. Your default is in Account.": ["Ku lugendo luno lwokka. Enkola yo eya bulijjo eri mu Akawunti.", "Kwa safari hii tu. Njia yako ya kawaida iko kwenye Akaunti."],
     "Waiting for them to confirm": ["Tulinda bakakase", "Tunasubiri athibitishe"],
     "Paid in cash": ["Kisasuddwa mu ssente enkalu", "Imelipwa taslimu"],

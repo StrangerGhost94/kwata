@@ -3,6 +3,8 @@
 // so the route, the pins and the vehicles stand out. Built from OpenFreeMap's Positron (light)
 // and Dark styles by recolouring their layers; the map data and fonts still come from OpenFreeMap.
 //   public/map/flytte-light.json   public/map/flytte-dark.json
+// Areas, landmarks, main roads and name fixes are added on top by tools/map-places.js. The two JSON files have been
+// tuned by hand since this last ran, so don't run it without comparing the result: it starts them again from scratch.
 // Run after changing the colours below:  node tools/map-style.js   (needs internet access)
 const fs = require('fs');
 const path = require('path');
