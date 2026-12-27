@@ -4,15 +4,17 @@ const db = require('./db');
 // Fares are calibrated against what riders actually pay in Kampala today.
 // Bolt's published Kampala route prices (Oct 2026) fit this formula almost exactly:
 //   Motorbike ≈ 700 + 620/km + 29/min   Car ≈ 4,250 + 1,800/km + 84/min   XL ≈ 2,700 + 2,270/km + 107/min
-// Flytte sits about 8–10% below Bolt for riders, while our lower commission
+// Our cars sit about 8–10% below Bolt for riders, while our lower commission
 // (8% vs Bolt's 15–20%) means drivers still take home about the same per trip.
 //   fare = max(minFare, base + perKm × road km + perMin × trip minutes) × surge
-const PRICING_VERSION = 2;
+// Boda went from 570 to 670 a km in Dec 2026: the same trips on Faras cost 18-23% more than ours. At 670 a boda
+// is still below Faras, and within about 5% of Bolt's published price.
+const PRICING_VERSION = 3;
 // The longest trip (road km) each service takes. Beyond it the option isn't offered: a boda to Mbarara
 // is a mistake (usually a pin dropped in the wrong place), not a ride.
 const MAX_KM = { boda: 45, car: 150, comfort: 150, parcel: 45, errand: 30, airport: 150 };
 const DEFAULT_SERVICES = {
-  boda:    { name: 'Flytte Boda',    icon: '🏍️', vehicle: 'boda', seats: 1, base: 700,  perKm: 570,  perMin: 26, minFare: 2000,  surge: 1, enabled: true, blurb: 'Beat the traffic on a motorbike.' },
+  boda:    { name: 'Flytte Boda',    icon: '🏍️', vehicle: 'boda', seats: 1, base: 700,  perKm: 670,  perMin: 26, minFare: 2000,  surge: 1, enabled: true, blurb: 'Beat the traffic on a motorbike.' },
   car:     { name: 'Flytte Car',     icon: '🚗', vehicle: 'car',  seats: 4, base: 3800, perKm: 1650, perMin: 75, minFare: 6000,  surge: 1, enabled: true, blurb: 'Affordable everyday rides.' },
   comfort: { name: 'Flytte Comfort', icon: '🚙', vehicle: 'car',  seats: 4, base: 4500, perKm: 2050, perMin: 95, minFare: 9000,  surge: 1, enabled: true, blurb: 'A step up from Car, for up to 4.' },
   parcel:  { name: 'Flytte Parcel',  icon: '📦', vehicle: 'boda', seats: 0, base: 1000, perKm: 600,  perMin: 20, minFare: 2500,  surge: 1, enabled: true, blurb: 'Send packages across town.' },
@@ -99,10 +101,13 @@ async function getSettings() {
   }
   // One-time move to the new real-world rates. Keeps each service's on/off switch and surge.
   const stored = rows.find((r) => r.key === 'pricingVersion');
-  if (!stored || Number(stored.value) < PRICING_VERSION) {
-    for (const [k, v] of Object.entries(DEFAULT_SERVICES)) {
-      s.services[k] = { ...s.services[k], base: v.base, perKm: v.perKm, perMin: v.perMin, minFare: v.minFare };
-    }
+  const had = stored ? Number(stored.value) : 0;
+  if (!(had >= PRICING_VERSION)) {
+    if (!(had >= 2)) {
+      for (const [k, v] of Object.entries(DEFAULT_SERVICES)) {
+        s.services[k] = { ...s.services[k], base: v.base, perKm: v.perKm, perMin: v.perMin, minFare: v.minFare };
+      }
+    } else if (Number(s.services.boda.perKm) === 570) s.services.boda.perKm = DEFAULT_SERVICES.boda.perKm;   // version 3: a rate the team set themselves stays
     s.pricingVersion = PRICING_VERSION;
     for (const [key, value] of [['services', s.services], ['pricingVersion', PRICING_VERSION]]) {
       await db.query('INSERT INTO settings(key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value', [key, JSON.stringify(value)]);
