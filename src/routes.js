@@ -1126,7 +1126,7 @@ r.get('/trips/:id/now', auth.requireAuth('rider', 'driver'), wrap(async (req, re
 async function unpaidTrip(riderId) {
   if (!payments.available()) return null;
   return db.one(`SELECT * FROM trips WHERE rider_id = $1 AND status = 'completed' AND payment_status = 'pending' AND payment_method IN ('momo','card') AND NOT merchant
-    AND (pay_reminded_at IS NOT NULL OR completed_at > NOW() - INTERVAL '2 days') ORDER BY id LIMIT 1`, [riderId]);
+    AND cash_state IS DISTINCT FROM 'claimed' AND (pay_reminded_at IS NOT NULL OR completed_at > NOW() - INTERVAL '2 days') ORDER BY id LIMIT 1`, [riderId]);
 }
 r.get('/trips/unpaid', auth.requireAuth('rider'), wrap(async (req, res) => {
   const t = await unpaidTrip(req.user.id);
@@ -1154,7 +1154,8 @@ r.get('/trips/active', auth.requireAuth(), wrap(async (req, res) => {
     SELECT id, status FROM trips WHERE ${col} = $1 AND ${driver ? 'TRUE' : 'NOT merchant'} AND (
       status IN ('requested','accepted','arrived','in_progress')
       OR (status = 'completed' AND completed_at > NOW() - INTERVAL '2 hours' AND (
-        ${driver ? 'driver_rating IS NULL' : "rider_rating IS NULL OR payment_status = 'pending'"}))
+        ${driver ? 'driver_rating IS NULL' : "rider_rating IS NULL OR (payment_status = 'pending' AND cash_state IS DISTINCT FROM 'claimed')"}))
+      ${driver ? "OR (status = 'completed' AND payment_status = 'pending' AND cash_state = 'claimed')" : ''}
     ) ORDER BY ${driver ? "CASE status WHEN 'in_progress' THEN 0 WHEN 'arrived' THEN 1 WHEN 'accepted' THEN 2 ELSE 3 END, id" : "CASE status WHEN 'completed' THEN 1 ELSE 0 END, id DESC"} LIMIT 2`, [req.user.id]);
   if (!rows.length) return res.json(null);
   const [t0, t1] = await rt.loadTrips(rows.map((x) => x.id));
@@ -1353,10 +1354,12 @@ r.post('/trips/:id/pay', auth.requireAuth('rider'), limit(10, 10 * 60e3, (req) =
   const pick = await payments.chosenPhone(req.user, req.body);
   if (pick.error) return bad(res, pick.error);
   const fresh = t.payment_method === 'momo' && await payments.freshPrompt(t.id, pick.phone);
-  if (fresh) return res.json(fresh);
+  const unclaim = async () => { if (t.cash_state) { await db.query("UPDATE trips SET cash_state = NULL WHERE id = $1 AND payment_status = 'pending'", [t.id]); t.cash_state = null; return true; } };   // paying this way instead of cash
+  if (fresh) { if (await unclaim()) await rt.broadcast(t.id); return res.json(fresh); }
   try { out = await payments.createCheckout({ user: req.user, amount: t.fare - (t.discount || 0) + (t.goods_total || 0), purpose: 'trip', tripId: t.id, method: t.payment_method, baseUrl: baseUrl(req), phone: pick.phone }); }
   catch (e) { if (e instanceof payments.PaymentsUnavailable) return bad(res, e.message, 503); throw e; }
-  if (out.demo || out.pending) await rt.broadcast(t.id);
+  await unclaim();
+  await rt.broadcast(t.id);
   res.json(out);
 }));
 
@@ -1383,10 +1386,23 @@ r.post('/trips/:id/pay-cash', auth.requireAuth('rider'), wrap(async (req, res) =
   if (payments.available() && Date.now() - new Date(t.completed_at).getTime() > CASH_CLAIM_MIN * 60e3) {
     return bad(res, 'If you paid cash, ask your driver to mark this trip as paid in their app (Trip history). Or pay now with Mobile Money or your wallet.', 409);
   }
-  let done;
-  await db.tx(async (tx) => { done = await ledger.settleAsCash(tx, t.id); });
-  if (!done) return bad(res, 'This trip is already settled.');
-  if (t.driver_id) rt.notify(t.driver_id, 'toast', { text: `💵 Collect UGX ${(t.fare - (t.discount || 0) + (t.goods_total || 0)).toLocaleString()} in cash for trip #${t.id}` });
+  // This isn't paid yet: the driver, who holds the money, says when they have it.
+  const done = await db.one("UPDATE trips SET cash_state = 'claimed', cash_claimed_at = NOW() WHERE id = $1 AND payment_status = 'pending' AND payment_method IN ('momo','card') AND cash_state IS DISTINCT FROM 'claimed' RETURNING id", [t.id]);
+  if (done && t.driver_id) {
+    const due = `UGX ${(t.fare - (t.discount || 0) + (t.goods_total || 0)).toLocaleString('en-US')}`, name = String(req.user.name || '').split(' ')[0];
+    rt.notify(t.driver_id, 'toast', { text: `${name} is paying ${due} in cash. Confirm when you have it.` });
+    if (rt.riderAway(t.driver_id)) dtools.push(t.driver_id, { app: 'driver', type: 'cash_claim', tag: `cash-${t.id}`, title: `Did ${name} pay you ${due} in cash?`, body: 'Open Flytte to confirm.', tripId: t.id }, { ttl: 86400 }).catch(() => {});
+  }
+  await rt.broadcast(t.id);
+  res.json({ ok: true, waiting: true });
+}));
+// The driver says no cash changed hands: the trip is still to be paid, and the rider is told.
+r.post('/trips/:id/cash-not-received', auth.requireAuth('driver'), wrap(async (req, res) => {
+  const t = await ownTrip(req, res, 'driver');
+  if (!t) return;
+  const no = await db.one("UPDATE trips SET cash_state = 'denied' WHERE id = $1 AND payment_status = 'pending' AND cash_state = 'claimed' RETURNING id", [t.id]);
+  if (!no) return bad(res, 'Nothing to confirm on this trip.');
+  rt.notify(t.rider_id, 'toast', { text: 'Your driver hasn’t received the cash yet.' });
   await rt.broadcast(t.id);
   res.json({ ok: true });
 }));
@@ -1748,7 +1764,14 @@ const paidText = (p) => p.purpose === 'pass' ? 'Your Flytte Pass is active.' : p
   ? `${p.payer_name || 'A friend'} paid their share. UGX ${Number(p.amount).toLocaleString()} is in your Flytte Wallet.` : 'Payment received';
 // A Mobile Money payment just went through: update the trip and tell the person.
 async function paymentSettled(p) {
-  if (p.trip_id) await rt.broadcast(p.trip_id).catch(() => {});
+  if (p.trip_id) {
+    // The rider said cash, then the Mobile Money request went through after all: nobody should hand over cash too.
+    if (p.purpose === 'trip') {
+      const c = await db.one("UPDATE trips SET cash_state = NULL WHERE id = $1 AND payment_status = 'paid' AND payment_method <> 'cash' AND cash_state IS NOT NULL RETURNING driver_id", [p.trip_id]).catch(() => null);
+      if (c && c.driver_id) rt.notify(c.driver_id, 'toast', { text: 'Paid by Mobile Money. Don’t take cash for this trip.' });
+    }
+    await rt.broadcast(p.trip_id).catch(() => {});
+  }
   rt.notify(p.user_id, 'toast', { text: paidText(p) });
   rt.notify(p.user_id, 'payment:update', { txRef: p.tx_ref, status: 'successful', purpose: p.purpose });
 }

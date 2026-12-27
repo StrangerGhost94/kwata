@@ -77,7 +77,7 @@ function view(t, role) {
     drop: { lat: t.drop_lat, lng: t.drop_lng, address: t.drop_address },
     stops: t.stops ? JSON.parse(t.stops) : [],
     distanceKm: t.distance_km, durationMin: t.duration_min,
-    fare: t.fare, paymentMethod: t.payment_method, paymentStatus: t.payment_status,
+    fare: t.fare, paymentMethod: t.payment_method, paymentStatus: t.payment_status, cashState: t.cash_state || null,
     parcel: t.parcel ? JSON.parse(t.parcel) : null, notes: t.notes,
     errand: t.errand ? { ...JSON.parse(t.errand), goodsTotal: t.goods_total ?? null, receipt: !!t.has_receipt } : null,
     createdAt: t.created_at, searchStartedAt: t.search_started_at || t.created_at, acceptedAt: t.accepted_at, startedAt: t.started_at, completedAt: t.completed_at,
@@ -99,7 +99,7 @@ function view(t, role) {
   };
   if (role === 'public') {
     v.rider = { name: (t.rider_name || '').split(' ')[0] };
-    delete v.fare; delete v.paymentMethod; delete v.paymentStatus; delete v.parcel; delete v.notes; delete v.errand; delete v.goodsTotal;
+    delete v.fare; delete v.paymentMethod; delete v.paymentStatus; delete v.cashState; delete v.parcel; delete v.notes; delete v.errand; delete v.goodsTotal;
     delete v.discount; delete v.payable; delete v.promoLabel; delete v.tip; delete v.tipMethod; delete v.noShowFee; delete v.cancelFee;
     if (v.passenger) v.rider = { name: String(v.passenger.name).split(' ')[0] };
     delete v.passenger;

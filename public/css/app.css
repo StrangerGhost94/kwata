@@ -2602,3 +2602,8 @@ html.theme-dark .er-goal button { color: var(--brand); }
 .er-wait { min-height: 180px; }
 .er-chart button:focus-visible, .er-goal button:focus-visible, button.er-t:focus-visible { outline: 2.5px solid var(--ink); outline-offset: -2px; }
 @media (prefers-reduced-motion: reduce) { .er-col i { transition: none; } }
+
+/* Money still to pay: no tick or confetti until it's settled. */
+.check-big.due { background: var(--brand-soft); color: var(--brand); }
+.cash-ask { margin-top: 12px; }
+.cash-ask .error:empty { display: none; }

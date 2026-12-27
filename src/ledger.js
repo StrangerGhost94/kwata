@@ -95,15 +95,17 @@ async function creditDriver(t, trip, commission) {
 // Rider paid the driver in cash after all (e.g. Mobile Money isn't available or failed).
 // Same books as a cash trip: the driver holds the money, so we take our commission from
 // their balance and give back any discount Flytte covered.
-async function settleAsCash(t, tripId) {
+// Only the driver's word settles it (or a day without an answer: src/upkeep.js). The rider saying so is just a claim.
+async function settleAsCash(t, tripId, claimedOnly = false) {
   const trip = await t.one('SELECT * FROM trips WHERE id = $1 FOR UPDATE', [tripId]);
   if (!trip || trip.status !== 'completed' || trip.payment_status === 'paid' || !['momo', 'card'].includes(trip.payment_method)) return null;
+  if (claimedOnly && trip.cash_state !== 'claimed') return null;
   const commission = trip.commission || await commissionFor(trip.fare);
   const discount = trip.discount || 0;
   await t.query('UPDATE drivers SET earnings_balance = earnings_balance - $1 + $2 WHERE user_id = $3', [commission, discount, trip.driver_id]);
   await t.query("INSERT INTO transactions(user_id, type, amount, trip_id, note) VALUES ($1,'commission',$2,$3,'Commission on cash trip (rider switched to cash)')", [trip.driver_id, -commission, trip.id]);
   if (discount) await t.query("INSERT INTO transactions(user_id, type, amount, trip_id, note) VALUES ($1,'promo_cover',$2,$3,'Rider discount paid by Flytte')", [trip.driver_id, discount, trip.id]);
-  await t.query("UPDATE trips SET payment_method = 'cash', payment_status = 'paid', commission = $1 WHERE id = $2", [commission, trip.id]);
+  await t.query("UPDATE trips SET payment_method = 'cash', payment_status = 'paid', cash_state = 'confirmed', commission = $1 WHERE id = $2", [commission, trip.id]);
   return { ...trip, payment_method: 'cash', payment_status: 'paid' };
 }
 

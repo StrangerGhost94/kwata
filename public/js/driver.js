@@ -812,10 +812,12 @@
         <div class="fare-card">
           ${t.paymentMethod === 'cash'
             ? `<span class="small muted">Collect cash</span><div class="amt">${K.ugx(t.payable)}</div><span class="small muted">You earned ${K.ugx(t.earning)}${t.discount ? ` (includes ${K.ugx(t.discount)} discount paid by Flytte)` : ''}</span>`
-            : `<span class="small muted">You earned</span><div class="amt">${K.ugx(t.earning)}</div><span class="small muted">${t.paymentStatus === 'paid' ? 'Added to your balance' : t.payPrompt && ['sending', 'waiting'].includes(t.payPrompt.state) ? `<span class="spin"></span> Waiting for ${K.esc(K.first(t.rider.name))} to pay ${K.ugx(t.payable)}` : 'Not paid yet'}</span>`}
+            : `<span class="small muted">You earned</span><div class="amt">${K.ugx(t.earning)}</div><span class="small muted">${t.paymentStatus === 'paid' ? 'Added to your balance' : t.cashState === 'claimed' ? '' : t.payPrompt && ['sending', 'waiting'].includes(t.payPrompt.state) ? `<span class="spin"></span> Waiting for ${K.esc(K.first(t.rider.name))} to pay ${K.ugx(t.payable)}` : 'Not paid yet'}</span>`}
           ${t.tip ? `<span class="points-pill">Tip ${K.ugx(t.tip)}${t.tipMethod === 'cash' ? ' in cash' : ''}</span>` : ''}
-          ${owedCash(t) ? '<button class="link-report" id="gotCash" style="margin:6px auto 0">Paid in cash?</button>' : ''}
+          ${owedCash(t) && t.cashState !== 'claimed' ? '<button class="link-report" id="gotCash" style="margin:6px auto 0">Paid in cash?</button>' : ''}
         </div>
+        ${owedCash(t) && t.cashState === 'claimed' ? `<div class="card cash-ask" role="alert"><b>Did ${K.esc(K.first(t.rider.name))} pay you ${K.ugx(t.payable)} in cash?</b>
+          <div class="row" style="gap:8px;margin-top:12px"><button class="btn btn-outline grow" id="cashNo">Not yet</button><button class="btn btn-primary grow" id="cashYes">Yes, received</button></div><p class="error" id="cashErr" role="alert"></p></div>` : ''}
         ${!t.driverRated ? `<h3>Rate ${K.esc(K.first(t.rider.name))}</h3>
           <div class="stars">${[1, 2, 3, 4, 5].map((n) => `<button data-n="${n}" aria-label="${n} stars" class="${n <= S.rating ? 'on' : ''}">${K.starSvg}</button>`).join('')}</div>` : ''}
       </div>
@@ -824,6 +826,13 @@
       S.rating = +b.dataset.n;
       sheet.querySelectorAll('[data-n]').forEach((x) => x.classList.toggle('on', +x.dataset.n <= S.rating));
     });
+    for (const [id, path, msg] of [['#cashYes', 'cash-received', 'Marked as paid in cash'], ['#cashNo', 'cash-not-received', 'We told them it isn’t paid yet']]) {
+      const b = K.$(id); if (b) b.onclick = async () => {
+        K.$('#cashYes').disabled = K.$('#cashNo').disabled = true;
+        try { await K.api(`/trips/${t.id}/${path}`, {}); K.toast(msg); }   // the server sends the new state to this screen
+        catch (e) { const er = K.$('#cashErr'); if (er) er.textContent = e.message; for (const x of ['#cashYes', '#cashNo']) if (K.$(x)) K.$(x).disabled = false; }
+      };
+    }
     const gc = K.$('#gotCash'); if (gc) gc.onclick = () => cashReceived(t);
     K.$('#next').onclick = async () => {
       if (S.rating && !t.driverRated) await K.api(`/trips/${t.id}/rate`, { stars: S.rating }).catch((e) => K.toast(`Rating not saved: ${e.message}`, 4000));
@@ -831,6 +840,8 @@
       if (S.next) { S.trip = S.next; S.next = null; talk.reset(); if (spotMarker) { spotMarker.remove(); spotMarker = null; } talk.load(); }
       else S.trip = null;
       render(); if (!S.trip) loadOverview();
+      // An earlier rider may have said they paid cash while this trip was on: ask now.
+      if (!S.trip) { const a = await K.api('/trips/active').catch(() => null); if (a && !S.trip && a.id !== t.id && a.cashState === 'claimed') onTrip(a); }
     };
   }
 

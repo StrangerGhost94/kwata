@@ -149,7 +149,7 @@ const statusOf = async (ref) => { await sleep(3100); return (await call('/paymen
     r = await call('/wallet/topup', { amount: 2000, method: 'momo', network: 'airtel', phone: '0752 111 222' }, rider.token);
     ok(r.status === 200 && r.body.pending && reqs[reqs.length - 1].msisdn === '+256752111222', 'the prompt goes to the number chosen for that payment');
     const me = (await call('/me', null, rider.token)).body.user;
-    ok(me.payPhone === '+256752111222' && me.payPref === 'airtel', 'and that number is remembered for next time');
+    ok(me.payPhone === '+256752111222' && me.payPref === 'cash', 'that number is remembered for next time, and cash stays the default');
     const patch = (body) => fetch(BASE + '/api/me', { method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + rider.token }, body: JSON.stringify(body) });
     ok((await patch({ payPhone: '0791234567' })).status === 400, 'a Mobile Money number that isn’t MTN or Airtel Uganda is refused');
     ok((await patch({ payPhone: '0701234567' })).status === 200, 'an Airtel number is accepted');

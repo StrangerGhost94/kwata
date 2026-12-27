@@ -14,13 +14,22 @@ const kampala = () => new Date(Date.now() + 3 * 3600e3);
 async function remindUnpaid() {
   if (!payments.available()) return;
   const { rows } = await db.query(`UPDATE trips SET pay_reminded_at = NOW() WHERE status = 'completed' AND payment_status = 'pending' AND payment_method IN ('momo','card')
-      AND NOT merchant AND pay_reminded_at IS NULL AND completed_at < NOW() - INTERVAL '10 minutes' AND completed_at > NOW() - INTERVAL '2 days'
+      AND NOT merchant AND cash_state IS DISTINCT FROM 'claimed' AND pay_reminded_at IS NULL AND completed_at < NOW() - INTERVAL '10 minutes' AND completed_at > NOW() - INTERVAL '2 days'
     RETURNING id, rider_id, fare, discount, goods_total, drop_address`);
   for (const t of rows) {
     const due = ugx(t.fare - (t.discount || 0) + (t.goods_total || 0));
     const title = `Pay for your trip to ${place(t.drop_address)}`;
     if (!rt.riderAway(t.rider_id)) rt.notify(t.rider_id, 'toast', { text: `${title}: ${due}` });
     else dtools.push(t.rider_id, { app: 'rider', type: 'unpaid', tag: `pay-${t.id}`, title, body: `${due} is still due to your driver. Open Flytte to pay.`, tripId: t.id }, { ttl: 86400, urgency: 'normal' }).catch(() => {});
+  }
+}
+
+// The rider said they paid cash and the driver never answered yes or no: after a day it counts as paid.
+async function settleClaims() {
+  const { rows } = await db.query("SELECT id FROM trips WHERE status = 'completed' AND payment_status = 'pending' AND cash_state = 'claimed' AND cash_claimed_at < NOW() - INTERVAL '24 hours' LIMIT 50");
+  for (const t of rows) {
+    let done; await db.tx(async (tx) => { done = await require('./ledger').settleAsCash(tx, t.id, true); });
+    if (done) await rt.broadcast(t.id).catch(() => {});
   }
 }
 
@@ -61,8 +70,9 @@ function start() {
   every(tick, 'searches', rt.resumeSearches);
   every(tick, 'waiting riders', rt.tellWaiting);
   every(process.env.SWEEP_MS ? tick : 60e3, 'unpaid trips', remindUnpaid);
+  every(process.env.SWEEP_MS ? tick : 5 * 60e3, 'cash claims', settleClaims);
   every(5 * 60e3, 'commission', () => remindDebt());
   every(6 * 3600e3, 'messages', forgetMessages);
 }
 
-module.exports = { start, remindDebt, remindUnpaid, KEEP_MESSAGES_DAYS };
+module.exports = { start, remindDebt, remindUnpaid, settleClaims, KEEP_MESSAGES_DAYS };

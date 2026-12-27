@@ -603,6 +603,8 @@ async function migrate() {
   ALTER TABLE trip_messages ADD COLUMN IF NOT EXISTS lng DOUBLE PRECISION;
   ALTER TABLE trips ADD COLUMN IF NOT EXISTS pickup_orig_lat DOUBLE PRECISION;
   ALTER TABLE trips ADD COLUMN IF NOT EXISTS pickup_orig_lng DOUBLE PRECISION;
+  ALTER TABLE trips ADD COLUMN IF NOT EXISTS cash_state TEXT;
+  ALTER TABLE trips ADD COLUMN IF NOT EXISTS cash_claimed_at TIMESTAMPTZ;
   CREATE INDEX IF NOT EXISTS trip_messages_trip_idx ON trip_messages(trip_id, id);
   CREATE INDEX IF NOT EXISTS payments_user_idx ON payments(user_id, created_at);
   ALTER TABLE push_subscriptions ADD COLUMN IF NOT EXISTS sid TEXT;
