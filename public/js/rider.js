@@ -242,7 +242,7 @@
   function topbar() {
     const v = S.view, tb = K.$('#topbar');
     if (v === 'home') {
-      tb.innerHTML = `<button class="hello-chip" id="me"><span class="avatar">${K.initials(S.user.name)}</span><span><small>${greeting()},</small><b>${K.esc(K.first(S.user.name))}</b></span></button>
+      tb.innerHTML = `<button class="hello-chip" id="me"><span class="avatar">${S.user.photo ? `<img src="${K.esc(K.url(S.user.photo))}" alt="">` : K.initials(S.user.name)}</span><span><small>${greeting()}</small><b>${K.esc(K.first(K.tidy(S.user.name)))}</b></span></button>
         <button class="btn icon-btn fab" id="locBtn" aria-label="Go to my location">${K.ic('locate')}</button>`;
       K.$('#me').onclick = () => openTab('account');
     } else if (['choose', 'pickup', 'droppin', 'none'].includes(v)) {
@@ -314,7 +314,7 @@
         </div>
         <div id="suggHost"></div>
         <div class="quick" id="quickHost">${quickHtml()}</div>
-        <div class="svc-strip${main.length <= 5 ? ' fit' : ''}" id="svcStrip">${main.map((id) => `<button class="svc-t" data-svc="${id}"><span class="tile">${K.ART[id]}</span><b>${svcName(id)}</b><small data-eta="${id}">&nbsp;</small><small class="tile-price" data-price="${id}"></small></button>`).join('')}</div>
+        <div class="svc-strip${main.length <= 5 ? ' fit' : ''}" id="svcStrip">${main.map((id) => `<button class="svc-t" data-svc="${id}"><span class="tile">${K.ART[id]}</span><b>${svcName(id)}</b><small class="tile-price" data-price="${id}"></small><small data-eta="${id}">&nbsp;</small></button>`).join('')}</div>
         <div id="foldMark"></div>
         <div id="forYou">${forYouHtml()}</div>
         <div id="installHost"></div>
@@ -1245,7 +1245,7 @@
       </div>`);
     K.$('[data-mismatch]', m.el).onclick = () => { m.close(); reportMismatch(); };
   }
-  const stars = (r, n) => `<span class="rating"><span class="star-ic">★</span><b>${r || 'New'}</b>${n ? ` (${n} trip${n > 1 ? 's' : ''})` : ''}</span>`;
+  const stars = K.rating;
   const pinDigits = (pin) => `<span class="pin-code" aria-label="PIN ${pin}">${String(pin).split('').map((d) => `<span>${d}</span>`).join('')}</span>`;
 
   // ---------- trip extras: discount, passenger, parcel delivery code, tips ----------
@@ -1379,9 +1379,9 @@
       const arrived = t.status === 'arrived';
       sheet.innerHTML = `
         <div class="grabber"></div>
-        ${t.service === 'errand' ? `<h2 style="font-size:1.15rem">${K.esc(K.first(d.name))} ${t.errand && t.errand.goodsTotal != null ? 'bought your items' : arrived ? 'is shopping for you' : 'is going to the shop'}</h2>`
+        ${t.service === 'errand' ? `<h2 style="font-size:var(--fs-sub)">${K.esc(K.first(d.name))} ${t.errand && t.errand.goodsTotal != null ? 'bought your items' : arrived ? 'is shopping for you' : 'is going to the shop'}</h2>`
           : arrived ? `<div class="arrive-hero" role="status"><small>${K.esc(K.first(d.name))} is here · look for</small><b class="arrive-plate">${K.esc(d.plate || '')}</b><span>${K.esc(d.vehicle || svcName(t.service))}</span></div>`
-          : `<h2 style="font-size:1.15rem">${K.esc(K.first(d.name))} is on the way</h2>`}
+          : `<h2 style="font-size:var(--fs-sub)">${K.esc(K.first(d.name))} is on the way</h2>`}
         <div class="driver-card" style="margin-top:12px">${facePhoto(d)}
           <span class="grow"><b style="display:block">${K.esc(d.name)}</b>${stars(d.rating, d.trips)}<span class="small muted" style="display:block">${K.esc(d.vehicle || svcName(t.service))}</span>${trustRow(d)}</span>
           <span style="text-align:right"><span class="plate-chip">${K.esc(d.plate)}</span><span style="display:block;width:70px;height:44px;margin-top:4px">${K.artFor(t.service, d.vehicleType)}</span></span></div>
@@ -1598,6 +1598,7 @@
   function tripDetails(t) {
     const d = t.driver || {};
     const P = PAY[payOfTrip(t)] || PAY.cash;
+    const off = ['cancelled', 'no_drivers'].includes(t.status), fee = t.noShowFee || t.cancelFee || 0;   // nothing was paid for a trip that didn’t happen, except a fee
     // What happened when: requested → accepted → arrived → started → dropped off.
     const at = (x) => (x ? K.clock(new Date(x)) : null);
     const steps = [['Requested', t.createdAt], [`${d.name ? K.first(d.name) : 'Driver'} accepted`, t.acceptedAt], ['Arrived at pickup', t.arrivedAt], ['Trip started', t.startedAt],
@@ -1619,10 +1620,10 @@
       <div class="kv"><span>Payment</span><b>${P.name}${t.paymentStatus === 'paid' ? ' · Paid' : t.paymentStatus === 'pending' && t.paymentMethod !== 'cash' ? ' · Not paid' : ''}</b></div>
       ${t.scheduledFor ? `<div class="kv"><span>Scheduled for</span><b>${whenLabel(t.scheduledFor)}</b></div>` : ''}
       ${t.passenger ? `<div class="kv"><span>Passenger</span><b>${K.esc(t.passenger.name)}</b></div>` : ''}
-      <div class="kv"><span>Fare</span><b>${K.ugx(t.fare)}</b></div>
-      ${t.discount ? `<div class="kv"><span>${K.esc(t.promoLabel || 'Discount')}</span><b class="pos">−${K.ugx(t.discount)}</b></div>` : ''}
+      ${off ? '' : `<div class="kv"><span>Fare</span><b>${K.ugx(t.fare)}</b></div>`}
+      ${t.discount && !off ? `<div class="kv"><span>${K.esc(t.promoLabel || 'Discount')}</span><b class="pos">−${K.ugx(t.discount)}</b></div>` : ''}
       ${t.tip ? `<div class="kv"><span>Tip (${t.tipMethod === 'wallet' ? 'wallet' : 'cash'})</span><b>${K.ugx(t.tip)}</b></div>` : ''}
-      <div class="big-total"><span class="bold">You paid</span><b>${K.ugx(t.payable + (t.tip || 0))}</b></div>
+      ${off && !fee ? '' : `<div class="big-total"><span class="bold">${off ? (t.noShowFee ? 'No-show fee' : 'Cancellation fee') : t.status === 'completed' && t.paymentStatus === 'paid' ? 'You paid' : 'Total'}</span><b>${K.ugx(off ? fee : t.payable + (t.tip || 0))}</b></div>`}
       <div class="trip-acts">
         ${!['parcel', 'errand'].includes(t.service) && ['completed', 'cancelled', 'no_drivers'].includes(t.status) ? `<button class="trip-act" data-again>${K.ic('refresh')}<span>Book again</span></button>` : ''}
         ${!['parcel', 'errand'].includes(t.service) && t.status === 'completed' ? `<button class="trip-act" data-return>${K.ic('back')}<span>Book the return</span></button>` : ''}
@@ -2078,8 +2079,8 @@
   // Shows saved trips instantly, then quietly refreshes from the server.
   async function drawActivity(el, filter = 'all', fresh = false) {
     if (!fresh && S.history) {
-      paintActivity(el, filter, S.history);
-      K.api('/trips/history').then((h) => { const changed = JSON.stringify(h) !== JSON.stringify(S.history); S.history = h; if (changed && el.isConnected) paintActivity(el, el.dataset.filter || filter, h); }).catch(() => {});
+      paintActivity(el, filter);
+      K.api('/trips/history').then((h) => { const changed = JSON.stringify(h) !== JSON.stringify(S.history); S.history = h; if (changed && el.isConnected) paintActivity(el, el.dataset.filter || filter); }).catch(() => {});
       return;
     }
     try { S.history = await K.api('/trips/history'); }
@@ -2088,50 +2089,71 @@
       K.$('#again', el).onclick = () => { el.innerHTML = tripSkeleton(); drawActivity(el, filter, true); };
       return;
     }
-    paintActivity(el, filter, S.history);
+    paintActivity(el, filter);
   }
-  // Activity: trips grouped as Upcoming, This week, then by month (with the month's total), each card
-  // with a drawing of its route, the driver and the stars you gave.
-  const tripSkeleton = (n = 4) => `<div class="page-title">Activity</div><i class="sk" style="width:70%;height:34px;border-radius:12px;margin:2px 0 14px"></i>${Array.from({ length: n }, () => `<div class="tc sk-tc"><i class="sk tc-map"></i><span class="grow"><i class="sk" style="width:64%;height:14px"></i><i class="sk" style="width:42%;height:11px;margin-top:8px"></i><i class="sk" style="width:30%;height:11px;margin-top:8px"></i></span></div>`).join('')}`;
+  // Activity: what is coming up, then trips by month with the month's total. 30 trips load at a time.
+  const tripSkeleton = (n = 5) => `<div class="page-title">Activity</div><i class="sk" style="width:70%;height:34px;border-radius:12px;margin:2px 0 18px"></i><div class="pf-card">${Array.from({ length: n }, () => `<div class="tc sk-tc"><i class="sk tc-map"></i><span class="grow"><i class="sk" style="width:64%;height:14px"></i><i class="sk" style="width:42%;height:11px;margin-top:8px"></i></span></div>`).join('')}</div>`;
   const monthKey = (d) => { const k = new Date(new Date(d).getTime() + 3 * 3600e3); return `${k.getUTCFullYear()}-${String(k.getUTCMonth() + 1).padStart(2, '0')}`; };
-  function paintActivity(el, filter, list) {
+  const isParcel = (t) => ['parcel', 'errand'].includes(t.service), isOff = (t) => ['cancelled', 'no_drivers'].includes(t.status);
+  // The newest page, then older pages already fetched (the newest copy of a trip wins).
+  const allTrips = () => { const seen = new Set((S.history || []).map((t) => t.id)); return [...(S.history || []), ...(S.older || []).filter((t) => !seen.has(t.id))]; };
+  const dayOf = (d) => {
+    const t = new Date(d), ago = (n) => new Date(Date.now() - n * 86400e3).toDateString() === t.toDateString();
+    return ago(0) ? 'Today' : ago(1) ? 'Yesterday' : ago(-1) ? 'Tomorrow' : t.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '');
+  };
+  function paintActivity(el, filter) {
     el.dataset.filter = filter;
-    const live = ['requested', 'accepted', 'arrived', 'in_progress'];
-    const keep = (t) => filter === 'all' ? !['cancelled', 'no_drivers'].includes(t.status) || t.cancelFee || t.noShowFee
-      : filter === 'cancelled' ? ['cancelled', 'no_drivers'].includes(t.status)
-      : (filter === 'parcel' ? ['parcel', 'errand'].includes(t.service) : !['parcel', 'errand'].includes(t.service)) && !['cancelled', 'no_drivers'].includes(t.status);
-    const shown = list.filter(keep);
-    const st = (t) => (t.status === 'scheduled' ? [`Scheduled · ${whenLabel(t.scheduledFor)}`, 'warn'] : live.includes(t.status) ? ['Now', 'warn'] : { cancelled: ['Cancelled', 'bad'], no_drivers: ['No driver found', 'bad'] }[t.status] || null);
-    const groups = [], weekAgo = Date.now() - 7 * 86400e3;
-    const push = (key, title, t) => { let g = groups.find((x) => x.key === key); if (!g) { g = { key, title, trips: [] }; groups.push(g); } g.trips.push(t); };
-    for (const t of shown) {
-      if (t.status === 'scheduled' || live.includes(t.status)) push('up', 'Upcoming', t);
-      else if (new Date(t.completedAt || t.createdAt).getTime() > weekAgo) push('week', 'This week', t);
-      else { const mk = monthKey(t.completedAt || t.createdAt); push(mk, new Date(mk + '-01T12:00:00').toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }), t); }
+    const list = allTrips(), more = S.olderDone ? false : (S.history || []).length >= 30;
+    const shown = list.filter((t) => filter === 'all' || (filter === 'cancelled' ? isOff(t) : !isOff(t) && isParcel(t) === (filter === 'parcel')));
+    const when = (t) => t.completedAt || t.createdAt, paid = (t) => (t.payable ?? t.fare) + (t.tip || 0);
+    const up = shown.filter((t) => !isOff(t) && t.status !== 'completed').sort((a, b) => new Date(a.scheduledFor || 0) - new Date(b.scheduledFor || 0));
+    const groups = up.length ? [{ key: 'up', title: 'Upcoming', trips: up }] : [];
+    for (const t of shown.filter((x) => isOff(x) || x.status === 'completed').sort((a, b) => new Date(when(b)) - new Date(when(a)))) {
+      const key = monthKey(when(t)); let g = groups.find((x) => x.key === key);
+      if (!g) groups.push(g = { key, title: new Date(key + '-15T12:00:00').toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }), trips: [] });
+      g.trips.push(t);
     }
-    const total = (g) => g.trips.filter((t) => t.status === 'completed').reduce((a, t) => a + (t.payable ?? t.fare) + (t.tip || 0), 0);
-    const card = (t, i) => {
-      const d = t.driver || {}, s = st(t);
-      return `<button class="tc" data-t="${i}" style="--i:${Math.min(i, 8)}">
-        <span class="tc-map" data-snap="${i}">${K.routeThumb([t.pickup, ...(t.stops || []), t.drop])}${d.name ? `<span class="tc-face">${d.photo ? `<img src="${K.esc(K.url(d.photo))}" alt="" loading="lazy">` : K.initials(d.name)}</span>` : ''}</span>
-        <span class="grow"><b class="ellipsis">${K.esc(shorten(t.drop.address, 34))}</b>
-          <small class="ellipsis">From ${K.esc(shorten(t.pickup.address, 28))}</small>
-          <small class="ellipsis">${K.when(t.completedAt || t.createdAt)} · ${K.esc(svcName(t.service))}${d.name ? ` · ${K.esc(K.first(d.name))}` : ''}</small>
-          ${s ? `<span class="badge ${s[1]}">${s[0]}</span>` : ''}</span>
-        <span class="tc-p">${t.status === 'completed' ? K.ugx((t.payable ?? t.fare) + (t.tip || 0)) : t.cancelFee || t.noShowFee ? K.ugx(t.cancelFee || t.noShowFee) : ''}${t.myStars ? `<span class="tc-stars" aria-label="You gave ${t.myStars} stars">★ ${t.myStars}</span>` : ''}</span></button>`;
+    // While older trips are still to load, the oldest month may be incomplete, so it shows no total.
+    // (A trip can be booked up to 7 days ahead, so it may finish in the month after the one it was made in.)
+    const oldest = more && list.length ? monthKey(new Date(list[list.length - 1].createdAt).getTime() + 8 * 86400e3) : '';
+    const last = ['all', 'ride'].includes(filter) ? shown.find((t) => t.status === 'completed' && !isParcel(t)) : null;
+    const flat = [];
+    const row = (t) => {
+      const i = flat.push(t) - 1, off = isOff(t), fee = t.cancelFee || t.noShowFee, soon = t.status === 'scheduled', at = soon ? t.scheduledFor : when(t);
+      return `<button class="tc${off ? ' off' : ''}" data-t="${i}">
+        <span class="tc-map" data-snap="${i}">${K.routeThumb([t.pickup, ...(t.stops || []), t.drop])}</span>
+        <span class="grow">
+          <span class="tc-l"><b>${K.esc(shorten(t.drop.address, 40))}</b><span class="tc-p">${!off && !soon && t.status !== 'completed' ? '<span class="pf-tag ok">Now</span>' : off && !fee ? '' : `<b>${K.ugx(off ? fee : paid(t))}</b>`}</span></span>
+          <small><span>${K.esc(svcName(t.service))}</span> <span>from ${K.esc(shorten(t.pickup.address, 32))}</span></small>
+          <span class="tc-l"><small class="${soon ? 'tc-soon' : ''}"><span>${dayOf(at)}</span> <span>${K.clock(new Date(at))}</span></small>${off ? `<small class="tc-off">${t.status === 'no_drivers' ? 'No driver' : 'Cancelled'}</small>`
+            : t.myStars ? `<small class="tc-stars"><i aria-hidden="true">★</i> ${t.myStars} <span class="sr-only">stars from you</span></small>` : ''}</span></span></button>
+        ${t === last ? `<div class="tc-acts"><button data-again>Book again</button><button data-return>Book the return</button></div>` : ''}`;
     };
-    let idx = 0; const flat = [];
+    const head = (g) => {
+      const done = g.trips.filter((t) => t.status === 'completed'), n = done.length;
+      const sum = n && filter === 'all' && g.key !== 'up' && g.key > oldest;
+      return `<div class="act-h"><h2>${g.title}</h2>${sum ? `<button data-month="${g.key}"><span>${n} trip${n > 1 ? 's' : ''}</span> <b>${K.ugx(done.reduce((a, t) => a + paid(t), 0))}</b>${K.ic('chev', 'sm')}</button>` : ''}</div>`;
+    };
+    const none = { cancelled: ['No cancelled trips', 'Trips you or a driver cancel show here.'], parcel: ['No deliveries yet', 'Your deliveries will show here.', 'Send a parcel'] }[filter] || ['No trips yet', 'Your rides and deliveries will show here.', 'Book a ride'];
     el.innerHTML = `<div class="page-title">Activity</div>
-      <div class="seg-tabs">${[['all', 'All'], ['ride', 'Rides'], ['parcel', 'Deliveries'], ['cancelled', 'Cancelled']].map(([k, l]) => `<button data-f="${k}" aria-pressed="${k === filter}">${l}</button>`).join('')}</div>
-      ${shown.length ? groups.map((g) => {
-        const sum = total(g), n = g.trips.filter((t) => t.status === 'completed').length;
-        return `<div class="act-h"><b>${K.esc(g.title)}</b>${n && g.key !== 'up' ? `<button class="link-btn small" data-month="${/^\d{4}-\d{2}$/.test(g.key) ? g.key : ''}">${n} trip${n > 1 ? 's' : ''} · ${K.ugx(sum)}</button>` : ''}</div>`
-          + g.trips.map((t) => { flat.push(t); return card(t, idx++); }).join('');
-      }).join('')
-      : `<div class="empty"><div class="illu">${K.ART[filter === 'parcel' ? 'parcel' : 'boda']}</div><h3>${filter === 'cancelled' ? 'No cancelled trips' : `No ${filter === 'parcel' ? 'deliveries' : 'trips'} yet`}</h3><p class="small">${filter === 'cancelled' ? 'Trips you or a driver cancel show here.' : `Your ${filter === 'parcel' ? 'deliveries' : 'rides and deliveries'} will show here.`}</p>${filter === 'cancelled' ? '' : `<button class="btn btn-primary" id="first">${filter === 'parcel' ? 'Send a parcel' : 'Book a ride'}</button>`}</div>`}`;
-    el.querySelectorAll('[data-f]').forEach((b) => b.onclick = () => paintActivity(el, b.dataset.f, S.history || []));
+      ${list.length ? `<div class="seg-tabs act-tabs">${[['all', 'All'], ['ride', 'Rides'], ['parcel', 'Deliveries'], ['cancelled', 'Cancelled']].map(([k, l]) => `<button data-f="${k}" aria-pressed="${k === filter}">${l}</button>`).join('')}</div>` : ''}
+      ${groups.map((g) => `${head(g)}<div class="pf-card">${g.trips.map(row).join('')}</div>`).join('')}
+      ${shown.length || more ? '' : `<div class="empty"><div class="illu">${K.ART[filter === 'parcel' ? 'parcel' : 'boda']}</div><h3>${none[0]}</h3><p class="small">${none[1]}</p>${none[2] ? `<button class="btn btn-primary" id="first">${none[2]}</button>` : ''}</div>`}
+      ${more ? '<button class="btn btn-block" id="older">Show older trips</button>' : ''}`;
+    el.querySelectorAll('[data-f]').forEach((b) => b.onclick = () => { paintActivity(el, b.dataset.f); K.$(`[data-f="${b.dataset.f}"]`, el).focus({ preventScroll: true }); });
     el.querySelectorAll('[data-t]').forEach((b) => b.onclick = () => tripDetails(flat[+b.dataset.t]));
-    // Each card's sketch becomes a real map picture of the trip as it scrolls into view.
+    const ag = K.$('[data-again]', el); if (ag) ag.onclick = () => bookAgain(last);
+    const rt = K.$('[data-return]', el); if (rt) rt.onclick = () => bookAgain(last, true);
+    const old = K.$('#older', el);
+    if (old) old.onclick = async () => {
+      old.disabled = true; old.textContent = 'Loading…';
+      try {
+        const have = allTrips(), page = await K.api(`/trips/history?before=${Math.min(...have.map((t) => t.id))}`);
+        S.older = [...have, ...page]; S.olderDone = page.length < 30;
+        if (el.isConnected) paintActivity(el, el.dataset.filter);
+      } catch (e) { K.toast(e.message); if (old.isConnected) { old.disabled = false; old.textContent = 'Show older trips'; } }
+    };
+    // Each sketch becomes a real map picture of the trip as it scrolls into view.
     const showSnap = (box) => {
       const t = flat[+box.dataset.snap]; if (!t || box.dataset.done) return; box.dataset.done = '1';
       K.tripSnap(t).then((url) => { if (!box.isConnected) return; const sk = box.querySelector('.rthumb'); const img = new Image(); img.className = 'tc-snap'; img.alt = ''; img.src = url; if (sk) sk.replaceWith(img); else box.prepend(img); }).catch(() => {});
@@ -2141,7 +2163,7 @@
       const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { io.unobserve(e.target); showSnap(e.target); } }), { rootMargin: '200px' });
       boxes.forEach((b) => io.observe(b));
     } else boxes.forEach(showSnap);
-    el.querySelectorAll('[data-month]').forEach((b) => b.onclick = () => openSummary(null, b.dataset.month || undefined));
+    el.querySelectorAll('[data-month]').forEach((b) => b.onclick = () => openSummary(null, b.dataset.month));
     const f = K.$('#first', el); if (f) f.onclick = () => { openTab('home'); if (filter === 'parcel') setService('parcel'); openSearch(); };
   }
 
@@ -2702,7 +2724,7 @@
     if (!S.plans) K.api('/school/plans').then((x) => { S.plans = x; if (el.isConnected && x.length) redraw(); }).catch(() => {});
     if (!S.biz) loadBiz().then(() => { if (el.isConnected && bizCompanies().length) redraw(); });
   }
-  const saveUser = (u) => { S.user = u; const sess = K.session.get(); if (sess) { sess.user = { ...sess.user, ...u }; K.session.set(sess); } };
+  const saveUser = (u) => { S.user = u; const sess = K.session.get(); if (sess) { sess.user = { ...sess.user, ...u }; K.session.set(sess); } if (S.view === 'home' && K.$('#me.hello-chip')) topbar(); };   // the name pill shows it too
 
   function pickPhoto(after) {
     const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*'; inp.hidden = true; document.body.append(inp);
@@ -2861,8 +2883,8 @@
       const c = K.$('#csv', sp.body);
       if (c) c.onclick = () => {
         const q = (v) => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`;
-        const lines = [['Date', 'Trip', 'Ride', 'From', 'To', 'Km', 'Fare (UGX)', 'Discount', 'Tip', 'Paid', 'Method'].join(',')]
-          .concat(s.trips.map((t) => [new Date(t.at).toISOString().slice(0, 16).replace('T', ' '), t.id, svcName(t.service), t.from, t.to, t.km, t.fare, t.discount, t.tip, t.paid + t.tip, t.method].map(q).join(',')));
+        const lines = [['Date', 'Trip', 'Ride', 'From', 'To', 'Km', 'Fare (UGX)', 'Discount', 'Items bought', 'Tip', 'Paid', 'Method'].join(',')]
+          .concat(s.trips.map((t) => [new Date(t.at).toISOString().slice(0, 16).replace('T', ' '), t.id, svcName(t.service), t.from, t.to, t.km, t.fare, t.discount, t.goods || 0, t.tip, t.paid + t.tip, t.method].map(q).join(',')));
         const a = document.createElement('a');
         a.href = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' }));
         a.download = `flytte-statement-${month}.csv`; document.body.appendChild(a); a.click(); a.remove();

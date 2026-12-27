@@ -445,6 +445,8 @@
   K.tidy = (s) => { s = String(s || ''); if (/\p{Ll}/u.test(s)) return s; return s.replace(/[\p{L}\p{N}]+/gu, (w) => (/\d/.test(w) || (w.length < 5 && !/[AEIOUY]/.test(w)) ? w : w[0] + w.slice(1).toLowerCase())); };
   K.initials = (name) => String(name || '?').split(/\s+/).map((p) => p[0]).slice(0, 2).join('').toUpperCase();
   K.first = (name) => String(name || '').split(' ')[0];
+  // A star only ever stands beside a real rating: until there is one, the trips done, or plain words.
+  K.rating = (r, n) => `<span class="rating">${r ? `<span class="star-ic" aria-hidden="true">★</span><b>${r}</b>${n ? ` (${n} trip${n > 1 ? 's' : ''})` : ''}` : n ? `${n} trip${n > 1 ? 's' : ''}` : 'No ratings yet'}</span>`;
   K.when = (d) => new Date(d).toLocaleString('en-UG', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   K.clock = (minsFromNow) => new Date(Date.now() + minsFromNow * 60e3).toLocaleTimeString('en-UG', { hour: '2-digit', minute: '2-digit' });
   K.$ = (sel, root) => (root || document).querySelector(sel);

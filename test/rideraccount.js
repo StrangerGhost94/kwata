@@ -46,6 +46,9 @@ async function api(p, body, token) {
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
   const [fc] = await Promise.all([p.waitForEvent('filechooser'), p.click('[data-a="photo"]')]); await fc.setFiles({ name: 'me.png', mimeType: 'image/png', buffer: png });
   ok(await p.waitForSelector('.pf-photo img', { timeout: 6000 }).then(() => true, () => false), 'the camera badge changes the photo without leaving the page');
+  await p.click('[data-tab="home"]'); await sleep(700); await shot(p, 'home');
+  ok(!!(await p.$('.hello-chip img')) && (await text(p, '.hello-chip b')) === 'Moses', 'the name pill at the top of the map shows the new photo and the name');
+  ok(await p.evaluate(() => !/★|New/.test(K.rating(null)) && !/★/.test(K.rating(null, 3)) && /★/.test(K.rating(4.8, 12))), 'a star is only shown beside a real rating');
   await p.context().close();
 
   p = await open(lots); await shot(p, 'full');

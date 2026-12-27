@@ -47,6 +47,10 @@ async function api(p, body, token) {
   await p.click('.modal [data-close]'); await sleep(500);
   await p.evaluate(() => { const g = document.querySelector('.page[data-tabpage]'); g.scrollTop = g.scrollHeight; }); await sleep(300); await shot(p, 'bottom');
   ok(await p.evaluate(() => document.querySelector('.page[data-tabpage] .page-inner').lastElementChild.getBoundingClientRect().bottom <= document.querySelector('#tabs').getBoundingClientRect().top), 'scrolled down, the last line is clear of the tab bar');
+  await p.click('[data-tab="home"]'); await sleep(700); await shot(p, 'home');
+  const pill = await p.$eval('.drv-head', (e) => e.innerText.replace(/\s+/g, ' ').trim());
+  ok(/ (Online|Offline)$/.test(pill) && !/★|New/.test(pill), `the name pill on the map: name and status, no star before the first rating (“${pill}”)`);
+  await p.click('.drv-head'); ok(await p.waitForSelector('.pf-stats', { timeout: 5000 }).then(() => true, () => false), 'the name pill opens the profile');
   await p.context().close();
 
   for (const [name, o, want] of [

@@ -866,11 +866,11 @@ r.get('/me/summary', auth.requireAuth('rider'), wrap(async (req, res) => {
   const now = new Date(Date.now() + 3 * 3600e3);
   const y = m ? +m[1] : now.getUTCFullYear(), mo = m ? +m[2] - 1 : now.getUTCMonth();
   const from = new Date(Date.UTC(y, mo, 1) - 3 * 3600e3), to = new Date(Date.UTC(y, mo + 1, 1) - 3 * 3600e3);   // Kampala months
-  const { rows } = await db.query(`SELECT id, service, payment_method, fare, discount, tip, tip_method, pickup_address, drop_address, distance_km, completed_at
-    FROM trips WHERE rider_id = $1 AND status = 'completed' AND completed_at >= $2 AND completed_at < $3 ORDER BY completed_at DESC`, [req.user.id, from, to]);
-  const all = await db.one(`SELECT COUNT(*)::int AS n, COALESCE(SUM(distance_km), 0)::float AS km FROM trips WHERE rider_id = $1 AND status = 'completed'`, [req.user.id]);
+  const { rows } = await db.query(`SELECT id, service, payment_method, fare, discount, goods_total, tip, tip_method, pickup_address, drop_address, distance_km, completed_at
+    FROM trips WHERE rider_id = $1 AND NOT merchant AND status = 'completed' AND completed_at >= $2 AND completed_at < $3 ORDER BY completed_at DESC`, [req.user.id, from, to]);
+  const all = await db.one(`SELECT COUNT(*)::int AS n, COALESCE(SUM(distance_km), 0)::float AS km FROM trips WHERE rider_id = $1 AND NOT merchant AND status = 'completed'`, [req.user.id]);
   const trips = rows.map((t) => ({ id: t.id, at: t.completed_at, service: t.service, method: t.payment_method, from: t.pickup_address, to: t.drop_address,
-    km: t.distance_km, fare: t.fare, discount: t.discount || 0, paid: t.fare - (t.discount || 0), tip: t.tip || 0 }));
+    km: t.distance_km, fare: t.fare, discount: t.discount || 0, goods: t.goods_total || 0, paid: t.fare - (t.discount || 0) + (t.goods_total || 0), tip: t.tip || 0 }));
   const sum = (k) => trips.reduce((a, t) => a + (t[k] || 0), 0);
   const byService = {};
   for (const t of trips) byService[t.service] = (byService[t.service] || 0) + 1;
@@ -1165,7 +1165,8 @@ r.get('/trips/active', auth.requireAuth(), wrap(async (req, res) => {
 
 r.get('/trips/history', auth.requireAuth(), wrap(async (req, res) => {
   const col = req.user.role === 'driver' ? 'driver_id' : 'rider_id';
-  const { rows } = await db.query(`SELECT id FROM trips WHERE ${col} = $1 ${req.user.role === 'driver' ? '' : 'AND NOT merchant'} ORDER BY id DESC LIMIT 30`, [req.user.id]);
+  const before = /^\d{1,9}$/.test(String(req.query.before || '')) ? +req.query.before : 2147483647;   // 30 at a time: older ones come before this trip
+  const { rows } = await db.query(`SELECT id FROM trips WHERE ${col} = $1 AND id < $2 ${req.user.role === 'driver' ? '' : 'AND NOT merchant'} ORDER BY id DESC LIMIT 30`, [req.user.id, before]);
   res.json((await rt.loadTrips(rows.map((x) => x.id))).map((t) => rt.view(t, req.user.role === 'driver' ? 'driver' : 'rider')));
 }));
 
