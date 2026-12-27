@@ -14,7 +14,7 @@
   const customer = (t) => (t.service === 'parcel' ? 'sender' : 'customer');
   const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent);
   const DOC_LABEL = { license: 'Driving permit', insurance: 'Insurance sticker' };
-  const mmss = (sec) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
+  const { mmss } = K;
 
   // ---------- ride alerts (Web Push) ----------
   // With alerts on, a request still rings when the phone is locked or Flytte Driver is in the background.
@@ -494,7 +494,7 @@
         ${o.errand ? `<div class="errand-offer">${K.ic('receipt', 'sm')}<span><b>Buy ${o.errand.items.length} item${o.errand.items.length > 1 ? 's' : ''} · budget ${K.ugx(o.errand.budget)}</b><small>You pay at the shop and get it back in full on delivery</small></span></div>` : ''}
         <div class="est"><div class="est-row"><span><small>You earn</small><b>${K.ugx(o.earning)}</b></span>
           <span class="est-side"><b>${totalMin} min</b><small>in total</small><b>${K.ugx(perKm)}</b><small>per km</small></span></div>
-          <span class="small muted" style="display:block">${o.paymentMethod === 'cash' && o.discount ? `Collect ${K.ugx(o.payable)}${o.errand ? ' + the items' : ''} cash · Flytte pays the ${K.ugx(o.discount)} discount` : `Fare ${K.ugx(o.fare)} · ${o.paymentMethod === 'cash' ? 'Cash' : K.PAY_LABEL[o.paymentMethod]}`}</span>
+          <span class="small muted" style="display:block">${o.paymentMethod === 'cash' && o.discount ? `Collect ${K.ugx(o.payable)}${o.errand ? ' + the items' : ''} cash · Flytte pays the ${K.ugx(o.discount)} discount` : `Fare ${K.ugx(o.fare)} · ${o.paymentMethod === 'cash' ? 'Cash' : o.prepaid ? 'Already paid' : K.PAY_LABEL[o.paymentMethod]}`}</span>
           ${o.bookedBy ? `<span class="small muted" style="display:block">Booked by ${K.esc(K.first(o.bookedBy))} for ${K.esc(o.rider.name)}</span>` : ''}</div>
       </div>
       <div class="spacer" style="flex:1"></div>
@@ -659,9 +659,9 @@
         ${stopRowsD(t)}
         <div class="stop"><span class="s-ic"><span class="dot-drop"></span></span><span><small>Destination</small><b class="ellipsis">${K.esc(t.drop.address)}</b></span></div>
       </div>
-      <div class="fare-row"><span class="muted">${t.paymentMethod === 'cash' ? 'Collect in cash' : 'Fare'}</span><b>${K.ugx(t.paymentMethod === 'cash' ? t.payable : t.fare)}</b></div>
+      <div class="fare-row"><span class="muted">${t.paymentMethod === 'cash' ? 'Collect in cash' : t.prepaid ? 'Already paid. Don’t take cash.' : 'Fare'}</span><b>${K.ugx(t.paymentMethod === 'cash' ? t.payable : t.fare)}</b></div>
       ${t.discount ? `<p class="tiny muted" style="margin:6px 0 0">${t.paymentMethod === 'cash' ? `The ${customer(t)} has a ${K.ugx(t.discount)} discount. Flytte adds it to your balance, so you still earn on the full ${K.ugx(t.fare)}.` : `Promo applied for the ${customer(t)}. You still earn on the full ${K.ugx(t.fare)}.`}</p>` : ''}
-      ${t.goodsTotal ? `<p class="tiny muted" style="margin:6px 0 0">Delivery ${K.ugx(t.payable - t.goodsTotal)} + items ${K.ugx(t.goodsTotal)}${t.paymentMethod === 'cash' ? '' : '. The items come back to your balance in full when the customer pays.'}</p>` : ''}
+      ${t.goodsTotal ? `<p class="tiny muted" style="margin:6px 0 0">Delivery ${K.ugx(t.payable - t.goodsTotal)} + items ${K.ugx(t.goodsTotal)}${t.paymentMethod === 'cash' ? '' : t.prepaid ? '. The items come back to your balance in full on delivery.' : '. The items come back to your balance in full when the customer pays.'}</p>` : ''}
       ${t.school ? `<p class="school-note">${K.ic('shield', 'sm')} School run · ${K.esc(t.rider.name)}. ${t.school.leg === 'morning' ? 'Hand the child to the school and ask them for the handover code.' : 'The school gives you the handover code before the child gets in.'}</p>` : ''}
       ${t.status === 'in_progress' && t.needsDropCode ? `<label for="dcode" style="text-align:center">${t.school ? (t.school.leg === 'morning' ? 'Ask the school for the handover code' : 'Ask the parent for the delivery code') : `Ask the ${t.service === 'errand' ? 'customer' : 'recipient'} for the delivery code`}</label>
         <input id="dcode" class="pin-input" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="····" aria-label="Delivery code">` : ''}

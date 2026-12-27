@@ -9,7 +9,7 @@
     x: '<path d="M6 6l12 12M18 6 6 18"/>',
   };
   const svg = (p, cls = '') => `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true">${p}</svg>`;
-  const mmss = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+  const mmss = (ms) => K.mmss(Math.max(0, ms / 1000));
   const metres = (km) => (km < 1 ? `${Math.max(10, Math.round(km * 100) * 10)} m` : `${km.toFixed(1)} km`);
 
   // o: { S, role, sock(), app(), other(), quick, spot(send), onSpot(m), myPlace(), redraw() }

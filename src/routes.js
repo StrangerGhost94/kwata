@@ -715,7 +715,8 @@ r.post('/me/delete', auth.requireAuth('rider', 'driver'), limit(5, 10 * 60e3), w
   const staffed = alone.find((c) => c.others), money = alone.find((c) => c.wallet_balance > 0 || c.balance_due > 0);
   if (staffed) return bad(res, `You’re the only admin of ${staffed.name}. Make someone else an admin first.`, 409);
   if (money) return bad(res, money.balance_due > 0 ? `${money.name} owes UGX ${money.balance_due.toLocaleString()}. Pay it first, then delete your account.` : `${money.name} has UGX ${money.wallet_balance.toLocaleString()} in its company wallet. Contact Flytte support first.`, 409);
-  if (u.wallet_balance > 0 && !forfeit) return res.status(409).json({ error: `Your Flytte Wallet has UGX ${u.wallet_balance.toLocaleString()}. It will be lost if you delete your account.`, code: 'WALLET' });
+  const paidAhead = (await db.one('SELECT COALESCE(SUM(prepaid),0)::int AS n FROM trips WHERE rider_id = $1 AND prepaid > 0', [u.id])).n, left = u.wallet_balance + paidAhead;   // rides booked for later and already paid
+  if (left > 0 && !forfeit) return res.status(409).json({ error: `Your Flytte Wallet has UGX ${left.toLocaleString()}. It will be lost if you delete your account.`, code: 'WALLET' });
   const scrub = crypto.randomBytes(6).toString('hex');
   const oldPhone = u.phone;
   await db.tx(async (t) => {
@@ -738,7 +739,7 @@ r.post('/me/delete', auth.requireAuth('rider', 'driver'), limit(5, 10 * 60e3), w
     await t.query('DELETE FROM place_riders WHERE rider_id = $1', [u.id]);
     await t.query('UPDATE sessions SET revoked = TRUE WHERE user_id = $1', [u.id]);
     // Rides booked for later (school runs too) don't go ahead, and nothing on past trips names anyone.
-    await t.query("UPDATE trips SET status = 'cancelled', cancelled_by = 'rider', cancel_reason = 'Account deleted' WHERE rider_id = $1 AND status = 'scheduled'", [u.id]);
+    await t.query("UPDATE trips SET status = 'cancelled', cancelled_by = 'rider', cancel_reason = 'Account deleted', prepaid = 0 WHERE rider_id = $1 AND status IN ('scheduled','awaiting_payment')", [u.id]);
     await t.query('DELETE FROM ride_plans WHERE parent_id = $1', [u.id]);
     await t.query(`UPDATE trips SET passenger = NULL, notes = NULL, parcel = CASE WHEN parcel IS NULL THEN NULL ELSE '{"recipientName":"Removed","recipientPhone":"","item":"Parcel"}' END WHERE rider_id = $1`, [u.id]);
     await t.query('UPDATE company_members SET active = FALSE WHERE user_id = $1', [u.id]);
@@ -984,7 +985,8 @@ function inTurn(key, fn) {
 }
 r.post('/trips', auth.requireAuth('rider'), wrap((req, res) => inTurn(req.user.id, () => bookTrip(req, res))));
 async function bookTrip(req, res) {
-  const { service, paymentMethod = 'cash', distanceKm, durationMin, parcel, notes } = req.body || {};
+  const { service, distanceKm, durationMin, parcel, notes } = req.body || {};
+  let { paymentMethod = 'cash' } = req.body || {};
   const rt0 = route(req.body || {}, res);
   if (!rt0) return;
   const { pickup, drop, stops } = rt0;
@@ -1085,6 +1087,11 @@ async function bookTrip(req, res) {
     return bad(res, budget ? `Your wallet has UGX ${req.user.wallet_balance.toLocaleString()}. It needs to cover the delivery and your goods budget. Top up or pay in cash.` : `Your wallet has UGX ${req.user.wallet_balance.toLocaleString()}. Top up or choose another payment method.`);
   }
 
+  // Mobile Money: the trip waits for the PIN and no driver is asked until the money is here.
+  const toPay = fare - discount + budget;
+  if (paymentMethod === 'momo' && toPay <= 0) paymentMethod = 'cash';   // a promo covers it all: nothing to pay
+  const payFirst = payments.payFirst(paymentMethod);
+
   let parcelJson = null;
   if (service === 'parcel') {
     const pc = parcel || {};
@@ -1093,6 +1100,12 @@ async function bookTrip(req, res) {
     parcelJson = JSON.stringify({ recipientName: clean(pc.recipientName, 80), recipientPhone: rp, item: clean(pc.item, 120) });
   }
 
+  if (!merchant) {
+    const waiting = await db.one("SELECT * FROM trips WHERE rider_id = $1 AND status = 'awaiting_payment' ORDER BY id DESC LIMIT 1", [req.user.id]);
+    // The same booking tapped twice: the request is already on their phone.
+    if (waiting && payFirst && waiting.service === service && haversine({ lat: waiting.drop_lat, lng: waiting.drop_lng }, drop) < 0.05 && String(waiting.scheduled_for || '') === String(scheduledFor || '') && await payments.freshPrompt(waiting.id)) return res.json(rt.view(await rt.loadTrip(waiting.id), 'rider'));
+    await dropUnpaid(req.user.id);   // a new booking takes the place of one that was never paid
+  }
   const pin = String(crypto.randomInt(1000, 10000));
   const share = crypto.randomBytes(12).toString('base64url');
   const dropCode = ['parcel', 'errand'].includes(service) ? String(crypto.randomInt(1000, 10000)) : null; // the person receiving gives this to the courier
@@ -1103,8 +1116,17 @@ async function bookTrip(req, res) {
     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30) RETURNING id`,
   [req.user.id, service, pickup.lat, pickup.lng, pickup.address, drop.lat, drop.lng, drop.address,
     km, min, fare, paymentMethod, pin, share, parcelJson, notes ? clean(notes, 200) || null : null,
-    discount, promo.code || null, discount ? promo.label : null, scheduledFor, passengerJson, dropCode, scheduledFor ? 'scheduled' : 'requested', req.body.womanDriver === true, stops.length ? JSON.stringify(stops.map((x) => ({ lat: x.lat, lng: x.lng, address: x.address }))) : null, errandJson, passSaving, company ? company.id : null, merchant, tripReason]);
+    discount, promo.code || null, discount ? promo.label : null, scheduledFor, passengerJson, dropCode, payFirst ? 'awaiting_payment' : scheduledFor ? 'scheduled' : 'requested', req.body.womanDriver === true, stops.length ? JSON.stringify(stops.map((x) => ({ lat: x.lat, lng: x.lng, address: x.address }))) : null, errandJson, passSaving, company ? company.id : null, merchant, tripReason]);
 
+  if (payFirst) {
+    try { await payments.createCheckout({ user: req.user, amount: toPay, purpose: 'trip', tripId: t.id, method: 'momo' }); }
+    catch (e) {
+      await dropUnpaid(req.user.id);
+      if (e instanceof payments.PaymentsUnavailable) return bad(res, e.message, 503);
+      throw e;
+    }
+    return res.json(rt.view(await rt.loadTrip(t.id), 'rider'));   // startPaid() carries on once it's approved
+  }
   await db.query('UPDATE trips SET notify_until = NULL WHERE rider_id = $1 AND notify_until IS NOT NULL', [req.user.id]);   // no longer waiting for a driver
   if (req.body.quoteId) surge.dropQuote(req.body.quoteId);
   if (!scheduledFor) surge.recordRequest(service, pickup.lat, pickup.lng);
@@ -1112,6 +1134,24 @@ async function bookTrip(req, res) {
   rt.io.to('admin').emit('admin:trip', rt.view(full, 'admin'));
   res.json(rt.view(full, 'rider'));
   if (!scheduledFor) rt.dispatch(t.id).catch(console.error);   // after the answer, so the app knows its trip before a driver takes it
+}
+
+// Bookings waiting for a Mobile Money PIN that won't be used. If one is approved after all, the money goes to the wallet.
+const dropUnpaid = (riderId) => db.query("UPDATE trips SET status = 'cancelled', cancelled_by = 'system', cancel_reason = 'Not paid' WHERE rider_id = $1 AND status = 'awaiting_payment'", [riderId]);
+// The payment is in, or the rider chose another way to pay: the booking is real now.
+async function startPaid(tripId) {
+  const t = await rt.broadcast(tripId);
+  if (!t) return;
+  await db.query('UPDATE trips SET notify_until = NULL WHERE rider_id = $1 AND notify_until IS NOT NULL', [t.rider_id]);
+  if (t.status !== 'requested') return;
+  surge.recordRequest(t.service, t.pickup_lat, t.pickup_lng);
+  rt.dispatch(tripId).catch(console.error);
+}
+// "Pay another way" while the PIN request is on the phone.
+async function payOtherWay(t, method) {
+  const ok = await db.one(`UPDATE trips SET payment_method = $1, search_started_at = NOW(), status = CASE WHEN scheduled_for > NOW() THEN 'scheduled' ELSE 'requested' END
+    WHERE id = $2 AND status = 'awaiting_payment' RETURNING id`, [method, t.id]);
+  if (ok) await startPaid(t.id);   // not ok: it was paid at this very moment, and is already going ahead
 }
 
 // One trip as it stands now. The app asks for the trip on its screen after losing the connection: if it was
@@ -1152,11 +1192,11 @@ r.get('/trips/active', auth.requireAuth(), wrap(async (req, res) => {
   // under way comes first; a lined-up next trip is returned alongside it.
   const { rows } = await db.query(`
     SELECT id, status FROM trips WHERE ${col} = $1 AND ${driver ? 'TRUE' : 'NOT merchant'} AND (
-      status IN ('requested','accepted','arrived','in_progress')
+      status IN ('requested','accepted','arrived','in_progress'${driver ? '' : ",'awaiting_payment'"})
       OR (status = 'completed' AND completed_at > NOW() - INTERVAL '2 hours' AND (
         ${driver ? 'driver_rating IS NULL' : "rider_rating IS NULL OR (payment_status = 'pending' AND cash_state IS DISTINCT FROM 'claimed')"}))
       ${driver ? "OR (status = 'completed' AND payment_status = 'pending' AND cash_state = 'claimed')" : ''}
-    ) ORDER BY ${driver ? "CASE status WHEN 'in_progress' THEN 0 WHEN 'arrived' THEN 1 WHEN 'accepted' THEN 2 ELSE 3 END, id" : "CASE status WHEN 'completed' THEN 1 ELSE 0 END, id DESC"} LIMIT 2`, [req.user.id]);
+    ) ORDER BY ${driver ? "CASE status WHEN 'in_progress' THEN 0 WHEN 'arrived' THEN 1 WHEN 'accepted' THEN 2 ELSE 3 END, id" : "CASE status WHEN 'completed' THEN 2 WHEN 'awaiting_payment' THEN 1 ELSE 0 END, id DESC"} LIMIT 2`, [req.user.id]);
   if (!rows.length) return res.json(null);
   const [t0, t1] = await rt.loadTrips(rows.map((x) => x.id));
   const out = rt.view(t0, driver ? 'driver' : 'rider');
@@ -1167,7 +1207,7 @@ r.get('/trips/active', auth.requireAuth(), wrap(async (req, res) => {
 r.get('/trips/history', auth.requireAuth(), wrap(async (req, res) => {
   const col = req.user.role === 'driver' ? 'driver_id' : 'rider_id';
   const before = /^\d{1,9}$/.test(String(req.query.before || '')) ? +req.query.before : 2147483647;   // 30 at a time: older ones come before this trip
-  const { rows } = await db.query(`SELECT id FROM trips WHERE ${col} = $1 AND id < $2 ${req.user.role === 'driver' ? '' : 'AND NOT merchant'} ORDER BY id DESC LIMIT 30`, [req.user.id, before]);
+  const { rows } = await db.query(`SELECT id FROM trips WHERE ${col} = $1 AND id < $2 ${req.user.role === 'driver' ? '' : "AND NOT merchant AND status <> 'awaiting_payment' AND cancel_reason IS DISTINCT FROM 'Not paid'"} ORDER BY id DESC LIMIT 30`, [req.user.id, before]);
   res.json((await rt.loadTrips(rows.map((x) => x.id))).map((t) => rt.view(t, req.user.role === 'driver' ? 'driver' : 'rider')));
 }));
 
@@ -1194,6 +1234,11 @@ r.post('/trips/:id/cancel', auth.requireAuth('rider', 'driver'), wrap(async (req
   const role = req.user.role;
   const t = await ownTrip(req, res, role);
   if (!t) return;
+  if (role === 'rider' && t.status === 'awaiting_payment') {
+    const gone = await db.one("UPDATE trips SET status = 'cancelled', cancelled_by = 'system', cancel_reason = 'Not paid' WHERE id = $1 AND status = 'awaiting_payment' RETURNING id", [t.id]);
+    if (!gone) return bad(res, 'Your payment just went through, so your booking is going ahead.', 409);
+    return res.json({ ok: true, fee: 0 });
+  }
   const allowed = role === 'rider' ? ['scheduled', 'requested', 'accepted', 'arrived'] : ['accepted', 'arrived'];
   if (!allowed.includes(t.status)) return bad(res, 'This trip can no longer be cancelled.');
   if (t.goods_total != null) return bad(res, role === 'rider' ? 'Your items are already bought. Message your courier if something is wrong.' : 'You’ve already bought the items. Deliver them, or contact Flytte support.');
@@ -1214,12 +1259,13 @@ r.post('/trips/:id/cancel', auth.requireAuth('rider', 'driver'), wrap(async (req
   const s = await getSettings();
   const due = cancelFeeDue(t, s.drivers);
   const passFree = due > 0 && !!(await pass.active(t.rider_id));
-  let fee = 0, done = false;
+  let fee = 0, done = false, back = 0;
   await db.tx(async (tx) => {
     const fresh = await tx.one("UPDATE trips SET status = 'cancelled', cancelled_by = $1, cancel_reason = $2 WHERE id = $3 AND status = $4 AND goods_total IS NULL RETURNING id",
       [role, clean((req.body || {}).reason, 200), t.id, t.status]);
     if (!fresh) return;
     done = true;
+    back = await ledger.releaseHold(tx, t.id);   // paid by Mobile Money: into the wallet first, so a fee can come out of it
     if (!due || !t.driver_id) return;
     if (t.payment_method === 'business' && t.company_id) {
       fee = await biz.chargeFee(tx, t, due, 'cancel');
@@ -1247,7 +1293,7 @@ r.post('/trips/:id/cancel', auth.requireAuth('rider', 'driver'), wrap(async (req
     if (['accepted', 'arrived'].includes(t.status)) dtools.push(t.driver_id, { type: 'cancelled', tag: `trip-${t.id}`, title: 'Trip cancelled', body: passFree ? `The rider cancelled. UGX ${due.toLocaleString()} cancellation fee added to your balance.` : fee ? `The rider cancelled. UGX ${fee.toLocaleString()} cancellation fee added to your balance.` : 'The rider cancelled. You’re free for the next request.' }, { ttl: 300 }).catch(() => {});
   }
   await rt.broadcast(t.id);
-  res.json({ ok: true, fee, passFree });
+  res.json({ ok: true, fee, passFree, backToWallet: Math.max(0, back - fee) });
 }));
 
 r.post('/trips/:id/rate', auth.requireAuth('rider', 'driver'), wrap(async (req, res) => {
@@ -1348,7 +1394,8 @@ r.post('/trips/:id/help', auth.requireAuth('rider', 'driver'), limit(10, 3600e3)
 r.post('/trips/:id/pay', auth.requireAuth('rider'), limit(10, 10 * 60e3, (req) => 'user:' + req.user.id), wrap(async (req, res) => {
   const t = await ownTrip(req, res, 'rider');
   if (!t) return;
-  if (t.status !== 'completed' || t.payment_status === 'paid') return bad(res, 'Nothing to pay on this trip.');
+  const before = t.status === 'awaiting_payment';
+  if (!(t.status === 'completed' || before) || t.payment_status === 'paid') return bad(res, 'Nothing to pay on this trip.');
   if (!['momo', 'card'].includes(t.payment_method)) return bad(res, 'This trip is paid in cash or wallet.');
   let out;
   const pick = await payments.chosenPhone(req.user, req.body);
@@ -1356,7 +1403,7 @@ r.post('/trips/:id/pay', auth.requireAuth('rider'), limit(10, 10 * 60e3, (req) =
   const fresh = t.payment_method === 'momo' && await payments.freshPrompt(t.id, pick.phone);
   const unclaim = async () => { if (t.cash_state) { await db.query("UPDATE trips SET cash_state = NULL WHERE id = $1 AND payment_status = 'pending'", [t.id]); t.cash_state = null; return true; } };   // paying this way instead of cash
   if (fresh) { if (await unclaim()) await rt.broadcast(t.id); return res.json(fresh); }
-  try { out = await payments.createCheckout({ user: req.user, amount: t.fare - (t.discount || 0) + (t.goods_total || 0), purpose: 'trip', tripId: t.id, method: t.payment_method, baseUrl: baseUrl(req), phone: pick.phone }); }
+  try { out = await payments.createCheckout({ user: req.user, amount: before ? ledger.holdAmount(t) : t.fare - (t.discount || 0) + (t.goods_total || 0), purpose: 'trip', tripId: t.id, method: t.payment_method, baseUrl: baseUrl(req), phone: pick.phone }); }
   catch (e) { if (e instanceof payments.PaymentsUnavailable) return bad(res, e.message, 503); throw e; }
   await unclaim();
   await rt.broadcast(t.id);
@@ -1368,6 +1415,11 @@ r.post('/trips/:id/pay-wallet', auth.requireAuth('rider'), wrap(async (req, res)
   const t = await ownTrip(req, res, 'rider');
   if (!t) return;
   if (walletlock.needsPass(req.user, (req.body || {}).walletPass)) return walletLocked(res, req.user);
+  if (t.status === 'awaiting_payment') {
+    if (req.user.wallet_balance < ledger.holdAmount(t)) return bad(res, `Your wallet has UGX ${req.user.wallet_balance.toLocaleString()}. Top up or choose another payment method.`);
+    await payOtherWay(t, 'wallet');
+    return res.json({ ok: true });
+  }
   let out;
   await db.tx(async (tx) => { out = await ledger.payFromWallet(tx, t.id); });
   if (out.error) return bad(res, out.error);
@@ -1381,6 +1433,7 @@ const CASH_CLAIM_MIN = 30;
 r.post('/trips/:id/pay-cash', auth.requireAuth('rider'), wrap(async (req, res) => {
   const t = await ownTrip(req, res, 'rider');
   if (!t) return;
+  if (t.status === 'awaiting_payment') { await payOtherWay(t, 'cash'); return res.json({ ok: true }); }
   if (t.status !== 'completed' || t.payment_status === 'paid' || !['momo', 'card'].includes(t.payment_method)) return bad(res, 'Nothing to pay on this trip.');
   // Right after the trip the two are still together. Later, only the driver can say cash changed hands.
   if (payments.available() && Date.now() - new Date(t.completed_at).getTime() > CASH_CLAIM_MIN * 60e3) {
@@ -1471,6 +1524,7 @@ r.post('/trips/:id/noshow', auth.requireAuth('driver'), wrap(async (req, res) =>
     const fresh = await tx.one("UPDATE trips SET status = 'cancelled', cancelled_by = 'rider', cancel_reason = 'no_show' WHERE id = $1 AND status = 'arrived' RETURNING id", [t.id]);
     if (!fresh) return;
     done = true;
+    await ledger.releaseHold(tx, t.id);
     const want = s.drivers.noShowFee;
     if (want > 0 && t.payment_method === 'business' && t.company_id) {
       fee = await biz.chargeFee(tx, { ...t, driver_id: req.user.id }, want, 'no_show');
@@ -1541,7 +1595,22 @@ r.post('/trips/:id/budget', auth.requireAuth('rider'), wrap(async (req, res) => 
     if (u.wallet_balance < t.fare - (t.discount || 0) + budget) return bad(res, 'Your wallet doesn’t cover that budget. Top up first.');
   }
   e.budget = budget;
-  const set = await db.one("UPDATE trips SET errand = $1 WHERE id = $2 AND goods_total IS NULL AND status = $3 RETURNING id", [JSON.stringify(e), t.id, t.status]);
+  let set = null, short = 0;
+  await db.tx(async (tx) => {
+    const now = await tx.one('SELECT prepaid, fare, discount FROM trips WHERE id = $1 AND goods_total IS NULL AND status = $2 FOR UPDATE', [t.id, t.status]);
+    if (!now) return;
+    // Paid by Mobile Money already: the wallet adds the difference, so the courier is always covered.
+    const more = now.prepaid > 0 ? now.fare - (now.discount || 0) + budget - now.prepaid : 0;
+    if (more > 0) {
+      const u = await tx.one('SELECT wallet_balance FROM users WHERE id = $1 FOR UPDATE', [t.rider_id]);
+      if (u.wallet_balance < more) { short = more; return; }
+      await tx.query('UPDATE users SET wallet_balance = wallet_balance - $1 WHERE id = $2', [more, t.rider_id]);
+      await tx.query("INSERT INTO transactions(user_id, type, amount, trip_id, note) VALUES ($1,'trip_payment',$2,$3,'Added to your errand budget')", [t.rider_id, -more, t.id]);
+      await tx.query('UPDATE trips SET prepaid = prepaid + $1 WHERE id = $2', [more, t.id]);
+    }
+    set = await tx.one('UPDATE trips SET errand = $1 WHERE id = $2 RETURNING id', [JSON.stringify(e), t.id]);
+  });
+  if (short) return bad(res, `Add UGX ${short.toLocaleString()} to your Flytte Wallet first to raise the budget.`);
   if (!set) return bad(res, 'The budget can’t be changed now.');
   if (t.driver_id) rt.notify(t.driver_id, 'toast', { text: `Budget raised to UGX ${budget.toLocaleString()}` });
   await rt.broadcast(t.id);
@@ -1761,7 +1830,7 @@ r.post('/wallet/topup', auth.requireAuth('rider'), limit(10, 10 * 60e3, (req) =>
 
 // ---------- Payments (Flutterwave) ----------
 const paidText = (p) => p.purpose === 'pass' ? 'Your Flytte Pass is active.' : p.purpose === 'company_topup' ? `UGX ${Number(p.amount).toLocaleString()} added to the company wallet` : p.purpose === 'split'
-  ? `${p.payer_name || 'A friend'} paid their share. UGX ${Number(p.amount).toLocaleString()} is in your Flytte Wallet.` : 'Payment received';
+  ? `${p.payer_name || 'A friend'} paid their share. UGX ${Number(p.amount).toLocaleString()} is in your Flytte Wallet.` : p.outcome === 'wallet' ? `UGX ${Number(p.amount).toLocaleString()} is in your Flytte Wallet.` : 'Payment received';
 // A Mobile Money payment just went through: update the trip and tell the person.
 async function paymentSettled(p) {
   if (p.trip_id) {
@@ -1770,7 +1839,8 @@ async function paymentSettled(p) {
       const c = await db.one("UPDATE trips SET cash_state = NULL WHERE id = $1 AND payment_status = 'paid' AND payment_method <> 'cash' AND cash_state IS NOT NULL RETURNING driver_id", [p.trip_id]).catch(() => null);
       if (c && c.driver_id) rt.notify(c.driver_id, 'toast', { text: 'Paid by Mobile Money. Don’t take cash for this trip.' });
     }
-    await rt.broadcast(p.trip_id).catch(() => {});
+    if (p.outcome === 'held') await startPaid(p.trip_id).catch((e) => console.error('paid booking', e.message));
+    else await rt.broadcast(p.trip_id).catch(() => {});
   }
   rt.notify(p.user_id, 'toast', { text: paidText(p) });
   rt.notify(p.user_id, 'payment:update', { txRef: p.tx_ref, status: 'successful', purpose: p.purpose });
@@ -2783,6 +2853,7 @@ r.post('/admin/trips/:id/cancel', admin, staff.need('trips.manage'), wrap(async 
     rt.setDriverFree(t.driver_id, id);
     rt.notify(t.driver_id, 'toast', { text: `Flytte cancelled trip #${id}. You’re free for the next request.` });
   }
+  await db.tx((tx) => ledger.releaseHold(tx, id));
   rt.notify(t.rider_id, 'toast', { text: `Flytte cancelled your trip: ${reason}` });
   await rt.broadcast(id);
   res.json({ ok: true, goods: t.goods_total != null });
@@ -2805,7 +2876,7 @@ r.get('/admin/payments', admin, staff.need('money'), wrap(async (req, res) => {
       (SELECT COALESCE(SUM(amount - driver_fee),0)::bigint FROM withdrawals WHERE status = 'paid') AS "outAmount",
       (SELECT COALESCE(SUM(fee),0)::bigint FROM withdrawals WHERE status = 'paid') AS "outFees",
       (SELECT COALESCE(SUM(amount),0)::bigint FROM withdrawals WHERE status IN ('pending','sending')) AS "outWaiting",
-      (SELECT COALESCE(SUM(wallet_balance),0)::bigint FROM users WHERE role = 'rider') AS "riderWallets",
+      (SELECT COALESCE(SUM(wallet_balance),0)::bigint FROM users WHERE role = 'rider') + (SELECT COALESCE(SUM(prepaid),0)::bigint FROM trips WHERE prepaid > 0) AS "riderWallets",
       (SELECT COALESCE(SUM(earnings_balance),0)::bigint FROM drivers WHERE earnings_balance > 0) AS "owedToDrivers",
       (SELECT COALESCE(-SUM(earnings_balance),0)::bigint FROM drivers WHERE earnings_balance < 0) AS "owedByDrivers",
       (SELECT COUNT(*)::int FROM payments WHERE status = 'pending' AND created_at < NOW() - INTERVAL '10 minutes') AS stuck,

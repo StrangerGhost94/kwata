@@ -605,6 +605,10 @@ async function migrate() {
   ALTER TABLE trips ADD COLUMN IF NOT EXISTS pickup_orig_lng DOUBLE PRECISION;
   ALTER TABLE trips ADD COLUMN IF NOT EXISTS cash_state TEXT;
   ALTER TABLE trips ADD COLUMN IF NOT EXISTS cash_claimed_at TIMESTAMPTZ;
+  ALTER TABLE trips ADD COLUMN IF NOT EXISTS prepaid INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE trips ADD COLUMN IF NOT EXISTS prepaid_back INTEGER NOT NULL DEFAULT 0;
+  CREATE INDEX IF NOT EXISTS trips_prepaid_idx ON trips(status) WHERE prepaid > 0;
+  CREATE INDEX IF NOT EXISTS trips_awaiting_idx ON trips(rider_id) WHERE status = 'awaiting_payment';
   CREATE INDEX IF NOT EXISTS trip_messages_trip_idx ON trip_messages(trip_id, id);
   CREATE INDEX IF NOT EXISTS payments_user_idx ON payments(user_id, created_at);
   ALTER TABLE push_subscriptions ADD COLUMN IF NOT EXISTS sid TEXT;

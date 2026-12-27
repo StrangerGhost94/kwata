@@ -23,12 +23,12 @@
   K.boot(start, () => K.authScreen(root, { role: 'rider', onDone: start }));
 
   // ---------- payment preference ----------
-  const PAY = {
+  const PAY = {   // in the order Payment methods lists them: cash first, it's the default
+    cash: { name: 'Cash', logo: `<span class="paylogo cash">${K.ic('cash', 'sm')}</span>`, method: 'cash' },
     mtn: { name: 'Mobile Money', logo: K.momoTile('mtn'), method: 'momo' },
     airtel: { name: 'Mobile Money', logo: K.momoTile('airtel'), method: 'momo' },
-    card: { name: 'Card', logo: `<span class="paylogo card">${K.ic('card', 'sm')}</span>`, method: 'card' },
-    cash: { name: 'Cash', logo: `<span class="paylogo cash">${K.ic('cash', 'sm')}</span>`, method: 'cash' },
     wallet: { name: 'Flytte Wallet', logo: `<span class="paylogo wallet">${K.ic('wallet', 'sm')}</span>`, method: 'wallet' },
+    card: { name: 'Card', logo: `<span class="paylogo card">${K.ic('card', 'sm')}</span>`, method: 'card' },
     business: { name: 'Company account', logo: `<span class="paylogo biz">${K.ic('work', 'sm')}</span>`, method: 'business' },
   };
   // Mobile Money and card only work once online payments are switched on.
@@ -87,7 +87,7 @@
     const fresh = Promise.all([K.api('/me'), K.api('/config'), K.api('/trips/active'), K.api('/trips/history').catch(() => null)]);
     const cMe = K.cache.get('me'), cCfg = K.cache.get('config');
     // A trip in progress is saved too, so opening the app goes straight back into it.
-    const LIVE = ['requested', 'accepted', 'arrived', 'in_progress'];
+    const LIVE = K.LIVE;
     const keep = (me, config, hist, active) => { K.cache.set('me', me); K.cache.set('config', config); if (hist) K.cache.set('hist', hist.slice(0, 30)); K.cache.set('active', active && LIVE.includes(active.status) ? active : null); };
     if (cMe && cCfg) {
       await null; // let the rest of this file finish loading before we draw
@@ -306,7 +306,7 @@
     if (v !== S.lastView) { sheet.classList.remove('sheet-enter'); void sheet.offsetWidth; sheet.classList.add('sheet-enter'); }
     if (v !== 'home') leaveHomeSheet();
     S.lastView = v;
-    ({ home: vHome, choose: vChoose, pickup: vPickup, droppin: vDropPin, searching: vSearching, trip: vTrip, done: vDone, none: vNone })[v]();
+    ({ home: vHome, choose: vChoose, pickup: vPickup, droppin: vDropPin, searching: vSearching, trip: vTrip, done: vDone, none: vNone, paying: vPaying })[v]();
   }
 
   // Android Back on the map screens steps back like the on-screen back arrow.
@@ -689,7 +689,6 @@
   }
 
   // Prices are locked for 2 minutes. If the rider is still deciding, quietly get a fresh lock.
-  let quoteTimer;
   async function refreshQuote() {
     if (S.view !== 'choose' || !S.route) return;
     try {
@@ -856,7 +855,7 @@
         <button class="pill-opt ${S.promoCode ? 'on' : ''}" id="promoBtn">${K.ic('tag', 'sm')}<span>${S.promoCode ? K.esc(S.promoCode) : 'Promo'}</span></button>
       </div>
       <button class="payrow" id="womanBtn" role="switch" aria-checked="${!!S.womanDriver}"><span class="paylogo note-ic">${K.ic('shield', 'sm')}</span><span class="grow">Woman driver<span class="tiny muted" style="display:block;font-weight:500">${S.womanDriver ? 'Only women drivers get your request' : 'Ask only women drivers'}</span></span><span class="set-switch${S.womanDriver ? ' on' : ''}" aria-hidden="true"><i></i></span></button>
-      <button class="payrow" id="payRow">${P.logo}<span class="grow">${['mtn', 'airtel'].includes(p) ? K.momoName(p) : P.name}${p === 'wallet' ? ` · ${K.ugx(S.user.walletBalance)}` : ''}${['mtn', 'airtel'].includes(p) ? '<span class="tiny muted" style="display:block;font-weight:500">${K.esc(K.prettyPhone(myMomo()))}, paid at the end</span>' : ''}</span>${K.ic('chev', 'sm')}</button>
+      <button class="payrow" id="payRow">${P.logo}<span class="grow">${['mtn', 'airtel'].includes(p) ? K.momoName(p) : P.name}${p === 'wallet' ? ` · ${K.ugx(S.user.walletBalance)}` : ''}${['mtn', 'airtel'].includes(p) ? `<span class="tiny muted" style="display:block;font-weight:500">${K.esc(K.prettyPhone(myMomo()))}, pay before the ride</span>` : ''}</span>${K.ic('chev', 'sm')}</button>
       <div class="sheet-foot"><p class="tiny muted" style="margin:0;text-align:center">Upfront price · you pay what you see · <button class="link-btn tiny" id="whyPrice">How it’s priced</button></p><p class="error" id="err" style="margin:0 0 6px;min-height:0"></p>
       <button class="btn btn-primary btn-block btn-lg" id="request">${S.when ? 'Schedule' : 'Request'} ${K.esc(svcName(sel.id))} · ${K.ugx(payOf(sel))}</button></div>`;
     sheet.querySelectorAll('[data-s]').forEach((b) => b.onclick = () => {
@@ -1108,7 +1107,7 @@
     catch (e) {
       if (/too long|reach Flytte/.test(e.message)) { // slow network: the request may have landed
         const a = await K.api('/trips/active').catch(() => null);
-        if (a && ['requested', 'accepted', 'arrived', 'in_progress'].includes(a.status)) { onTrip(a); return; }
+        if (a && ['requested', 'accepted', 'arrived', 'in_progress', 'awaiting_payment'].includes(a.status)) { onTrip(a); return; }
       }
       btn.disabled = false; btn.textContent = `Request ${svcName(S.service)}`;
       if (e.code === 'WALLET_LOCK' || e.code === 'WALLET_SETUP') { book(); return; }   // the pass ran out: ask again
@@ -1175,7 +1174,7 @@
           <svg class="ring" viewBox="0 0 150 150" aria-hidden="true"><circle cx="75" cy="75" r="68" fill="none" stroke="var(--surface-2)" stroke-width="7"/><circle cx="75" cy="75" r="68" fill="none" stroke="var(--brand)" stroke-width="7" stroke-linecap="round" stroke-dasharray="110 330"/></svg>
           <div class="center">${K.artFor(t.service)}</div>
         </div>
-        <p class="small muted">${K.ugx(t.payable)} · ${PAY[payOfTrip(t)].name} · <span id="elapsed">0:00</span></p>
+        <p class="small muted">${K.ugx(t.payable)} · ${t.prepaid ? 'Paid' : PAY[payOfTrip(t)].name} · <span id="elapsed">0:00</span></p>
         <p class="tiny muted" id="bound">We search for about ${Math.round((S.config.searchSecs || 180) / 60)} minutes. Cancelling now is free.</p>
         <div class="slow-hint hidden" id="slow"></div>
       </div>
@@ -1187,7 +1186,7 @@
     const tick = () => {
       if (S.view !== 'searching' || !S.trip || S.trip.id !== t.id || !K.$('#elapsed')) { clearInterval(S.searchTimer); return; }
       const sec = Math.max(0, Math.floor((Date.now() - since) / 1000));
-      K.$('#elapsed').textContent = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+      K.$('#elapsed').textContent = mmss(sec);
       const left = (S.config.searchSecs || 180) - sec, phase = sec < 15 ? `Contacting the nearest ${who(t)}s` : left > 40 ? `Waiting for a ${who(t)} to accept` : left > 0 ? 'Almost done searching. We’ll show your options next.' : 'Finishing the search…';
       if (K.$('#phase').textContent !== phase) K.$('#phase').textContent = phase;
       const box = K.$('#slow');
@@ -1216,6 +1215,70 @@
     prepareQuote();
   }
 
+  // Mobile Money is paid before the ride: the request is on the rider's phone, and no driver is asked until
+  // it's approved. The server moves this screen on by itself; asking too covers a lost connection.
+  let payingTimer = null;
+  function vPaying() {
+    const t = S.trip, pp = t.payPrompt || { state: 'failed' }, wait = pp.state === 'waiting', net = K.momoNet(pp.phone || myMomo()), ussd = K.momoUssd(net);
+    clearTimeout(payingTimer); clearNearby();
+    const why = wait ? '' : pp.state === 'stale' ? 'We didn’t get your approval in time.' : pp.message || 'The payment didn’t go through. Check your balance and PIN, then try again.';
+    sheet.innerHTML = `<div class="grabber"></div>
+      <div class="finding pay-first"><div class="momo-phone${wait ? '' : ' still'}" aria-hidden="true"><span class="momo-mark">${K.momoLogo(net)}</span><i></i></div>
+        <h2>${wait ? 'Approve on your phone' : 'Payment not completed'}</h2>
+        <div class="amt">${K.ugx(t.toPay || t.payable)}</div>
+        ${wait ? `<p class="muted" role="status">Enter your PIN on ${K.esc(K.prettyPhone(pp.phone))}</p><p class="small muted">${t.scheduledFor ? 'Your ride is booked once it’s paid.' : `We’ll find your ${who(t)} once it’s paid.`} <span class="pay-left" id="payLeft" role="timer" aria-label="Time left to approve"></span></p>
+          ${t.errand ? '<p class="tiny muted">Includes your budget for the items. What isn’t spent goes to your Flytte Wallet.</p>' : ''}
+          ${ussd ? `<p class="tiny muted wait-help">No prompt yet? Dial ${ussd} and check your pending approvals.</p>` : ''}` : `<p class="muted" role="alert">${K.esc(why)}</p>`}</div>
+      <p class="error" id="err" role="alert" style="margin:0 0 6px;min-height:0;text-align:center"></p>
+      <div class="sheet-foot">${wait ? '' : `<button class="btn btn-primary btn-block btn-lg" id="payAgain" style="margin-bottom:8px">${pp.state === 'stale' ? 'Send the request again' : 'Try again'}</button>`}
+        <button class="btn btn-outline btn-block btn-lg" id="payOther">Other ways to pay</button><button class="btn btn-ghost btn-block" id="payStop" style="margin-top:6px">Cancel</button></div>`;
+    const here = () => S.view === 'paying' && S.trip && S.trip.id === t.id;
+    const fail = (e) => { const el = K.$('#err'); if (here() && el) el.textContent = e.message; else K.toast(e.message, 4500); };
+    const now = async () => { const x = await K.api(`/trips/${t.id}/now`).catch(() => null), p = x && x.payPrompt; if (x && here() && !(p && p.state === pp.state && p.txRef === pp.txRef)) onTrip(x); };
+    if (wait) {
+      let n = 0;
+      const tick = async () => {
+        if (!here() || S.trip.payPrompt !== pp) return;
+        if (!payLeft(pp)) { await now(); if (here() && S.trip.payPrompt === pp) { S.trip.payPrompt = { ...pp, state: 'stale' }; render(); } return; }
+        if (++n % 4 === 0) { await K.api('/payments/' + encodeURIComponent(pp.txRef) + '/status').catch(() => null); await now(); if (!here() || S.trip.payPrompt !== pp) return; }
+        payingTimer = setTimeout(tick, 1000);
+      };
+      tick();
+    }
+    const send = async (body) => {
+      const out = await K.api(`/trips/${t.id}/pay`, body || {});
+      if (here()) { S.trip.payPrompt = { state: 'waiting', secs: 180, txRef: out.tx_ref, phone: out.phone }; render(); }
+    };
+    bindSend('#payAgain', send, fail);
+    K.$('#payStop').onclick = async () => {
+      try { await K.api(`/trips/${t.id}/cancel`, { reason: 'rider' }); } catch (e) { K.toast(e.message, 4500); now(); return; }
+      if (!here()) return;
+      S.trip = null;
+      if (S.quote && S.route && S.drop) { S.view = 'choose'; render(); showRoute(); refreshQuote(); } else reset();
+    };
+    K.$('#payOther').onclick = () => otherWays(t, 'Pay your rider or driver directly', send, fail, now);
+  }
+  // Seconds left to approve, shown on the screen. Drawing the screen again doesn't restart the clock.
+  const payLeft = (pp) => {
+    pp.endsAt = pp.endsAt || Date.now() + pp.secs * 1000;
+    const s = Math.max(0, Math.ceil((pp.endsAt - Date.now()) / 1000)), el = K.$('#payLeft'); if (el) el.textContent = mmss(s);
+    return s;
+  };
+  const bindSend = (id, send, fail) => { const b = K.$(id); if (b) b.onclick = async () => { const free = K.busy(b, 'Sending the request…'); try { await send(); } catch (e) { fail(e); } if (b.isConnected) free(); }; };
+  const { mmss } = K;
+  // "Other ways to pay", before the ride or after it. cash: what the cash row says (none: no cash row). done('cash' or 'wallet').
+  function otherWays(t, cash, send, fail, done) {
+    const due = t.toPay || t.payable;
+    const row = (id, icon, name, sub) => `<button class="set-row" data-w="${id}">${icon}<span class="grow"><b>${name}</b><small>${sub}</small></span>${K.ic('chev', 'sm')}</button>`;
+    const m = paySheet = K.modal(`<h2>Pay ${K.ugx(due)}</h2><div class="set-card list">
+      ${cash ? row('cash', PAY.cash.logo, 'Cash', cash) : ''}
+      ${t.paymentMethod === 'momo' ? row('num', K.momoPair(), 'Another Mobile Money number', 'MTN or Airtel') : ''}
+      ${S.user.walletBalance >= due ? row('wallet', PAY.wallet.logo, 'Flytte Wallet', `Balance ${K.ugx(S.user.walletBalance)}`) : ''}</div><button class="btn btn-block" data-close style="margin-top:12px">Close</button>`, { onClose: () => { if (paySheet === m) paySheet = null; } });
+    const go = { cash: async () => { await K.api(`/trips/${t.id}/pay-cash`, {}); await done('cash'); }, num: () => K.payMomo({ amount: due, title: 'Pay for your trip', saved: null, send: async (x) => { await send(x); return null; } }),
+      wallet: async () => { const p = await K.walletLock.unlock({ amount: due }); if (p) { await K.api(`/trips/${t.id}/pay-wallet`, { walletPass: p }); await done('wallet'); } } };
+    m.el.querySelectorAll('[data-w]').forEach((b) => b.onclick = async () => { m.close(); try { await go[b.dataset.w](); } catch (e) { fail(e); } });
+  }
+
   function vNone() {
     clearRoute();
     const canWait = !!S.trip && S.trip.status === 'no_drivers' && !S.trip.waiting && !S.trip.freeNow;
@@ -1232,6 +1295,10 @@
       <p class="muted">All nearby drivers are on trips. We can notify you when one becomes available.</p></div>
       <div class="sheet-foot">${(() => { const alt = altService(S.trip ? S.trip.service : S.service); return alt ? `<button class="btn btn-outline btn-block btn-lg" id="alt" style="margin-bottom:8px">Try ${K.esc(svcName(alt))}</button>` : ''; })()}${canWait ? `<button class="btn btn-primary btn-block btn-lg" id="tellMe" style="margin-bottom:8px">${K.ic('bell')} Notify me when available</button>` : ''}`}
         <div class="row"><button class="btn fill" id="home">Back</button><button class="btn ${canWait ? '' : 'btn-primary'} fill" id="again">${S.trip && S.trip.freeNow ? 'Request again' : 'Try again'}</button></div></div>`;
+    if (S.trip && S.trip.backToWallet) {   // paid by Mobile Money, and nobody came: say where the money is, and use it next time
+      sheet.querySelector('.finding').insertAdjacentHTML('beforeend', `<div class="pay-wait" role="status">${PAY.wallet.logo}<span class="grow"><b>${K.ugx(S.trip.backToWallet)} is in your Flytte Wallet</b><small>Use it when you try again, or any time.</small></span></div>`);
+      S.payOnce = 'wallet'; K.api('/me').then((m) => { S.user = m.user; }).catch(() => {});
+    }
     K.$('#home').onclick = reset;
     const waitFor = async (on) => {
       const t = S.trip;
@@ -1535,12 +1602,7 @@
         payTick = setTimeout(ask, 5000);
       };
       payTick = setTimeout(ask, 5000);
-      pp.endsAt = pp.endsAt || Date.now() + pp.secs * 1000;   // drawing the screen again doesn't restart the clock
-      const left = () => {
-        const el = K.$('#payLeft'); if (!el || !here()) return;
-        const s = Math.max(0, Math.ceil((pp.endsAt - Date.now()) / 1000)); el.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-        if (s) setTimeout(left, 1000);
-      };
+      const left = () => { if (payLeft(pp) && K.$('#payLeft') && here()) setTimeout(left, 1000); };
       left();
       payTimer = setTimeout(() => { if (here()) { S.trip.payPrompt = { ...pp, state: 'stale' }; render(); } }, Math.max(0, pp.endsAt - Date.now()) + 500);
     } else if (pp && pp.state === 'sending') {
@@ -1552,27 +1614,17 @@
       const res = await K.awaitPayment(out);
       if (res === 'success' && here()) paid(null, 'Payment received');
     };
-    const pay = K.$('#pay');
-    if (pay) pay.onclick = async () => { const free = K.busy(pay, 'Sending the request…'); try { await send(); } catch (e) { fail(e); } if (pay.isConnected) free(); };
-    const cash = async () => { await K.api(`/trips/${t.id}/pay-cash`, {}); if (here()) { S.trip.cashState = 'claimed'; render(); } };
+    bindSend('#pay', send, fail);
+    const claimed = () => { if (here()) { S.trip.cashState = 'claimed'; render(); } };
     const cp = K.$('#cashPaid');
-    if (cp) cp.onclick = async () => { cp.disabled = true; try { await cash(); } catch (e) { cp.disabled = false; fail(e); } };
+    if (cp) cp.onclick = async () => { cp.disabled = true; try { await K.api(`/trips/${t.id}/pay-cash`, {}); claimed(); } catch (e) { cp.disabled = false; fail(e); } };
     const op = K.$('#otherPay');
     if (op) op.onclick = () => {
       const justNow = Date.now() - new Date(t.completedAt).getTime() < 30 * 60e3;   // later, only the driver can confirm cash
-      const row = (id, icon, name, sub) => `<button class="set-row" data-w="${id}">${icon}<span class="grow"><b>${name}</b>${sub ? `<small>${sub}</small>` : ''}</span>${K.ic('chev', 'sm')}</button>`;
-      const m = paySheet = K.modal(`<h2>Pay ${K.ugx(t.payable)}</h2><div class="set-card list">
-        ${t.paymentMethod === 'momo' ? row('num', K.momoPair(), 'Another Mobile Money number', 'MTN or Airtel') : ''}
-        ${S.user.walletBalance >= t.payable ? row('wallet', PAY.wallet.logo, 'Flytte Wallet', `Balance ${K.ugx(S.user.walletBalance)}`) : ''}
-        ${justNow && t.cashState !== 'claimed' ? row('cash', PAY.cash.logo, 'Cash', `Your ${who(t)} confirms it`) : ''}</div><button class="btn btn-block" data-close style="margin-top:12px">Close</button>`, { onClose: () => { if (paySheet === m) paySheet = null; } });
-      const on = (id, fn) => { const b = m.el.querySelector(`[data-w="${id}"]`); if (b) b.onclick = async () => { m.close(); try { await fn(); } catch (e) { fail(e); } }; };
-      on('num', () => K.payMomo({ amount: t.payable, title: 'Pay for your trip', saved: null, send: async (x) => { await send(x); return null; } }));
-      on('wallet', async () => {
-        const walletPass = await K.walletLock.unlock({ amount: t.payable }); if (!walletPass) return;
-        await K.api(`/trips/${t.id}/pay-wallet`, { walletPass });
+      otherWays(t, justNow && t.cashState !== 'claimed' && `Your ${who(t)} confirms it`, send, fail, (w) => {
+        if (w === 'cash') return claimed();
         S.user.walletBalance -= t.payable; paid('wallet', 'Paid from your Flytte Wallet');
       });
-      on('cash', cash);
     };
   }
 
@@ -1655,9 +1707,10 @@
       ${t.errand ? `<div class="kv"><span>Items bought (${t.errand.items.length})</span><b>${t.errand.goodsTotal != null ? K.ugx(t.errand.goodsTotal) : 'Not yet'}</b></div>` : ''}
       ${d.name ? `<div class="kv"><span>${['parcel', 'errand'].includes(t.service) ? 'Courier' : 'Driver'}</span><b>${K.esc(d.name)} · ${K.esc(d.plate || '')}</b></div>` : ''}
       ${t.distanceKm ? `<div class="kv"><span>Distance</span><b>${Number(t.distanceKm).toFixed(1)} km</b></div>` : ''}
-      <div class="kv"><span>Payment</span><b>${P.name}${t.paymentStatus === 'paid' ? ' · Paid' : t.paymentStatus === 'pending' && t.paymentMethod !== 'cash' ? ' · Not paid' : ''}</b></div>
+      <div class="kv"><span>Payment</span><b>${P.name}${t.paymentStatus === 'paid' ? ' · Paid' : off ? '' : t.prepaid ? ' · Paid' : t.paymentStatus === 'pending' && t.paymentMethod !== 'cash' ? ' · Not paid' : ''}</b></div>
       ${t.scheduledFor ? `<div class="kv"><span>Scheduled for</span><b>${whenLabel(t.scheduledFor)}</b></div>` : ''}
       ${t.passenger ? `<div class="kv"><span>Passenger</span><b>${K.esc(t.passenger.name)}</b></div>` : ''}
+      ${t.backToWallet ? `<div class="kv"><span>Back to your wallet</span><b>${K.ugx(t.backToWallet)}</b></div>` : ''}
       ${off ? '' : `<div class="kv"><span>Fare</span><b>${K.ugx(t.fare)}</b></div>`}
       ${t.discount && !off ? `<div class="kv"><span>${K.esc(t.promoLabel || 'Discount')}</span><b class="pos">−${K.ugx(t.discount)}</b></div>` : ''}
       ${t.tip ? `<div class="kv"><span>Tip (${t.tipMethod === 'wallet' ? 'wallet' : 'cash'})</span><b>${K.ugx(t.tip)}</b></div>` : ''}
@@ -1714,7 +1767,7 @@
 
   // Book again, or the return trip (destination becomes the pickup), with the same ride type.
   function bookAgain(t, back = false) {
-    if (S.trip && ['requested', 'accepted', 'arrived', 'in_progress'].includes(S.trip.status)) { K.toast('Finish your current trip first'); return; }
+    if (S.trip && K.LIVE.includes(S.trip.status)) { K.toast('Finish your current trip first'); return; }
     openTab('home');
     const from = back ? t.drop : t.pickup, to = back ? t.pickup : t.drop;
     S.pickup = { lat: from.lat, lng: from.lng, address: from.address, short: shortName(from.address), manual: true };
@@ -1801,7 +1854,7 @@
   const catchUp = () => K.catchUp({ shown: () => S.trip, onTrip, gone: reset });
   // missed: the news comes late, after a lost connection, so the server's own message about it was missed too.
   function onTrip(t, missed) {
-    try { K.cache.set('active', t && ['requested', 'accepted', 'arrived', 'in_progress'].includes(t.status) ? t : null); } catch {}
+    try { K.cache.set('active', t && K.LIVE.includes(t.status) ? t : null); } catch {}
     if (!t) return;
     // Late news about an older trip is ignored, unless that trip is under way and the newer one is over: a
     // scheduled ride keeps the number from the day it was booked.
@@ -1813,10 +1866,13 @@
       K.toast(`${svcName(t.service)} scheduled for ${whenLabel(t.scheduledFor)}`, 4500);
       S.trip = null; reset(); loadUpcoming(); return;
     }
-    if (t.status === 'requested') S.view = 'searching';
+    if (paySheet && S.view === 'paying' && t.status !== 'awaiting_payment') { paySheet.close(); paySheet = null; }   // paid while choosing another way
+    if (t.status === 'awaiting_payment') S.view = 'paying';
+    else if (t.status === 'requested') S.view = 'searching';
     else if (['accepted', 'arrived', 'in_progress'].includes(t.status)) S.view = 'trip';
     else if (t.status === 'completed') S.view = 'done';
     else if (t.status === 'no_drivers') S.view = 'none';
+    else if (t.status === 'cancelled' && t.notPaid) { K.toast('The payment wasn’t approved, so nothing was booked.', 5000); reset(); return; }
     else if (t.status === 'cancelled') { if (t.cancelledBy !== 'driver') { if (missed && t.cancelledBy !== 'rider') K.toast('Flytte cancelled this trip.', 5000); reset(); return; } S.view = 'none'; K.toast(`Your ${who(t)} cancelled. Try again.`); }
     nightToast(t);
     if (prev !== t.status) {
@@ -1862,13 +1918,14 @@
     const feeNote = fee ? `<p class="card small" style="margin:10px 0">A ${K.ugx(fee)} cancellation fee goes to ${name} for their time, from your Flytte Wallet if it has enough.</p>`
       : pass ? '<p class="small muted" style="margin:6px 0 10px">Free to cancel with your Flytte Pass.</p>'
       : freeFor ? `<p class="small muted" style="margin:6px 0 10px">Free to cancel for ${freeFor} more minute${freeFor === 1 ? '' : 's'}.</p>` : '';
-    const m = K.modal(`<h2>Cancel your ride?</h2><p class="muted">${t.driver ? `${name} is already on the way.` : `We’re still finding you a ${who(t)}.`}</p>${feeNote}
+    const m = K.modal(`<h2>Cancel your ride?</h2><p class="muted">${t.driver ? `${name} is already on the way.` : `We’re still finding you a ${who(t)}.`}</p>${feeNote}${t.prepaid ? '<p class="small muted" style="margin:6px 0 10px">What you paid goes to your Flytte Wallet.</p>' : ''}
       <button class="btn btn-danger btn-block btn-lg" id="yes">Yes, cancel</button><button class="btn btn-block" style="margin-top:8px" data-close>Keep my ride</button>`);
     K.$('#yes', m.el).onclick = async () => {
       try {
         const out = await K.api(`/trips/${t.id}/cancel`, { reason: 'rider' });
         m.close(); reset();
         if (out.fee) K.toast(`Ride cancelled. ${K.ugx(out.fee)} cancellation fee paid to ${name}.`, 5000);
+        else if (out.backToWallet) K.toast(`Ride cancelled. ${K.ugx(out.backToWallet)} is in your Flytte Wallet.`, 5000);
       } catch (e) { K.toast(e.message); }
     };
   }
@@ -1988,7 +2045,7 @@
   function reset() {
     const hadTrip = !!S.trip;
     S.view = 'home'; S.drop = null; S.quote = null; S.route = null; S.trip = null; S.rating = 0; S.parcel = null; S.allOpts = false;
-    S.payOnce = null; S.when = null; S.passenger = null; S.promoCode = null; S.tipped = false; S.womanDriver = false; S.stops = [];
+    S.payOnce = null; S.when = null; S.passenger = null; S.promoCode = null; S.womanDriver = false; S.stops = [];
     if (S.errandHome) { S.pickup = S.errandHome; S.errandHome = null; }
     S.errand = null;
     // After an errand or parcel, Home is back to the rider's usual ride.
@@ -2356,7 +2413,7 @@
 
   const DSTATUS = { requested: 'Finding a rider', accepted: 'Rider on the way to you', arrived: 'Rider is at the shop', in_progress: 'On the way to the customer', completed: 'Delivered', cancelled: 'Cancelled', no_drivers: 'No rider found' };
   function deliveryRow(t) {
-    const pc = t.parcel || {}, live = ['requested', 'accepted', 'arrived', 'in_progress'].includes(t.status);
+    const pc = t.parcel || {}, live = K.LIVE.includes(t.status);
     return `<div class="set-row" style="cursor:default;align-items:flex-start"><span class="row-ic">${K.ic(t.status === 'completed' ? 'check' : 'send', 'sm')}</span>
       <span class="grow"><b>${K.esc(pc.recipientName || 'Customer')} · ${K.esc(pc.item || '')}</b><small class="blk">${K.esc(DSTATUS[t.status] || t.status)}${t.driver ? ` · ${K.esc(K.first(t.driver.name))} ${K.esc(t.driver.plate || '')}` : ''}</small>
         ${live && ['accepted', 'arrived'].includes(t.status) ? `<small class="blk">Pickup code for the rider: <b class="biz-pin">${K.esc(t.pin)}</b></small>` : ''}
@@ -2962,7 +3019,7 @@
       ['How are prices worked out?', 'Every price is upfront: you pay what you see when you book. It covers the distance, the expected time in traffic, any stops, and busier times. Tap “How it’s priced” on the ride options to see the parts.'],
       ['Do I pay to cancel?', `Cancelling is free while we look for a driver and for ${(S.config.drivers || {}).cancelGraceMin ?? 2} minutes after one accepts. After that, ${K.ugx((S.config.drivers || {}).cancelFee || 0)} goes to the driver for their time, taken from your Flytte Wallet only if it has enough. It’s free if the driver is very late.`],
       ['I left something behind', 'Open the trip in Activity, tap Get help, and choose “I lost an item”. We’ll contact the driver and reply in the app.'],
-      ['Paying by Mobile Money or card', 'Choose it before you book and pay at the end of the trip. If the payment doesn’t go through, you can pay the driver in cash instead. Your wallet can also pay at the end.'],
+      ['Paying by Mobile Money or card', 'With Mobile Money you pay before the ride: approve it with your PIN and we find your driver. If the ride doesn’t happen, the money goes to your Flytte Wallet. A card is charged at the end of the trip.'],
       ['Staying safe', 'Check the driver’s face and plate before you get on, and give your PIN only to them. The shield on the map has SOS, trip sharing and your emergency contact. You can also share night trips automatically in Account.'],
       ['Changing my number or details', 'Go to Account → Profile and sign-in. A new phone number is confirmed with a code sent to it.'],
     ];
@@ -3060,7 +3117,7 @@
     const sp = subPage('Payment methods', onBack);
     const draw = () => {
       const cur = pref();
-      const num = `${K.esc(K.prettyPhone(myMomo()))}, paid at the end`, sub = { mtn: num, airtel: num, card: 'Visa or Mastercard, paid at the end', cash: 'Pay your rider or driver directly', wallet: 'Balance ' + K.ugx(S.user.walletBalance), business: (bizCompanies('business')[0] ? budgetText(bizCompanies('business')[0]) : '') };
+      const num = `${K.esc(K.prettyPhone(myMomo()))}, pay before the ride`, sub = { mtn: num, airtel: num, card: 'Visa or Mastercard, paid at the end', cash: 'Pay your rider or driver directly', wallet: 'Balance ' + K.ugx(S.user.walletBalance), business: (bizCompanies('business')[0] ? budgetText(bizCompanies('business')[0]) : '') };
       const live = S.config.paymentsAvailable;
       sp.body.innerHTML = `<p class="small muted" style="margin:0 0 12px">${onPick ? 'For this ride only. Your default is in Account.' : 'Your default is used for every trip. Change it any time.'}</p>
         <div role="radiogroup" aria-label="${onPick ? 'Payment method' : 'Default payment method'}">
