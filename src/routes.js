@@ -1909,38 +1909,59 @@ function busyHours() {
   }
   return busy.rows;
 }
+const todayKla = () => new Date(Date.now() + 3 * 3600e3).toISOString().slice(0, 10);
+// What a driver earned, by day (Kampala time). The one place this is worked out, so the home screen, the Earnings
+// page and the statement always agree: fares less commission, tips, late-cancel and no-show fees, and bonuses.
+// Fees and bonuses are read from the driver's own account, so ones paid by Flytte or a company count too.
+const FEE_TYPES = "('cancel_fee','no_show_fee')";
+const KLA_DAY = (col) => `to_char(${col} AT TIME ZONE 'Africa/Kampala', 'YYYY-MM-DD')`;
+const EARN_KEYS = ['trips', 'fare', 'discount', 'commission', 'tips', 'cash', 'noShowFees', 'cancelFees', 'bonuses'];
+const dayStart = (back) => new Date(Date.parse(todayKla() + 'T00:00:00Z') - 3 * 3600e3 - back * 86400e3);
+const addUp = (rows) => {
+  const t = Object.fromEntries(EARN_KEYS.map((k) => [k, rows.reduce((a, x) => a + (x[k] || 0), 0)]));
+  return { ...t, fees: t.noShowFees + t.cancelFees, earning: t.fare - t.commission + t.tips + t.noShowFees + t.cancelFees + t.bonuses };
+};
+async function earnedByDay(driverId, from, to = new Date()) {
+  const [a, b] = await Promise.all([
+    db.query(`SELECT ${KLA_DAY('completed_at')} AS day, COUNT(*)::int AS trips, COALESCE(SUM(fare),0)::int AS fare, COALESCE(SUM(discount),0)::int AS discount,
+        COALESCE(SUM(commission),0)::int AS commission, COALESCE(SUM(tip),0)::int AS tips, COALESCE(SUM(CASE WHEN payment_method = 'cash' THEN fare - COALESCE(discount,0) ELSE 0 END),0)::int AS cash
+      FROM trips WHERE driver_id = $1 AND status = 'completed' AND completed_at >= $2 AND completed_at <= $3 GROUP BY 1`, [driverId, from, to]),
+    db.query(`SELECT ${KLA_DAY('created_at')} AS day, COALESCE(SUM(CASE WHEN type = 'no_show_fee' THEN amount ELSE 0 END),0)::int AS "noShowFees",
+        COALESCE(SUM(CASE WHEN type = 'cancel_fee' THEN amount ELSE 0 END),0)::int AS "cancelFees", COALESCE(SUM(CASE WHEN type = 'bonus' THEN amount ELSE 0 END),0)::int AS bonuses
+      FROM transactions WHERE user_id = $1 AND type IN ('bonus','cancel_fee','no_show_fee') AND created_at >= $2 AND created_at <= $3 GROUP BY 1`, [driverId, from, to]),
+  ]);
+  const days = {};
+  for (const x of [...a.rows, ...b.rows]) days[x.day] = { ...days[x.day], ...x };
+  return days;
+}
+// The last N days, today included, with every day listed, and the same stretch just before it to compare with.
+async function earnedPeriod(driverId, n) {
+  const since = dayStart(n - 1), week = n * 86400e3;
+  const [now, was] = await Promise.all([earnedByDay(driverId, since), earnedByDay(driverId, new Date(since - week), new Date(Date.now() - week))]);
+  const days = Array.from({ length: n }, (_, i) => new Date(since.getTime() + 3 * 3600e3 + i * 86400e3).toISOString().slice(0, 10))
+    .map((day) => { const t = addUp([now[day] || {}]); return { day, trips: t.trips, net: t.earning }; });
+  const before = addUp(Object.values(was));
+  return { since, days, today: addUp([now[todayKla()] || {}]), totals: addUp(Object.values(now)), before: { trips: before.trips, net: before.earning } };
+}
+
 r.get('/driver/earnings', auth.requireAuth('driver'), wrap(async (req, res) => {
-  const d = await db.one('SELECT earnings_balance, momo_number FROM drivers WHERE user_id = $1', [req.user.id]);
-  const today = await db.one(`SELECT COUNT(*)::int AS trips, COALESCE(SUM(fare - commission),0)::int AS net
-    FROM trips WHERE driver_id = $1 AND status = 'completed' AND completed_at > date_trunc('day', NOW() AT TIME ZONE 'Africa/Kampala') AT TIME ZONE 'Africa/Kampala'`, [req.user.id]);
-  const week = await db.one(`SELECT COUNT(*)::int AS trips, COALESCE(SUM(fare - commission),0)::int AS net
-    FROM trips WHERE driver_id = $1 AND status = 'completed' AND completed_at > NOW() - INTERVAL '7 days'`, [req.user.id]);
-  const { rows: tx } = await db.query('SELECT type, amount, note, trip_id, created_at FROM transactions WHERE user_id = $1 ORDER BY id DESC LIMIT 40', [req.user.id]);
-  const { rows: wd } = await db.query('SELECT id, amount, driver_fee, status, created_at FROM withdrawals WHERE driver_id = $1 ORDER BY id DESC LIMIT 10', [req.user.id]);
-  // Last 7 days, Kampala time, for the earnings chart.
-  const { rows: byDay } = await db.query(`SELECT to_char(completed_at AT TIME ZONE 'Africa/Kampala', 'YYYY-MM-DD') AS day,
-      COUNT(*)::int AS trips, COALESCE(SUM(fare - commission),0)::int AS net
-    FROM trips WHERE driver_id = $1 AND status = 'completed' AND completed_at > NOW() - INTERVAL '7 days' GROUP BY 1`, [req.user.id]);
-  const days = [];
-  for (let i = 6; i >= 0; i--) {
-    const d = new Date(Date.now() + 3 * 3600e3 - i * 86400e3).toISOString().slice(0, 10);
-    const hit = byDay.find((x) => x.day === d);
-    days.push({ day: d, trips: hit ? hit.trips : 0, net: hit ? hit.net : 0 });
-  }
-  const mix = await db.one(`SELECT COALESCE(SUM(CASE WHEN payment_method = 'cash' THEN fare ELSE 0 END),0)::int AS cash,
-      COALESCE(SUM(commission),0)::int AS commission, COUNT(*)::int AS trips
-    FROM trips WHERE driver_id = $1 AND status = 'completed' AND completed_at > NOW() - INTERVAL '7 days'`, [req.user.id]);
-  const all = await db.one("SELECT COUNT(*)::int AS trips FROM trips WHERE driver_id = $1 AND status = 'completed'", [req.user.id]);
-  // Weekly summary: this week against the one before, and when riders book most (all of Flytte, last 4 weeks).
-  const prevWeek = await db.one(`SELECT COUNT(*)::int AS trips, COALESCE(SUM(fare - commission),0)::int AS net
-    FROM trips WHERE driver_id = $1 AND status = 'completed' AND completed_at > NOW() - INTERVAL '14 days' AND completed_at <= NOW() - INTERVAL '7 days'`, [req.user.id]);
-  const hours = await busyHours();
-  const summary = { prevWeek, busyHours: hours.map((x) => ({ hour: x.h, trips: x.n })).sort((a, z) => a.hour - z.hour), avgTrip: week.trips ? Math.round(week.net / week.trips) : 0 };
-  res.json({ summary, balance: d.earnings_balance, momoNumber: d.momo_number, today, week, days, cashWeek: mix.cash, commissionWeek: mix.commission, allTrips: all.trips, transactions: tx, withdrawals: wd, cashoutFee: await (async () => { const s = await getSettings(); const q = await payouts.quote(db, req.user.id, 0, s.cashoutFee); return { pct: q.pct, fixed: q.fixed, freeLeft: q.freeLeft, freePerWeek: s.cashoutFee.freePerWeek }; })() });
+  const id = req.user.id, s = await getSettings();
+  const [d, p, tx, wd, all, hours, q] = await Promise.all([
+    db.one('SELECT earnings_balance, momo_number FROM drivers WHERE user_id = $1', [id]),
+    earnedPeriod(id, 7),
+    db.query('SELECT type, amount, note, trip_id, created_at FROM transactions WHERE user_id = $1 ORDER BY id DESC LIMIT 40', [id]),
+    db.query('SELECT id, amount, driver_fee, status, created_at FROM withdrawals WHERE driver_id = $1 ORDER BY id DESC LIMIT 10', [id]),
+    db.one("SELECT COUNT(*)::int AS trips FROM trips WHERE driver_id = $1 AND status = 'completed'", [id]),
+    busyHours(),
+    payouts.quote(db, id, 0, s.cashoutFee),
+  ]);
+  const t = p.totals, withNet = (x) => ({ ...x, net: x.earning });
+  // Weekly summary: against the 7 days before, and when riders book most (all of Flytte, last 4 weeks).
+  const summary = { prevWeek: p.before, busyHours: hours.map((x) => ({ hour: x.h, trips: x.n })).sort((a, z) => a.hour - z.hour), avgTrip: t.trips ? Math.round(t.earning / t.trips) : 0 };
+  res.json({ summary, balance: d.earnings_balance, momoNumber: d.momo_number, today: withNet(p.today), week: withNet(t), days: p.days, cashWeek: t.cash, commissionWeek: t.commission,
+    allTrips: all.trips, transactions: tx.rows, withdrawals: wd.rows, cashoutFee: { pct: q.pct, fixed: q.fixed, freeLeft: q.freeLeft, freePerWeek: s.cashoutFee.freePerWeek } });
 }));
 
-// ---------- Driver tools ----------
-const todayKla = () => new Date(Date.now() + 3 * 3600e3).toISOString().slice(0, 10);
 
 // Everything the driver home screen needs beyond the trip itself.
 r.get('/driver/overview', auth.requireAuth('driver'), wrap(async (req, res) => {
@@ -1986,29 +2007,30 @@ r.post('/driver/home', auth.requireAuth('driver'), wrap(async (req, res) => {
 
 // Trip-by-trip earnings for a period, for the breakdown and the statement.
 r.get('/driver/trips', auth.requireAuth('driver'), wrap(async (req, res) => {
-  const days = [1, 7, 30].includes(Number(req.query.days)) ? Number(req.query.days) : 7;
-  const since = days === 1 ? new Date(Date.parse(todayKla() + 'T00:00:00Z') - 3 * 3600e3) : new Date(Date.now() - days * 86400e3);
-  const { rows } = await db.query(`SELECT id, service, payment_method, fare, discount, commission, tip, tip_method, no_show_fee, cancel_fee, status, cancel_reason,
-      pickup_address, drop_address, distance_km, completed_at, created_at
-    FROM trips WHERE driver_id = $1 AND (
-      (status = 'completed' AND completed_at >= $2) OR (status = 'cancelled' AND (cancel_reason = 'no_show' OR cancel_fee > 0) AND created_at >= $2))
-    ORDER BY COALESCE(completed_at, created_at) DESC LIMIT 300`, [req.user.id, since]);
-  const { rows: bon } = await db.query("SELECT amount, note, created_at FROM transactions WHERE user_id = $1 AND type = 'bonus' AND created_at >= $2 ORDER BY id DESC", [req.user.id, since]);
-  const trips = rows.map((x) => {
-    const noShow = x.status === 'cancelled';
-    const walletTip = x.tip_method === 'wallet' ? x.tip : 0;
+  const id = req.user.id, days = [1, 7, 30].includes(Number(req.query.days)) ? Number(req.query.days) : 7;
+  // The newest 300 for the screen; ?all=1 brings every one (statement and download). Totals never depend on this.
+  const limit = req.query.all ? 5000 : 300;
+  const p = await earnedPeriod(id, days), since = p.since;
+  const cols = 't.id, t.service, t.payment_method, t.payment_status, t.fare, t.discount, t.commission, t.tip, t.tip_method, t.pickup_address, t.drop_address, t.distance_km';
+  const [{ rows: done }, { rows: fees }, { rows: bon }] = await Promise.all([
+    db.query(`SELECT ${cols}, t.completed_at AS at FROM trips t WHERE t.driver_id = $1 AND t.status = 'completed' AND t.completed_at >= $2 ORDER BY t.completed_at DESC LIMIT ${limit + 1}`, [id, since]),
+    db.query(`SELECT ${cols}, x.created_at AS at, x.amount AS fee, x.type AS fee_type FROM transactions x JOIN trips t ON t.id = x.trip_id
+      WHERE x.user_id = $1 AND x.type IN ${FEE_TYPES} AND x.amount > 0 AND x.created_at >= $2 ORDER BY x.id DESC LIMIT ${limit}`, [id, since]),
+    db.query("SELECT amount, note, created_at FROM transactions WHERE user_id = $1 AND type = 'bonus' AND created_at >= $2 ORDER BY id DESC", [id, since]),
+  ]);
+  const more = done.length > limit;
+  const trips = [...done.slice(0, limit), ...fees].map((x) => {
+    const noShow = !!x.fee, miss = x.fee_type === 'no_show_fee';
     return {
-      id: x.id, at: x.completed_at || x.created_at, service: x.service, method: x.payment_method, noShow,
+      id: x.id, at: x.at, service: x.service, method: x.payment_method, noShow, paid: noShow || x.payment_status === 'paid',
       from: x.pickup_address, to: x.drop_address, km: x.distance_km,
-      fare: noShow ? 0 : x.fare, discount: noShow ? 0 : x.discount, commission: noShow ? 0 : x.commission,
-      tip: x.tip || 0, tipMethod: x.tip_method, noShowFee: x.no_show_fee || 0, cancelFee: x.cancel_fee || 0,
-      feeKind: noShow ? (x.cancel_reason === 'no_show' ? 'no_show' : 'cancel') : null,
-      earning: noShow ? (x.no_show_fee || 0) + (x.cancel_fee || 0) : x.fare - x.commission + walletTip,
+      fare: noShow ? 0 : x.fare, discount: noShow ? 0 : x.discount || 0, commission: noShow ? 0 : x.commission || 0,
+      tip: noShow ? 0 : x.tip || 0, tipMethod: x.tip_method, noShowFee: miss ? x.fee : 0, cancelFee: noShow && !miss ? x.fee : 0,
+      feeKind: noShow ? (miss ? 'no_show' : 'cancel') : null,
+      earning: noShow ? x.fee : x.fare - (x.commission || 0) + (x.tip || 0),
     };
-  });
-  const sum = (k) => trips.reduce((a, t) => a + (t[k] || 0), 0);
-  const bonusTotal = bon.reduce((a, b) => a + b.amount, 0);
-  res.json({ days, since, trips, bonuses: bon, totals: { trips: trips.filter((t) => !t.noShow).length, fare: sum('fare'), commission: sum('commission'), discount: sum('discount'), tips: sum('tip'), noShowFees: sum('noShowFee'), cancelFees: sum('cancelFee'), bonuses: bonusTotal, earning: sum('earning') + bonusTotal } });
+  }).sort((a, z) => new Date(z.at) - new Date(a.at));
+  res.json({ days, since, trips, more, bonuses: bon, byDay: p.days, before: p.before, totals: p.totals });
 }));
 
 // Pay the commission owed on cash trips by Mobile Money.

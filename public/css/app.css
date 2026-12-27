@@ -1439,11 +1439,6 @@ html.launch-dark .sp-load { background: rgba(255,255,255,.14); }
 .sum-grid b { font-size: var(--fs-body); font-variant-numeric: tabular-nums; }
 .sum-grid .wide { grid-column: 1 / -1; background: var(--dark); color: #fff; }
 .sum-grid .wide span { color: #C9C9CF; } .sum-grid .wide b { font-size: var(--fs-head); color: var(--gold); }
-.trip-line { background: var(--ios-cell, #fff); border-radius: 14px; padding: 10px 12px; margin: 0 0 8px; }
-.tl-top { display: flex; justify-content: space-between; gap: 10px; font-size: var(--fs-mid); }
-.tl-top b:first-child { min-width: 0; font-weight: 600; }
-.tl-top b:last-child { white-space: nowrap; font-variant-numeric: tabular-nums; }
-.tl-sub { display: flex; flex-direction: column; font-size: var(--fs-small); color: var(--ink-2); margin-top: 2px; }
 .stats-card { margin: 0 0 18px; background: var(--ios-cell, #fff); border: 0; border-radius: 22px; }
 
 /* Documents */
@@ -1874,19 +1869,7 @@ html.theme-dark .arrive-hero { background: #1C1C1E; box-shadow: inset 0 0 0 1px 
 @keyframes arriveIn { from { transform: scale(.94); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .arrive-hero { animation: none; } }
 
-.week-sum { background: var(--surface); border-radius: 18px; padding: 14px 16px; margin: 14px 0 6px; }
-.ws-row { display: flex; justify-content: space-between; gap: 12px; }
-.ws-row small { display: block; font-size: var(--fs-small); font-weight: 600; color: var(--ink-2); }
-.ws-row b { display: block; font-size: var(--fs-head); font-weight: 800; letter-spacing: -.02em; }
-.ws-row em { display: block; font-style: normal; font-size: var(--fs-small); font-weight: 600; color: var(--ink-2); margin-top: 2px; }
-.ws-row em.up { color: var(--go); }
-.ws-row em.down { color: var(--stop); }
-.ws-side { text-align: right; }
-.ws-tip { display: flex; gap: 8px; align-items: flex-start; margin: 12px 0 0; padding-top: 12px; border-top: 1px solid var(--line); font-size: var(--fs-mid); }
-.ws-tip .i { flex: none; margin-top: 2px; }
 
-.ws-row em { font-size: var(--fs-body); font-weight: 700; color: var(--ink); margin-top: 4px; }
-.ws-row b { font-size: var(--fs-sub); }
 .slow-hint .btn { background: var(--card, #fff); box-shadow: inset 0 0 0 1.5px var(--line); font-weight: 700; }
 .note-row .note-ic { background: var(--surface); color: var(--ink); display: grid; place-items: center; }
 html.theme-dark .wait-note { background: rgba(242,181,68,.12); color: #F5F5F7; }
@@ -2340,30 +2323,12 @@ h1, h2, .page-title { letter-spacing: -.02em; }
 .page-title { font-weight: 700; }
 
 /* Driver earnings: a goal ring on Deep Teal, the best day in gold, and a cash-out that feels like one. */
-.earn-hero { display: flex; align-items: center; gap: 16px; margin: 14px 0 4px; padding: 18px; border-radius: 22px; color: #fff;
-  background: linear-gradient(150deg, #0E4E56 0%, #073B42 70%); }
-.eh-ring { position: relative; flex: none; width: 84px; height: 84px; display: grid; place-items: center; }
-.eh-ring svg { position: absolute; inset: 0; transform: rotate(-90deg); }
-.eh-ring circle { fill: none; stroke-width: 7; }
-.eh-ring .bg { stroke: rgba(255,255,255,.16); }
-.eh-ring .fg { stroke: var(--gold); stroke-linecap: round; transition: stroke-dashoffset .9s cubic-bezier(.22,1,.36,1); }
-.eh-ring b { position: relative; font: 800 var(--fs-body) var(--wordmark); color: #fff; font-variant-numeric: tabular-nums; }
-.eh-main { min-width: 0; flex: 1; }
-.earn-hero .money { color: #fff; font-size: 1.9rem; line-height: 1.1; margin: 2px 0; }
-.eh-label { font-size: var(--fs-small); color: #CFE3E3; }
-.eh-goal { margin: 8px 0 0; font-size: var(--fs-mid); color: #CFE3E3; line-height: 1.35; }
-.eh-goal b { color: var(--gold); font-weight: 700; }
-.eh-goal button { display: inline; border: 0; background: none; padding: 6px 0; margin-left: 4px; color: #fff; font: 600 var(--fs-mid) var(--font); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .chart .b.best i { background: var(--gold); }
-.best-day { display: flex; align-items: center; gap: 8px; margin: 10px 0 0; font-size: var(--fs-mid); color: var(--ink-2); }
-.best-day .i { color: var(--accent-ink); flex: none; }
-.best-day b { color: var(--ink); }
-.card.cashout.ready { border: 1.5px solid var(--brand-line); background: var(--brand-soft); }
 .cash-done { text-align: center; }
 .cash-done .cd-ic { width: 72px; height: 72px; margin: 4px auto 14px; border-radius: 50%; display: grid; place-items: center; background: var(--go); color: #fff; animation: cdPop .5s cubic-bezier(.3,1.5,.5,1) both; }
 .cash-done .cd-ic .i { width: 34px; height: 34px; stroke-width: 2.6; }
 @keyframes cdPop { from { transform: scale(.5); opacity: 0; } to { transform: none; opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .cash-done .cd-ic { animation: none; } .eh-ring .fg { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .cash-done .cd-ic { animation: none; } }
 
 
 /* On the teal request screen the Accept button is gold, so it can't be missed. */
@@ -2600,3 +2565,40 @@ html.theme-dark .am-go { color: var(--brand); }
 .page[data-tabpage="account"] .pass-card + .set-h, .page[data-tabpage="account"] .acct-money + .set-h { margin-top: 0; }
 .page[data-tabpage="account"] .set-h { margin-left: 16px; }
 .pf-in::before { content: attr(data-t); }   /* drawn, not text: the button is called “Change your profile photo” */
+
+/* Driver earnings: the total with its days, the balance, how it adds up, then the trips */
+.er-sum, .er-bal { padding: 16px; }
+.er-sum small, .er-bal small { display: block; font-size: var(--fs-small); color: var(--ios-label2); font-variant-numeric: tabular-nums; }
+.er-big { display: block; margin: 2px 0; font: 700 34px/1.15 var(--wordmark); letter-spacing: -.02em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.er-diff { margin-left: 8px; } .er-diff.up { color: var(--go); font-weight: 600; }
+html.theme-dark .er-diff.up { color: #4CE07A; }
+.er-chart { display: flex; gap: 4px; height: 132px; margin: 16px -4px 0; }
+.er-chart button { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--ios-label2); font: inherit; font-size: var(--fs-tiny); cursor: pointer; }
+.er-chart .now { color: var(--ink); font-weight: 600; }
+.er-col { flex: 1; width: 100%; min-height: 0; display: flex; align-items: flex-end; justify-content: center; border-bottom: 1px solid var(--line); }
+.er-col i { width: 100%; max-width: 26px; border-radius: 6px 6px 0 0; background: #0E6E73; transition: opacity .18s; }
+html.theme-dark .er-col i { background: var(--brand); }
+.er-chart.picked button:not([aria-pressed="true"]) i { opacity: .28; }
+.er-chart button[aria-pressed="true"] { color: var(--ink); font-weight: 600; }
+.er-chart.thin { gap: 2px; height: 96px; margin: 16px 0 0; } .er-chart.thin i { border-radius: 3px 3px 0 0; }
+.er-ends { display: flex; justify-content: space-between; margin-top: 6px; font-size: var(--fs-tiny); color: var(--ios-label2); }
+.er-goal { margin-top: 16px; } .er-goal .pf-bar { height: 6px; margin: 0; } .er-goal .pf-bar i { background: #E09A12; }
+.er-row { display: flex; align-items: center; gap: 12px; } .er-row .grow { min-width: 0; }
+.er-goal p, .er-bal p { margin: 0; font-size: var(--fs-small); line-height: 1.4; color: var(--ios-label2); } .er-goal p b { color: var(--ink); font-weight: 600; }
+.er-goal button { flex: none; min-height: 44px; padding: 0 0 0 10px; border: 0; background: none; color: #0B585C; font: inherit; font-size: var(--fs-small); font-weight: 600; cursor: pointer; }
+html.theme-dark .er-goal button { color: var(--brand); }
+.er-sum:has(.er-goal) { padding-bottom: 4px; }
+.er-num { display: block; font: 700 var(--fs-head)/1.25 var(--wordmark); font-variant-numeric: tabular-nums; } .er-num.neg { color: var(--stop); }
+.er-bal .btn { flex: none; } .er-bal > p { margin-top: 10px; }
+.er-to, .er-way { display: flex; align-items: center; gap: 8px; } .er-to .paylogo { width: 24px; height: 24px; border-radius: 6px; } .er-way { color: var(--ink) !important; }
+.er-way svg.i { flex: none; color: #E09A12; }
+.er-kv { padding: 2px 16px; } .er-kv .kv, .modal .kv { font-variant-numeric: tabular-nums; } .er-kv .kv b { font-weight: 600; }
+.kv.sum span { color: var(--ink); font-weight: 600; } .er-kv .kv.sum b, .modal .kv.sum b { font-weight: 700; }
+.er-note { margin: -8px 16px 18px; font-size: var(--fs-small); color: var(--ios-label2); } .er-busy { display: flex; gap: 8px; margin: 14px 16px 0; } .er-busy svg.i { flex: none; } .er-busy b { color: var(--ink); font-weight: 600; }
+.er-day { padding-right: 16px; font-size: var(--fs-mid); color: var(--ios-label2); white-space: nowrap; font-variant-numeric: tabular-nums; } .er-day b { margin-left: 4px; color: var(--ink); font-weight: 600; }
+.er-t:not(:first-child)::before { left: 16px; } div.er-t { cursor: default; } div.er-t:active { background: none; }
+.tc-p.in b { color: var(--go); } html.theme-dark .tc-p.in b { color: #4CE07A; }
+.er-t .pf-tag { font-size: inherit; } .er-t small .pf-tag { font-weight: 600; }
+.er-wait { min-height: 180px; }
+.er-chart button:focus-visible, .er-goal button:focus-visible, button.er-t:focus-visible { outline: 2.5px solid var(--ink); outline-offset: -2px; }
+@media (prefers-reduced-motion: reduce) { .er-col i { transition: none; } }
