@@ -12,6 +12,7 @@ const review = require('./review');
 const talk = require('./talk');
 const liveActivity = require('./liveactivity');
 const payments = require('./payments');
+const ledger = require('./ledger');
 const AWAY_MS = 15 * 60e3; // a locked phone with ride alerts stays online this long
 
 let io;
@@ -86,6 +87,7 @@ function view(t, role) {
     // What the rider pays in all: the fare less any discount, plus the goods on an errand.
     discount: t.discount || 0, payable: t.fare - (t.discount || 0) + (t.goods_total || 0), goodsTotal: t.goods_total || 0, promoLabel: t.promo_label || null,
     tip: t.tip || 0, tipMethod: t.tip_method || null,
+    prepaid: t.prepaid > 0,   // Mobile Money already paid: nobody collects anything
     scheduledFor: t.scheduled_for || null, womanDriver: !!t.woman_driver,
     passenger: t.passenger ? JSON.parse(t.passenger) : null,
     school: t.plan_id ? { leg: t.plan_leg } : null,
@@ -99,7 +101,7 @@ function view(t, role) {
   };
   if (role === 'public') {
     v.rider = { name: (t.rider_name || '').split(' ')[0] };
-    delete v.fare; delete v.paymentMethod; delete v.paymentStatus; delete v.cashState; delete v.parcel; delete v.notes; delete v.errand; delete v.goodsTotal;
+    delete v.fare; delete v.prepaid; delete v.paymentMethod; delete v.paymentStatus; delete v.cashState; delete v.parcel; delete v.notes; delete v.errand; delete v.goodsTotal;
     delete v.discount; delete v.payable; delete v.promoLabel; delete v.tip; delete v.tipMethod; delete v.noShowFee; delete v.cancelFee;
     if (v.passenger) v.rider = { name: String(v.passenger.name).split(' ')[0] };
     delete v.passenger;
@@ -117,6 +119,9 @@ function view(t, role) {
     if (v.driver && live2) v.driver.phone = t.driver_phone;
     v.nightShare = nightView(t);
     v.payPrompt = payments.promptState(t);
+    if (t.status === 'awaiting_payment') v.toPay = ledger.holdAmount(t);   // the fare, plus an errand's budget
+    v.backToWallet = t.prepaid_back || 0;
+    if (t.cancel_reason === 'Not paid') v.notPaid = true;
   }
   if (role === 'driver') {
     v.commission = t.commission; v.earning = t.fare - t.commission; v.driverRated = t.driver_rating != null;
@@ -364,6 +369,7 @@ async function dispatchStep(tripId, state) {
     if (age > SEARCH_SECS) {
       clearOffer(tripId);
       await db.query("UPDATE trips SET status = 'no_drivers' WHERE id = $1 AND status = 'requested'", [tripId]);
+      await db.tx((tx) => ledger.releaseHold(tx, tripId));   // paid by Mobile Money: back to the wallet
       await broadcast(tripId);
       return;
     }

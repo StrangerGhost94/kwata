@@ -30,8 +30,9 @@ const until = async (f, ms = 12000) => { for (const t = Date.now(); Date.now() -
   ds.emit('driver:location', { lat: 0.315, lng: 32.58 }); await sleep(200); await ds.emitWithAck('driver:online', true); ds.on('trip:offer', (o) => ds.emit('trip:respond', { tripId: o.id, accept: true }));
   const trip = (id) => db.one('SELECT * FROM trips WHERE id = $1', [id]), bal = async () => +(await db.one('SELECT earnings_balance b FROM drivers')).b, wallet = async () => +(await db.one('SELECT wallet_balance b FROM users WHERE id = $1', [rider.user.id])).b;
   const ride = async (method = 'momo') => {
-    const t = await api('/trips', { service: 'boda', paymentMethod: method, pickup: { lat: 0.3136, lng: 32.5811, address: 'Kampala Road' }, drop: { lat: 0.3366, lng: 32.5877, address: 'Acacia Mall' }, distanceKm: 3.5, durationMin: 10 }, rider.token);
-    await until(async () => (await trip(t.id)).status === 'accepted'); for (const [a, x] of [['arrived', {}], ['start', { pin: t.pin }], ['complete', {}]]) await api(`/trips/${t.id}/${a}`, x, driver.token);
+    const t = await api('/trips', { service: 'boda', paymentMethod: 'cash', pickup: { lat: 0.3136, lng: 32.5811, address: 'Kampala Road' }, drop: { lat: 0.3366, lng: 32.5877, address: 'Acacia Mall' }, distanceKm: 3.5, durationMin: 10 }, rider.token);
+    await until(async () => (await trip(t.id)).status === 'accepted'); if (method === 'momo') await db.query("UPDATE trips SET payment_method = 'momo' WHERE id = $1", [t.id]);   // a trip paid at the end, as before paying first (test/payfirst.js)
+    for (const [a, x] of [['arrived', {}], ['start', { pin: t.pin }], ['complete', {}]]) await api(`/trips/${t.id}/${a}`, x, driver.token);
     if (method === 'momo') await until(async () => +(await db.one("SELECT COUNT(*) n FROM payments WHERE trip_id = $1 AND provider_internal IS NOT NULL", [t.id])).n === 1);
     return trip(t.id);
   };

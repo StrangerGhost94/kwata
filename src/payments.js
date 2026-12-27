@@ -149,6 +149,7 @@ async function applyPayment(tx_ref, providerRef) {
     const p = await t.one('SELECT * FROM payments WHERE tx_ref = $1 FOR UPDATE', [tx_ref]);
     if (!p || p.status === 'successful') return p;
     await t.query("UPDATE payments SET status = 'successful', provider_ref = $1 WHERE tx_ref = $2", [providerRef, tx_ref]);
+    let outcome = null;
     if (p.purpose === 'topup') {
       await ledger.creditWallet(t, p.user_id, p.amount, `Top-up ${tx_ref}`);
     } else if (p.purpose === 'debt') {
@@ -167,10 +168,14 @@ async function applyPayment(tx_ref, providerRef) {
     } else if (p.purpose === 'trip' && p.trip_id) {
       const trip = await t.one('SELECT status, payment_status FROM trips WHERE id = $1 FOR UPDATE', [p.trip_id]);
       if (trip && trip.status === 'completed' && trip.payment_status !== 'paid') await ledger.markTripPaid(t, p.trip_id);
-      // Already paid another way (cash, wallet, or a second Mobile Money prompt): the money is theirs.
-      else await ledger.creditWallet(t, p.user_id, p.amount, `Trip #${p.trip_id} was already paid. Your payment is in your wallet (${tx_ref})`);
+      else if (trip && await ledger.holdForTrip(t, p.trip_id, p.amount)) outcome = 'held';   // paid before the ride: now look for a driver
+      // Already paid another way (cash, wallet, or a second Mobile Money prompt), or no longer booked: the money is theirs.
+      else {
+        outcome = 'wallet';
+        await ledger.creditWallet(t, p.user_id, p.amount, trip && ['cancelled', 'no_drivers'].includes(trip.status) ? `Trip #${p.trip_id} wasn’t booked. Your payment is in your wallet (${tx_ref})` : `Trip #${p.trip_id} was already paid. Your payment is in your wallet (${tx_ref})`);
+      }
     }
-    return { ...p, status: 'successful', newly: true };
+    return { ...p, status: 'successful', newly: true, outcome };
   });
 }
 
@@ -220,7 +225,9 @@ async function relworxRequest({ user, amount, purpose, tripId, payer, companyId 
 // The PIN prompt for a Mobile Money trip goes out by itself the moment the trip ends: the rider chose
 // Mobile Money when they booked, so they only approve it on their phone. If it can't be sent, the reason is
 // kept on a failed payment, and the rider's screen shows it with "Try again".
-const autoPrompts = (t) => relworx() && t.payment_method === 'momo' && !t.merchant && t.payment_status !== 'paid';
+const autoPrompts = (t) => relworx() && t.payment_method === 'momo' && !t.merchant && !t.prepaid && t.payment_status !== 'paid';
+// Mobile Money is paid before a driver is asked. (Cards, and trips booked before this, are paid at the end.)
+const payFirst = (method) => method === 'momo' && relworx();
 async function autoPrompt(t) {
   if (!autoPrompts(t)) return;
   const user = await db.one('SELECT * FROM users WHERE id = $1', [t.rider_id]);
@@ -241,9 +248,9 @@ async function freshPrompt(tripId, phone) {
 const PROMPT_SECS = 180;   // after this without an answer, offer to send it again
 const FAILED = 'The payment didn’t go through. Check your balance and PIN, then try again.';
 function promptState(t) {
-  if (t.status !== 'completed' || t.payment_status === 'paid' || t.payment_method !== 'momo') return null;
+  if (!['completed', 'awaiting_payment'].includes(t.status) || t.payment_status === 'paid' || t.payment_method !== 'momo') return null;
   const p = t.pay_last;
-  if (!p) return autoPrompts(t) && Date.now() - new Date(t.completed_at).getTime() < 30e3 ? { state: 'sending' } : null;
+  if (!p) return t.status === 'completed' && autoPrompts(t) && Date.now() - new Date(t.completed_at).getTime() < 30e3 ? { state: 'sending' } : null;
   if (p.status === 'pending') return { state: p.age < PROMPT_SECS ? 'waiting' : 'stale', secs: Math.max(0, Math.round(PROMPT_SECS - p.age)), txRef: p.ref, phone: p.phone };
   if (p.status === 'expired') return { state: 'stale', phone: p.phone };
   if (p.status === 'failed') return { state: 'failed', phone: p.phone, message: p.provider === 'flytte' && p.message !== 'unreachable' ? p.message : p.message === 'unreachable' ? 'We couldn’t reach Mobile Money just now. Try again in a moment.' : FAILED };
@@ -394,4 +401,4 @@ function webhookAuthentic(req) {
   return FLW_HASH.length > 0 && got.length === want.length && crypto.timingSafeEqual(got, want);
 }
 
-module.exports = { feeOf, relworxCall, relworxAccount: () => RW_ACC, NET_PREFIX, chosenPhone, enabled, relworx, relworxCards, momoName, cards, checkPending, autoPrompts, autoPrompt, freshPrompt, promptState, onTripPaymentFailed, demo, available, PaymentsUnavailable, createCheckout, verifyAndApply, webhookAuthentic, _applyPayment: applyPayment };
+module.exports = { feeOf, relworxCall, relworxAccount: () => RW_ACC, NET_PREFIX, chosenPhone, enabled, relworx, relworxCards, momoName, cards, checkPending, payFirst, autoPrompts, autoPrompt, freshPrompt, promptState, onTripPaymentFailed, demo, available, PaymentsUnavailable, createCheckout, verifyAndApply, webhookAuthentic, _applyPayment: applyPayment };

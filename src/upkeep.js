@@ -33,6 +33,19 @@ async function settleClaims() {
   }
 }
 
+// Mobile Money rides nobody paid for: given up ten minutes after the last request. And a safety net: money
+// held for a trip that was cancelled, or found no driver, always goes back to the rider's wallet.
+async function settleHolds() {
+  const { rows } = await db.query(`UPDATE trips t SET status = 'cancelled', cancelled_by = 'system', cancel_reason = 'Not paid' WHERE status = 'awaiting_payment' AND created_at < NOW() - INTERVAL '10 minutes'
+      AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.trip_id = t.id AND p.created_at > NOW() - INTERVAL '10 minutes') RETURNING id`);
+  for (const t of rows) await rt.broadcast(t.id).catch(() => {});
+  const { rows: held } = await db.query("SELECT id, rider_id FROM trips WHERE prepaid > 0 AND status IN ('cancelled','no_drivers') LIMIT 50");
+  for (const t of held) {
+    const back = await db.tx((tx) => require('./ledger').releaseHold(tx, t.id));
+    if (back) { rt.notify(t.rider_id, 'toast', { text: `${ugx(back)} is back in your Flytte Wallet.` }); await rt.broadcast(t.id).catch(() => {}); }
+  }
+}
+
 // Commission owed on cash trips: one reminder in the evening, when drivers have the day's cash. Only
 // for drivers past half their limit, so a small balance isn't nagged about.
 const DEBT_HOUR = 19;
@@ -71,8 +84,9 @@ function start() {
   every(tick, 'waiting riders', rt.tellWaiting);
   every(process.env.SWEEP_MS ? tick : 60e3, 'unpaid trips', remindUnpaid);
   every(process.env.SWEEP_MS ? tick : 5 * 60e3, 'cash claims', settleClaims);
+  every(tick, 'paid-first rides', settleHolds);
   every(5 * 60e3, 'commission', () => remindDebt());
   every(6 * 3600e3, 'messages', forgetMessages);
 }
 
-module.exports = { start, remindDebt, remindUnpaid, settleClaims, KEEP_MESSAGES_DAYS };
+module.exports = { start, remindDebt, remindUnpaid, settleClaims, settleHolds, KEEP_MESSAGES_DAYS };

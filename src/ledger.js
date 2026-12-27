@@ -37,6 +37,17 @@ async function settleCompletedTrip(t, trip) {
     }
   }
 
+  // Mobile Money paid before the ride: Flytte already holds it (trips.prepaid). What isn't used goes to the wallet.
+  if (method === 'momo' && trip.prepaid > 0) {
+    await t.query("INSERT INTO transactions(user_id, type, amount, trip_id, note) VALUES ($1,'trip_payment',$2,$3,'Paid by Mobile Money before the trip')", [trip.rider_id, -payable, trip.id]);
+    await creditDriver(t, trip, commission);
+    await creditGoods(t, trip, goods, 'Paid by Mobile Money');
+    const change = Math.max(0, trip.prepaid - payable - goods);
+    await t.query('UPDATE trips SET prepaid = 0, prepaid_back = $1 WHERE id = $2', [change, trip.id]);
+    if (change) await backToWallet(t, trip.rider_id, trip.id, change, `Change from trip #${trip.id}`);
+    paymentStatus = 'paid';
+  }
+
   if (method === 'cash') {
     // Driver already holds the cash (fare minus any discount). We take our commission
     // from their balance and pay them back the discount Flytte gave the rider.
@@ -138,9 +149,37 @@ async function markTripPaid(t, tripId) {
   return { ...trip, payment_status: 'paid' };
 }
 
+// ---------- Mobile Money before the ride ----------
+// The trip waits as 'awaiting_payment' (no driver is asked) until the money is here. Flytte then holds it in
+// trips.prepaid, never in the wallet, so it can't be spent twice. It leaves the hold exactly once: to the
+// driver when the trip ends (settleCompletedTrip), or to the rider's wallet when it doesn't happen (releaseHold).
+const holdAmount = (trip) => trip.fare - (trip.discount || 0) + (trip.errand ? JSON.parse(trip.errand).budget || 0 : 0);
+
+async function backToWallet(t, userId, tripId, amount, note) {
+  await t.query('UPDATE users SET wallet_balance = wallet_balance + $1 WHERE id = $2', [amount, userId]);
+  await t.query("INSERT INTO transactions(user_id, type, amount, trip_id, note) VALUES ($1,'refund',$2,$3,$4)", [userId, amount, tripId, note]);
+}
+// The payment for a waiting trip arrived. False when the trip can't go ahead any more: the money is the rider's.
+async function holdForTrip(t, tripId, amount) {
+  const trip = await t.one('SELECT * FROM trips WHERE id = $1 FOR UPDATE', [tripId]);
+  if (!trip || trip.status !== 'awaiting_payment') return false;
+  const later = trip.scheduled_for && new Date(trip.scheduled_for).getTime() > Date.now();
+  const busy = !later && await t.one("SELECT id FROM trips WHERE rider_id = $1 AND id <> $2 AND NOT merchant AND status IN ('requested','accepted','arrived','in_progress')", [trip.rider_id, tripId]);
+  if (busy) { await t.query("UPDATE trips SET status = 'cancelled', cancelled_by = 'system', cancel_reason = 'Not paid' WHERE id = $1", [tripId]); return false; }
+  await t.query('UPDATE trips SET status = $1, prepaid = $2, search_started_at = NOW() WHERE id = $3', [later ? 'scheduled' : 'requested', amount, tripId]);
+  return true;
+}
+// A paid trip that won't happen: all of it back to the wallet. Safe to call twice, and on any trip.
+async function releaseHold(t, tripId) {
+  const r = await t.one("UPDATE trips SET prepaid_back = prepaid, prepaid = 0 WHERE id = $1 AND prepaid > 0 AND status IN ('cancelled','no_drivers') RETURNING rider_id, prepaid_back", [tripId]);
+  if (!r) return 0;
+  await backToWallet(t, r.rider_id, tripId, r.prepaid_back, `Trip #${tripId} didn’t go ahead: your Mobile Money payment`);
+  return r.prepaid_back;
+}
+
 async function creditWallet(t, userId, amount, note) {
   await t.query('UPDATE users SET wallet_balance = wallet_balance + $1 WHERE id = $2', [amount, userId]);
   await t.query("INSERT INTO transactions(user_id, type, amount, note) VALUES ($1,'topup',$2,$3)", [userId, amount, note]);
 }
 
-module.exports = { settleCompletedTrip, markTripPaid, creditWallet, tipDriver, settleAsCash, payFromWallet };
+module.exports = { settleCompletedTrip, markTripPaid, creditWallet, tipDriver, settleAsCash, payFromWallet, holdAmount, holdForTrip, releaseHold };

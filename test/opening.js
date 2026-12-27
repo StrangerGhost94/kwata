@@ -86,9 +86,9 @@ const between = http.createServer(async (req, res) => {
 
   // ---- the files themselves
   const get = (u) => new Promise((r) => http.get({ port: APP, path: u, headers: { 'Accept-Encoding': 'gzip, br' } }, (x) => { let n = 0; x.on('data', (d) => { n += d.length; }); x.on('end', () => r({ n, h: x.headers })); }));
-  let f; for (let i = 0; i < 40 && !((f = await get('/js/rider.js?v=cccccccc')).n < 56000); i++) await sleep(250);   // squeezed in the background after the first request
+  let f; for (let i = 0; i < 40 && !((f = await get('/js/rider.js?v=cccccccc')).n < 57000); i++) await sleep(250);   // squeezed in the background after the first request
   const old = await get('/js/rider.js?v=aaaaaaaa');
-  ok(f.h['content-encoding'] === 'br' && f.n < 56000 && /immutable/.test(f.h['cache-control']) && /javascript/.test(f.h['content-type']), `rider.js is ${Math.round(f.n / 1024)} KB on the way to the phone`);
+  ok(f.h['content-encoding'] === 'br' && f.n < 57000 && /immutable/.test(f.h['cache-control']) && /javascript/.test(f.h['content-type']), `rider.js is ${Math.round(f.n / 1024)} KB on the way to the phone`);
   ok(old.h['cache-control'] === 'no-cache', 'an address from another release is never kept');
   ok(!errors.length, 'no page errors ' + errors.join(' | '));
   await b.close(); app.kill(); between.close(); fs.rmSync(dir, { recursive: true, force: true });

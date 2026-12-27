@@ -3,7 +3,7 @@
 const { chromium } = require('playwright-core');
 const { io } = require('socket.io-client');
 const PORT = 3421, MOCK = 3422, BASE = `http://localhost:${PORT}`;   // SHOTS=/folder saves pictures
-const http = require('http'), fs = require('fs'), os = require('os'), path = require('path'), { spawn } = require('child_process');
+const http = require('http'), fs = require('fs'), os = require('os'), path = require('path');
 const EXE = process.env.CHROME || ['/opt/google/chrome/chrome', '/opt/pw-browsers/chromium', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].find((p) => { try { return require('fs').statSync(p).isFile(); } catch { return false; } });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), rnd = () => String(Math.floor(Math.random() * 1e7)).padStart(7, '0');
 let failed = 0;
@@ -26,10 +26,9 @@ const mock = http.createServer((req, res) => {
 (async () => {
   await new Promise((r) => mock.listen(MOCK, r));
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'flytte-screens-'));
-  const app = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], { cwd: dir, env: { ...process.env, PORT: String(PORT), DATABASE_URL: '', NODE_ENV: '', RELWORX_API_KEY: 'k', RELWORX_ACCOUNT_NO: 'A', RELWORX_URL: `http://localhost:${MOCK}`, RELWORX_POLL_MS: '2000' } });
-  process.on('exit', () => { app.kill(); fs.rmSync(dir, { recursive: true, force: true }); });
-  let log = ''; for (const o of [app.stdout, app.stderr]) o.on('data', (c) => { log += c; });
-  for (let i = 0; i < 120 && !/running on/.test(log); i++) await sleep(250);
+  const root = path.join(__dirname, '..'); Object.assign(process.env, { PORT: String(PORT), DATABASE_URL: '', NODE_ENV: '', RELWORX_API_KEY: 'k', RELWORX_ACCOUNT_NO: 'A', RELWORX_URL: `http://localhost:${MOCK}`, RELWORX_POLL_MS: '2000' });   // in this process, so a check can also set the scene in the database
+  process.chdir(dir); process.on('exit', () => { process.chdir(root); fs.rmSync(dir, { recursive: true, force: true }); }); require(path.join(root, 'server.js'));
+  for (let i = 0; i < 120; i++) { try { await fetch(BASE + '/health'); break; } catch { await sleep(250); } } await sleep(500);
   const shot = (p, n) => (process.env.SHOTS ? sleep(700).then(() => p.screenshot({ path: path.join(process.env.SHOTS, n + '.png') })) : null);
   const admin = await api('/auth/login', { phone: '0700000000', password: 'admin123', code: require('./_staff').code() });
   const rider = await api('/auth/register', { name: 'Moses Okello', phone: '077' + rnd(), password: 'secret1' }), phone = '075' + rnd();
@@ -48,8 +47,8 @@ const mock = http.createServer((req, res) => {
   const dp = await open('driver', driver, '/driver'), rp = await open('rider', rider, '/rider');
   await rp.waitForSelector('#whereBtn', { timeout: 20000 }); await sleep(2500);   // past the splash
   const ride = async () => {
-    const t = await api('/trips', { service: 'boda', paymentMethod: 'momo', pickup: { lat: 0.3136, lng: 32.5811, address: 'Kampala Road' }, drop: { lat: 0.3366, lng: 32.5877, address: 'Acacia Mall' }, distanceKm: 3.5, durationMin: 10 }, rider.token);
-    await rp.waitForSelector('text=is on the way', { timeout: 20000 });
+    const t = await api('/trips', { service: 'boda', paymentMethod: 'cash', pickup: { lat: 0.3136, lng: 32.5811, address: 'Kampala Road' }, drop: { lat: 0.3366, lng: 32.5877, address: 'Acacia Mall' }, distanceKm: 3.5, durationMin: 10 }, rider.token);
+    await rp.waitForSelector('text=is on the way', { timeout: 20000 }); await require('../src/db').query("UPDATE trips SET payment_method = 'momo' WHERE id = $1", [t.id]);   // paid at the end, as before paying first
     for (const [a, x] of [['arrived', {}], ['start', { pin: t.pin }], ['complete', {}]]) await api(`/trips/${t.id}/${a}`, x, driver.token);
   };
   // 1. Approved on the phone.

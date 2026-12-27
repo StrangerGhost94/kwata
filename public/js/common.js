@@ -535,6 +535,7 @@
   };
   // Hooks the store app listens to (native.js): trip changes (lock-screen trip card), and a
   // 5-star rating (the store's own review prompt). No-ops on the web.
+  K.mmss = (sec) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
   K.onTrip = () => {};
   K.onGreatRating = () => {};
 
@@ -728,7 +729,7 @@
       if (reopen) reopen.onclick = () => (K.openPage || ((u) => window.open(u, '_blank')))(out.link);
       clock = setInterval(() => {
         const el = K.$('#mwTime', m.el); if (!el) { clearInterval(clock); return; }
-        const s = Math.floor((Date.now() - started) / 1000); el.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+        const s = Math.floor((Date.now() - started) / 1000); el.textContent = K.mmss(s);
       }, 1000);
       const stop = () => { done = true; clearTimeout(timer); clearInterval(clock); document.removeEventListener('visibilitychange', back); if (card && K.closePage) K.closePage(); };
       const finish = (result) => {
