@@ -5,20 +5,24 @@ const path = require('path');
 const { chromium } = require('playwright-core');
 
 const ROOT = path.join(__dirname, '..');
-const { TEAL, GOLD, F, W, H, jakartaFontFace, chromiumPath } = require('./brand');
+const { TEAL, INK, GOLD, F, W, H, jakartaFontFace, chromiumPath } = require('./brand');
 const tile = (size, bg, fg, scale, radius = 0) => require('./brand').tile(size, bg, fg, scale, { radius });
 
 const ICONS = [
   // rider: Saffron Gold tile, teal F
-  ['public/icons/flytte-icon-192.png', tile(192, GOLD, TEAL, 0.6)],
-  ['public/icons/flytte-icon-512.png', tile(512, GOLD, TEAL, 0.6)],
-  ['public/icons/flytte-maskable-512.png', tile(512, GOLD, TEAL, 0.48)],
-  ['public/icons/flytte-apple-touch-icon.png', tile(180, GOLD, TEAL, 0.58)],
+  ['public/icons/flytte-icon-192.png', tile(192, GOLD, TEAL, 0.7)],
+  ['public/icons/flytte-icon-512.png', tile(512, GOLD, TEAL, 0.7)],
+  ['public/icons/flytte-maskable-512.png', tile(512, GOLD, TEAL, 0.56)],
+  ['public/icons/flytte-apple-touch-icon.png', tile(180, GOLD, TEAL, 0.7)],
   // driver: Deep Teal tile, gold F
-  ['public/icons/flytte-driver-192.png', tile(192, TEAL, GOLD, 0.6)],
-  ['public/icons/flytte-driver-512.png', tile(512, TEAL, GOLD, 0.6)],
-  ['public/icons/flytte-driver-maskable-512.png', tile(512, TEAL, GOLD, 0.48)],
-  ['public/icons/flytte-driver-apple-touch-icon.png', tile(180, TEAL, GOLD, 0.58)],
+  ['public/icons/flytte-driver-192.png', tile(192, TEAL, GOLD, 0.7)],
+  ['public/icons/flytte-driver-512.png', tile(512, TEAL, GOLD, 0.7)],
+  ['public/icons/flytte-driver-maskable-512.png', tile(512, TEAL, GOLD, 0.56)],
+  ['public/icons/flytte-driver-apple-touch-icon.png', tile(180, TEAL, GOLD, 0.7)],
+  // staff console: ink tile, gold F
+  ['public/icons/flytte-admin-apple-touch-icon.png', tile(180, INK, GOLD, 0.7)],
+  // pages with no icon of their own: iPhones look for this name
+  ['public/apple-touch-icon.png', tile(180, GOLD, TEAL, 0.7)],
 ];
 
 // Email header logo (sits on Deep Teal): gold F + white "flytte", 3x for sharp mail clients.
@@ -33,15 +37,15 @@ svg { width: .746em; height: 1.41em; margin-right: .3em; transform: translateY(.
 
 (async () => {
   const browser = await chromium.launch({ executablePath: chromiumPath() });
-  const page = await browser.newPage();
+  // One window size for them all: resizing between shots can tear the picture.
+  const page = await browser.newPage({ viewport: { width: 1100, height: 1100 } });
   for (const [file, svg] of ICONS) {
     const size = +svg.match(/width="(\d+)"/)[1];
-    await page.setViewportSize({ width: size, height: size });
     await page.setContent(`<html><body style="margin:0">${svg}</body></html>`);
     await page.screenshot({ path: path.join(ROOT, file), clip: { x: 0, y: 0, width: size, height: size } });
     console.log('wrote', file);
   }
-  fs.writeFileSync(path.join(ROOT, 'public/icon.svg'), tile(100, GOLD, TEAL, 0.6).replace(/ width="100" height="100"/, '') + '\n');
+  fs.writeFileSync(path.join(ROOT, 'public/icon.svg'), tile(100, GOLD, TEAL, 0.7).replace(/ width="100" height="100"/, '') + '\n');
   console.log('wrote public/icon.svg');
   await page.setViewportSize({ width: 800, height: 300 });
   await page.setContent(emailLogo());

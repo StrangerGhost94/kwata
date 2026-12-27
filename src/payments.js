@@ -40,8 +40,8 @@ class PaymentsUnavailable extends Error {}
 function newRef(prefix) {
   return `${prefix}-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
 }
-const refFor = (purpose) => newRef({ topup: 'FLY-TOP', debt: 'FLY-DBT', split: 'FLY-SPL', pass: 'FLY-PAS', company: 'FLY-BIZ', company_topup: 'FLY-BIZ' }[purpose] || 'FLY-TRP');
-const describe = (purpose, tripId) => ({ topup: 'Flytte wallet top-up', debt: 'Flytte commission', split: 'Share of a Flytte trip', pass: 'Flytte Pass', company: 'Flytte for Business bill', company_topup: 'Flytte for Business wallet' }[purpose] || `Flytte trip ${tripId}`);
+const refFor = (purpose) => newRef({ topup: 'FLY-TOP', debt: 'FLY-DBT', split: 'FLY-SPL', pass: 'FLY-PAS', company: 'FLY-BIZ', company_topup: 'FLY-BIZ', capital: 'FLY-CAP' }[purpose] || 'FLY-TRP');
+const describe = (purpose, tripId) => ({ topup: 'Flytte wallet top-up', debt: 'Flytte commission', split: 'Share of a Flytte trip', pass: 'Flytte Pass', company: 'Flytte for Business bill', company_topup: 'Flytte for Business wallet', capital: 'Money added to Flytte' }[purpose] || `Flytte trip ${tripId}`);
 const ugx = (n) => 'UGX ' + Number(n).toLocaleString('en-US');
 
 // `payer`: someone other than the account holder pays (a friend's share of a split fare).
@@ -70,7 +70,7 @@ async function createCheckout({ user, amount, purpose, tripId, method, baseUrl, 
   if (method === 'card' && !cards()) throw new PaymentsUnavailable('Card payments aren’t available yet. Pay with MTN or Airtel Mobile Money.');
   if (method === 'card' && relworxCards()) return relworxCardSession({ user, amount, purpose, tripId, companyId });
   if (method !== 'card' && relworx()) return relworxRequest({ user, amount, purpose, tripId, payer: payer || (phone ? { phone, name: user.name } : null), companyId });
-  const tx_ref = newRef(purpose === 'topup' ? 'FLY-TOP' : purpose === 'debt' ? 'FLY-DBT' : purpose === 'split' ? 'FLY-SPL' : purpose === 'pass' ? 'FLY-PAS' : purpose === 'company' || purpose === 'company_topup' ? 'FLY-BIZ' : 'FLY-TRP');
+  const tx_ref = refFor(purpose);
   await db.query(
     'INSERT INTO payments(tx_ref, user_id, purpose, trip_id, amount, payer_name, company_id) VALUES ($1,$2,$3,$4,$5,$6,$7)',
     [tx_ref, user.id, purpose, tripId || null, amount, payer ? payer.name : null, companyId || null]
@@ -165,6 +165,8 @@ async function applyPayment(tx_ref, providerRef) {
       await require('./pass').grant(t, p.user_id, p.amount, 'momo');
     } else if (p.purpose === 'company' || p.purpose === 'company_topup') {
       await require('./business').applyPayment(t, p);
+    } else if (p.purpose === 'capital') {
+      // Flytte's own money: it's in the Relworx balance now, and nobody's wallet changes (src/companymoney.js).
     } else if (p.purpose === 'trip' && p.trip_id) {
       const trip = await t.one('SELECT status, payment_status FROM trips WHERE id = $1 FOR UPDATE', [p.trip_id]);
       if (trip && trip.status === 'completed' && trip.payment_status !== 'paid') await ledger.markTripPaid(t, p.trip_id);
@@ -401,4 +403,4 @@ function webhookAuthentic(req) {
   return FLW_HASH.length > 0 && got.length === want.length && crypto.timingSafeEqual(got, want);
 }
 
-module.exports = { feeOf, relworxCall, relworxAccount: () => RW_ACC, NET_PREFIX, chosenPhone, enabled, relworx, relworxCards, momoName, cards, checkPending, payFirst, autoPrompts, autoPrompt, freshPrompt, promptState, onTripPaymentFailed, demo, available, PaymentsUnavailable, createCheckout, verifyAndApply, webhookAuthentic, _applyPayment: applyPayment };
+module.exports = { feeOf, refFor, relworxCall, relworxAccount: () => RW_ACC, NET_PREFIX, chosenPhone, enabled, relworx, relworxCards, momoName, cards, checkPending, payFirst, autoPrompts, autoPrompt, freshPrompt, promptState, onTripPaymentFailed, demo, available, PaymentsUnavailable, createCheckout, verifyAndApply, webhookAuthentic, _applyPayment: applyPayment };

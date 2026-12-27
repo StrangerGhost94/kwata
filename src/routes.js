@@ -1897,7 +1897,7 @@ r.post('/wallet/topup', auth.requireAuth('rider'), limit(10, 10 * 60e3, (req) =>
 }));
 
 // ---------- Payments (Flutterwave) ----------
-const paidText = (p) => p.purpose === 'pass' ? 'Your Flytte Pass is active.' : p.purpose === 'company_topup' ? `UGX ${Number(p.amount).toLocaleString()} added to the company wallet` : p.purpose === 'split'
+const paidText = (p) => p.purpose === 'capital' ? `UGX ${Number(p.amount).toLocaleString()} added to Flytte` : p.purpose === 'pass' ? 'Your Flytte Pass is active.' : p.purpose === 'company_topup' ? `UGX ${Number(p.amount).toLocaleString()} added to the company wallet` : p.purpose === 'split'
   ? `${p.payer_name || 'A friend'} paid their share. UGX ${Number(p.amount).toLocaleString()} is in your Flytte Wallet.` : p.outcome === 'wallet' ? `UGX ${Number(p.amount).toLocaleString()} is in your Flytte Wallet.` : 'Payment received';
 // A Mobile Money payment just went through: update the trip and tell the person.
 async function paymentSettled(p) {
@@ -1910,6 +1910,7 @@ async function paymentSettled(p) {
     if (p.outcome === 'held') await startPaid(p.trip_id).catch((e) => console.error('paid booking', e.message));
     else await rt.broadcast(p.trip_id).catch(() => {});
   }
+  if (p.purpose === 'capital') await company.added(p).catch((e) => console.error('money added', e.message));
   rt.notify(p.user_id, 'toast', { text: paidText(p) });
   rt.notify(p.user_id, 'payment:update', { txRef: p.tx_ref, status: 'successful', purpose: p.purpose });
 }
@@ -1940,7 +1941,7 @@ const lastCheck = new Map();
 setInterval(() => { const t = Date.now() - 60e3; for (const [k, v] of lastCheck) if (v < t) lastCheck.delete(k); }, 60e3).unref();
 r.get('/payments/:ref/status', limit(120, 10 * 60e3, (req) => 'ref:' + req.params.ref), wrap(async (req, res) => {
   const ref = String(req.params.ref || '').slice(0, 80);
-  if (!/^FLY-(TOP|TRP|DBT|SPL|PAS|BIZ)-\d+-[0-9a-f]{8}$/.test(ref)) return bad(res, 'Payment not found.', 404);
+  if (!/^FLY-(TOP|TRP|DBT|SPL|PAS|BIZ|CAP)-\d+-[0-9a-f]{8}$/.test(ref)) return bad(res, 'Payment not found.', 404);
   let p = await db.one('SELECT * FROM payments WHERE tx_ref = $1', [ref]);
   if (!p) return bad(res, 'Payment not found.', 404);
   if (p.status === 'pending' && Date.now() - (lastCheck.get(ref) || 0) > 3000) {
@@ -1958,7 +1959,7 @@ r.get('/payments/:ref/status', limit(120, 10 * 60e3, (req) => 'ref:' + req.param
 // and ask Relworx ourselves. Always answer 200 so Relworx stops retrying.
 r.post('/payments/relworx/webhook', limit(300, 60e3), wrap(async (req, res) => {
   const ref = String((req.body || {}).customer_reference || '').slice(0, 80);
-  if (/^FLY-(TOP|TRP|DBT|SPL|PAS|BIZ)-\d+-[0-9a-f]{8}$/.test(ref)) {
+  if (/^FLY-(TOP|TRP|DBT|SPL|PAS|BIZ|CAP)-\d+-[0-9a-f]{8}$/.test(ref)) {
     const out = await payments.verifyAndApply(ref).catch((e) => { console.error('relworx webhook', e.message); return null; });
     if (out && out.ok && out.payment && out.payment.newly) await paymentSettled(out.payment);
   }
@@ -2017,7 +2018,7 @@ r.post('/split/:token/pay', limit(10, 10 * 60e3), wrap(async (req, res) => {
 async function paymentReturn(ref, req, res) {
   const code = req.method === 'POST' || /relworx/.test(req.path) ? 303 : 302;   // after a POST, the browser must come back with a GET
   ref = String(ref || '').slice(0, 80);
-  const result = /^(?:FLY|KWT)-(TOP|TRP|DBT|SPL|PAS|BIZ)-\d+-[0-9a-f]{8}$/.test(ref) ? await payments.verifyAndApply(ref) : { ok: false };
+  const result = /^(?:FLY|KWT)-(TOP|TRP|DBT|SPL|PAS|BIZ|CAP)-\d+-[0-9a-f]{8}$/.test(ref) ? await payments.verifyAndApply(ref) : { ok: false };
   const p = ref && await db.one('SELECT * FROM payments WHERE tx_ref = $1', [ref]);
   if (p && result.ok && result.payment && result.payment.newly) await paymentSettled(p);
   const outcome = result.ok ? 'success' : (result.reason === 'unreachable' || result.reason === 'pending' ? 'pending' : 'failed');
@@ -2048,7 +2049,7 @@ r.post('/payments/momo-name', auth.requireAuth(), limit(20, 60 * 60e3, (req) => 
 r.post('/payments/webhook', wrap(async (req, res) => {
   if (!payments.webhookAuthentic(req)) return res.status(401).end();
   const ref = req.body && req.body.data && String(req.body.data.tx_ref || '');
-  if (ref && /^(?:FLY|KWT)-(TOP|TRP|DBT|SPL|PAS|BIZ)-\d+-[0-9a-f]{8}$/.test(ref)) {
+  if (ref && /^(?:FLY|KWT)-(TOP|TRP|DBT|SPL|PAS|BIZ|CAP)-\d+-[0-9a-f]{8}$/.test(ref)) {
     const result = await payments.verifyAndApply(ref);
     const p = await db.one('SELECT * FROM payments WHERE tx_ref = $1', [ref]);
     if (p && result.ok) {
@@ -3024,8 +3025,8 @@ r.get('/admin/payments', admin, staff.need('money'), wrap(async (req, res) => {
   if (req.query.list) return res.json({ payments: list });   // more of the list: the books are already on screen
   // The books, all time: money in through Relworx, money out to drivers, and what Flytte holds for people.
   const m = await db.one(`SELECT
-      (SELECT COALESCE(SUM(amount),0)::bigint FROM payments WHERE status = 'successful' AND provider IN ('relworx','relworx_card')) AS "inAmount",
-      (SELECT COALESCE(SUM(fee),0)::bigint FROM payments WHERE status = 'successful' AND provider IN ('relworx','relworx_card')) AS "inFees",
+      (SELECT COALESCE(SUM(amount),0)::bigint FROM payments WHERE status = 'successful' AND provider IN ('relworx','relworx_card','bank')) AS "inAmount",
+      (SELECT COALESCE(SUM(fee),0)::bigint FROM payments WHERE status = 'successful' AND provider IN ('relworx','relworx_card','bank')) AS "inFees",
       (SELECT COALESCE(SUM(amount - driver_fee),0)::bigint FROM withdrawals WHERE status = 'paid') AS "outAmount",
       (SELECT COALESCE(SUM(fee),0)::bigint FROM withdrawals WHERE status = 'paid') AS "outFees",
       (SELECT COALESCE(SUM(amount),0)::bigint FROM withdrawals WHERE status IN ('pending','sending')) AS "outWaiting",

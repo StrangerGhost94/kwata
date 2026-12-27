@@ -1,4 +1,7 @@
-// Flytte's own money: how much of the Relworx balance is really Flytte's, and taking it out.
+// Flytte's own money: how much of the Relworx balance is really Flytte's, adding to it and taking it out.
+//
+// Adding is an ordinary Mobile Money payment (purpose 'capital'): someone approves it with their PIN, and it
+// counts once Relworx confirms. No wallet changes, so it's simply Flytte's.
 //
 // A withdrawal goes waiting (one hour, anyone who is a super admin can cancel) -> sending -> paid or failed.
 // The rules for sending are the same as for driver cash outs (src/payouts.js): our reference is saved before
@@ -33,7 +36,7 @@ async function position(q = db, balance, skip = 0) {
       (SELECT COALESCE(SUM(wallet_balance),0)::bigint FROM companies WHERE wallet_balance > 0) AS business,
       (SELECT COALESCE(SUM(earnings_balance),0)::bigint FROM drivers WHERE earnings_balance > 0) AS drivers,
       (SELECT COALESCE(SUM(amount - driver_fee),0)::bigint FROM withdrawals WHERE status IN ('pending','sending')) AS cashouts,
-      (SELECT COALESCE(SUM(amount),0)::bigint FROM payments WHERE status = 'pending') AS checking,
+      (SELECT COALESCE(SUM(amount),0)::bigint FROM payments WHERE status = 'pending' AND purpose <> 'capital') AS checking,
       (SELECT COALESCE(SUM(amount),0)::bigint FROM company_withdrawals WHERE status IN ${LIVE_ST} AND id <> $1) AS queued,
       (SELECT COALESCE(SUM(fee),0)::bigint FROM withdrawals WHERE status = 'paid' AND fee IS NOT NULL) AS "feePaid",
       (SELECT COALESCE(SUM(amount - driver_fee),0)::bigint FROM withdrawals WHERE status = 'paid' AND fee IS NOT NULL) AS "feeOn"`, [skip]);
@@ -49,14 +52,33 @@ async function position(q = db, balance, skip = 0) {
 const usedToday = async (q) => Number((await q.one("SELECT COALESCE(SUM(amount),0)::bigint n FROM company_withdrawals WHERE kind = 'momo' AND status IN ('waiting','sending','paid') AND created_at >= $1", [dayStart()])).n);
 
 async function overview() {
-  const [s, pos, used, accounts, list, all] = await Promise.all([state(), position(), usedToday(db),
+  const [s, pos, used, accounts, list, all, ins, inAll] = await Promise.all([state(), position(), usedToday(db),
     db.query('SELECT * FROM company_accounts WHERE removed_at IS NULL ORDER BY id'), db.query('SELECT * FROM company_withdrawals ORDER BY id DESC LIMIT 100'),
-    db.one("SELECT COALESCE(SUM(amount),0)::bigint n, COALESCE(SUM(fee),0)::bigint fees FROM company_withdrawals WHERE status IN ('paid','recorded')")]);
-  return { ...s, ...pos, usedToday: used, leftToday: Math.max(0, s.limit - used), takenAll: Number(all.n), min: MIN, max: MAX, available: payouts.available(),
-    accounts: accounts.rows.map((a) => ({ id: a.id, label: a.label, phone: a.phone, holder: a.holder, usableAt: a.usable_at, ready: new Date(a.usable_at).getTime() <= Date.now() })),
-    withdrawals: list.rows.map(view) };
+    db.one("SELECT COALESCE(SUM(amount),0)::bigint n, COALESCE(SUM(fee),0)::bigint fees FROM company_withdrawals WHERE status IN ('paid','recorded')"),
+    db.query("SELECT p.tx_ref, p.amount, p.fee, p.status, p.provider, p.phone, p.payer_name, p.note, p.message, p.created_at, u.name AS by_name FROM payments p JOIN users u ON u.id = p.user_id WHERE p.purpose = 'capital' ORDER BY p.created_at DESC LIMIT 100"),
+    db.one("SELECT COALESCE(SUM(amount),0)::bigint n FROM payments WHERE purpose = 'capital' AND status = 'successful'")]);
+  return { ...s, ...pos, usedToday: used, leftToday: Math.max(0, s.limit - used), takenAll: Number(all.n), addedAll: Number(inAll.n), canAdd: canAdd(), addMin: ADD_MIN, addMax: MAX, min: MIN, max: MAX, available: payouts.available(),
+    accounts: accounts.rows.map((a) => ({ id: a.id, label: a.label, phone: a.phone, holder: a.holder, addedAt: a.created_at, usableAt: a.usable_at, ready: new Date(a.usable_at).getTime() <= Date.now() })),
+    withdrawals: list.rows.map(view), added: ins.rows.map(viewIn) };
 }
 const view = (w) => ({ id: w.id, kind: w.kind, label: w.label, phone: w.phone, amount: w.amount, reason: w.reason, status: w.status, by: w.created_name, at: w.created_at, sendAfter: w.send_after, sentAt: w.sent_at, doneAt: w.processed_at, fee: w.fee, message: w.message, endedBy: w.ended_by });
+
+const viewIn = (p) => ({ ref: p.tx_ref, kind: p.provider === 'bank' ? 'bank' : 'momo', label: p.payer_name, phone: p.phone, amount: p.amount, reason: p.note, status: p.status, by: p.by_name, at: p.created_at, fee: p.fee, message: p.status === 'successful' || p.message === 'unreachable' ? null : p.message });
+
+// ---------- Adding money ----------
+const ADD_MIN = 500, canAdd = () => payments.relworx() || payments.demo();
+// Sends the PIN prompt to that phone. The answer is what K.awaitPayment waits on.
+async function add(user, { amount, phone, label, note }) {
+  const out = await payments.createCheckout({ user, amount, purpose: 'capital', method: 'momo', payer: { phone, name: label } });
+  if (note) await db.query('UPDATE payments SET note = $1 WHERE tx_ref = $2', [note, out.tx_ref]);
+  return out;
+}
+const added = (p) => alert(`${ugx(p.amount)} was added to Flytte${p.phone ? ` from ${p.phone}` : ''}.`);
+async function recordIn(user, { amount, label, reason, fee }) {   // put into Relworx another way: only written down
+  const p = await db.one("INSERT INTO payments(tx_ref, user_id, purpose, amount, fee, status, provider, payer_name, note) VALUES ($1,$2,'capital',$3,$4,'successful','bank',$5,$6) RETURNING *", [payments.refFor('capital'), user.id, amount, fee, label, reason]);
+  await alert(`${user.name} recorded ${ugx(amount)} added from ${label}.`);
+  return p;
+}
 
 // Why this can't be asked for, or null. Checked before the fingerprint and again while saving.
 async function problem(q, { amount, accountId, reason }, balance) {
@@ -218,4 +240,4 @@ async function unfreeze(by) {
   return state();
 }
 
-module.exports = { MAX_LIMIT, overview, position, state, problem, read, ask, cancel, check, checkRef, tick, settle, record, addAccount, removeAccount, setLimit, freeze, unfreeze, dayStart };
+module.exports = { MAX_LIMIT, ADD_MIN, MAX, canAdd, add, added, recordIn, overview, position, state, problem, read, ask, cancel, check, checkRef, tick, settle, record, addAccount, removeAccount, setLimit, freeze, unfreeze, dayStart };

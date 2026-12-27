@@ -71,6 +71,18 @@ module.exports = (r, { admin, wrap, bad, limit, clean, endSessions }) => {
     req.auditExtra = { id: out.id, to: out.phone, account: out.label };
     res.json({ ok: true, id: out.id, sendAfter: out.send_after });
   }));
+  // Money in is the safe direction: whoever holds the phone approves it with their own PIN, so no passkey.
+  r.post('/admin/company/add', ...boss, few, wrap(async (req, res) => {
+    const b = req.body || {}, amount = Number(b.amount), phone = payouts.msisdn(b.phone), note = clean(b.note, 120);
+    if (!money.canAdd()) return bad(res, 'Mobile Money through Relworx isn’t set up.', 503);
+    if (!Number.isInteger(amount) || amount < money.ADD_MIN || amount > money.MAX) return bad(res, `Enter an amount from UGX ${money.ADD_MIN} to UGX ${money.MAX.toLocaleString('en-US')}.`);
+    if (!phone) return bad(res, 'Use an MTN or Airtel Uganda number.');
+    const saved = await db.one('SELECT label FROM company_accounts WHERE phone = $1 AND removed_at IS NULL', [phone]);
+    let out;
+    try { out = await money.add(req.user, { amount, phone, label: saved ? saved.label : null, note }); }
+    catch (e) { if (!(e instanceof payments.PaymentsUnavailable)) throw e; return bad(res, e.message.replace(/,? or pay with cash/, ''), 503); }
+    req.auditExtra = { ref: out.tx_ref, phone }; res.json(out);
+  }));
   // Cancelling and freezing are always one tap: the safe direction needs no proof.
   r.post('/admin/company/withdrawals/:id/cancel', ...boss, wrap(async (req, res) => { const w = await money.cancel(id(req), req.user.name); if (!w) return bad(res, 'It’s too late to cancel this one.', 409); req.auditExtra = { amount: w.amount, to: w.phone }; res.json({ ok: true }); }));
   r.post('/admin/company/withdrawals/:id/check', ...boss, mine, wrap(async (req, res) => { const w = await money.check(id(req)); if (!w) return bad(res, 'Not found.', 404); req.auditExtra = { status: w.status }; res.json({ ok: true, status: w.status }); }));
@@ -81,13 +93,13 @@ module.exports = (r, { admin, wrap, bad, limit, clean, endSessions }) => {
     req.auditExtra = { amount: w.amount, to: w.phone }; res.json({ ok: true });
   }));
   r.post('/admin/company/record', ...boss, wrap(async (req, res) => {
-    const b = req.body || {}, amount = Number(b.amount), label = clean(b.label, 60), reason = clean(b.reason, 120), fee = b.fee ? Number(b.fee) : 0;
+    const b = req.body || {}, amount = Number(b.amount), label = clean(b.label, 60), reason = clean(b.reason, 120), fee = b.fee ? Number(b.fee) : 0, into = b.way === 'in';
     if (!Number.isInteger(amount) || amount < 1 || amount > 1000000000) return bad(res, 'Enter the amount in UGX.');
     if (!Number.isInteger(fee) || fee < 0 || fee > amount) return bad(res, 'Check the fee.');
-    if (label.length < 2) return bad(res, 'Which bank did it go to?');
+    if (label.length < 2) return bad(res, into ? 'Where did it come from?' : 'Which bank did it go to?');
     if (reason.length < 3) return bad(res, 'Write what it’s for.');
     if (!(await stepup.ok(req, res, 'key'))) return;
-    const w = await money.record(req.user, { amount, label, reason, fee }); req.auditExtra = { id: w.id }; res.json({ ok: true });
+    const w = await money[into ? 'recordIn' : 'record'](req.user, { amount, label, reason, fee }); req.auditExtra = { id: w.id || w.tx_ref }; res.json({ ok: true });
   }));
   r.post('/admin/company/name', ...boss, few, wrap(async (req, res) => {   // whose number is this? (Relworx's name check)
     const phone = payouts.msisdn((req.body || {}).phone); if (!phone) return bad(res, 'Use an MTN or Airtel Uganda number.');
