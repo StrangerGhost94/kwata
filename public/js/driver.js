@@ -1080,7 +1080,7 @@
       <div class="page-title">Profile</div>
       <section class="pf-card">
         <div class="pf-top">
-          <button class="pf-photo" data-a="photo" aria-label="Change your profile photo">${photoUrl() ? `<img src="${photoUrl()}" alt="">` : `<span aria-hidden="true">${K.initials(S.user.name)}</span>`}<i>${K.ic('camera', 'sm')}</i></button>
+          <button class="pf-photo" data-a="photo" aria-label="Change your profile photo">${photoUrl() ? `<img src="${photoUrl()}" alt="">` : `<span class="pf-in" data-t="${K.esc(K.initials(S.user.name))}"></span>`}<i>${K.ic('camera', 'sm')}</i></button>
           <div class="grow"><h2>${K.esc(K.tidy(S.user.name))}</h2><p>${K.esc(prettyPhone(S.user.phone))}</p>
             <p class="pf-marks"><span class="pf-ok">${K.ic('check', 'sm')}Verified</span>${S.user.rating ? `<span><i class="pf-star" aria-hidden="true">★</i><b>${S.user.rating}</b> rating</span>` : '<span>No ratings yet</span>'}</p></div>
         </div>

@@ -2553,10 +2553,10 @@
   function passCard() {
     const pc = S.config.pass, p = S.pass;
     if (!pc || (!pc.enabled && !(p && p.active))) return '';
-    if (p && p.active) return `<button class="pass-card on" data-a="pass"><span class="pass-glow" aria-hidden="true"></span><span class="grow"><small>Flytte Pass</small><b>Active until ${dayMonth(p.endsAt)}</b>
+    if (p && p.active) return `<button class="pass-card on" data-a="pass"><span class="grow"><small>Flytte Pass</small><b>Active until ${dayMonth(p.endsAt)}</b>
       <span>${p.saved ? `You’ve saved ${K.ugx(p.saved)} so far` : `${pc.percent}% off every ride, with free cancellation`}</span></span><span class="pass-tick">${K.ic('check', 'sm')}</span></button>`;
-    return `<button class="pass-card" data-a="pass"><span class="pass-glow" aria-hidden="true"></span><span class="grow"><small>Flytte Pass</small><b>${pc.percent}% off every ride</b>
-      <span>No busy-time prices and free cancellation, ${K.ugx(pc.price)} a month</span></span><span class="acct-pill${passBuyable() ? '' : ' soon'}">${passBuyable() ? 'Get it' : 'Soon'}</span></button>`;
+    return `<button class="pass-card" data-a="pass"><span class="grow"><small>Flytte Pass</small><b>${pc.percent}% off every ride</b>
+      <span>${K.ugx(pc.price)} a month</span></span><span class="acct-pill${passBuyable() ? '' : ' soon'}">${passBuyable() ? 'Get it' : 'Soon'}</span></button>`;
   }
   async function openPass(onBack) {
     const sp = subPage('Flytte Pass', onBack);
@@ -2593,7 +2593,7 @@
     const m = K.modal(`<h2>Pay for Flytte Pass</h2><p class="money">${K.ugx(pc.price)}</p><p class="small muted">${pc.days} days of ${pc.percent}% off, normal prices at busy times and free cancellations.</p>
       <button class="btn btn-primary btn-block btn-lg" id="w" ${enough ? '' : 'disabled'}>${K.ic('wallet', 'sm')} Flytte Wallet · ${K.ugx(S.user.walletBalance)}</button>
       ${enough ? '' : '<p class="tiny muted" style="margin:6px 2px 0">Your wallet doesn’t have enough.</p>'}
-      ${S.config.paymentsAvailable ? '<button class="btn btn-block btn-lg momo-btn" id="mm" style="margin-top:8px">${K.momoPair()}<span>Mobile Money</span></button>' : ''}
+      ${S.config.paymentsAvailable ? `<button class="btn btn-block btn-lg momo-btn" id="mm" style="margin-top:8px">${K.momoPair()}<span>Mobile Money</span></button>` : ''}
       <p class="error" id="err" role="alert"></p>`);
     const go = async (method, b) => {
       b.disabled = true;
@@ -2619,7 +2619,7 @@
   }
 
   // ---------- Account ----------
-  // Header (tap to edit) with stats, Wallet and Rewards up top, then short sections.
+  // Who you are, your money and rewards, then what you can change.
   const monthYear = (d) => (d ? new Date(d).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' }) : '');
   const avatar = (u, cls = 'acct-photo') => `<span class="${cls}">${u.photo ? `<img src="${K.esc(K.url(u.photo))}" alt="" loading="lazy" decoding="async">` : K.initials(u.name)}</span>`;
   const row = (a, ic, title, sub, extra = '') => `<button class="set-row" data-a="${a}"><span class="row-ic">${K.ic(ic, 'sm')}</span><span class="grow"><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</span>${extra || K.ic('chev', 'sm')}</button>`;
@@ -2629,55 +2629,51 @@
     const ns = u.nightShare || {};
     const tier = g && g.tier, pts = g ? g.lifetimePoints || 0 : 0;
     const pct = tier && tier.next ? Math.min(100, Math.round((pts / tier.at) * 100)) : 100;
+    const item = (a, ic, title, sub, end = '') => `<button class="menu-item" data-a="${a}"><span class="ic">${K.ic(ic)}</span><span class="grow">${title}<br><span class="small muted">${sub}</span></span>${end}${K.ic('chev', 'sm')}</button>`;
+    const inName = (kind) => K.esc(bizCompanies(kind).map((c) => c.name).join(', '));
+    const kids = (S.plans || []).length, invite = (S.config.growth || { referral: {} }).referral.referrer || 0, rp = u.ridePrefs || {};
+    const ways = [S.config.smsLogin ? 'Phone' : '', u.email && u.emailVerified ? 'Email' : ''].filter(Boolean);   // only what a code or link really confirmed
     el.innerHTML = `
       <div class="page-title">Account</div>
-      <button class="acct-head" data-a="profile">${avatar(u)}
-        <span class="grow"><b>${K.esc(u.name)}</b><span class="small muted">${K.esc(prettyPhone(u.phone))}</span>
-          <span class="acct-badges"><span>${K.ic('check', 'sm')}Phone</span>${u.email && u.emailVerified ? `<span>${K.ic('check', 'sm')}Email</span>` : ''}</span></span>
-        <span class="small muted">Edit<span class="sr-only"> your profile</span></span></button>
-      <div class="acct-stats">
-        <div><b>${sm ? sm.allTime.trips : '–'}</b><span>trips</span></div>
-        <div><b>★ ${u.rating || 'New'}</b><span>rating</span></div>
-        <div><b>${monthYear(u.memberSince) || '–'}</b><span>rider since</span></div>
-        <div><b>${tier ? K.esc(tier.name) : '–'}</b><span>Rewards</span></div>
-      </div>
-      <div class="acct-cards">
-        <button class="acct-card" data-a="wallet"><small>Flytte Wallet</small><b>${K.ugx(u.walletBalance)}</b><span class="acct-pill">${S.config.paymentsAvailable ? 'Top up' : 'View'}</span></button>
-        <button class="acct-card rewards" data-a="rewards"><small>Flytte Rewards</small><b>${g ? `${g.points} points` : 'Rewards'}</b>
-          <span class="acct-meter" aria-hidden="true"><i style="width:${pct}%"></i></span><span class="tiny muted">${tier && tier.next ? `${Math.max(0, tier.at - pts)} to ${K.esc(tier.next)}` : tier ? 'Top level' : ''}</span></button>
-      </div>
+      <section class="pf-card">
+        <div class="pf-top">
+          <button class="pf-photo" data-a="photo" aria-label="Change your profile photo">${u.photo ? `<img src="${K.esc(K.url(u.photo))}" alt="">` : `<span class="pf-in" data-t="${K.esc(K.initials(u.name))}"></span>`}<i>${K.ic('camera', 'sm')}</i></button>
+          <button class="acct-head grow" data-a="profile"><span class="grow"><b>${K.esc(K.tidy(u.name))}</b><span>${K.esc(prettyPhone(u.phone))}</span>
+            <span class="pf-marks">${ways.map((w) => `<span class="pf-ok">${K.ic('check', 'sm')}${w}</span>`).join('')}${u.rating ? `<span><i class="pf-star" aria-hidden="true">★</i><b>${u.rating}</b> <span>rating</span></span>` : '<span>No ratings yet</span>'}</span><span class="sr-only">Edit your profile</span></span>${K.ic('chev', 'sm')}</button>
+        </div>
+        <div class="acct-facts"><span><b>${sm ? sm.allTime.trips : '–'}</b> <span>${sm && sm.allTime.trips === 1 ? 'trip' : 'trips'}</span></span><span><span>Rider since</span> <b>${monthYear(u.memberSince) || '–'}</b></span></div>
+      </section>
+      <section class="pf-card acct-money">
+        <button data-a="wallet"><span class="pf-name">Flytte Wallet</span><span class="am-n${u.walletBalance > 999999 ? ' long' : ''}"><small>UGX</small> <b>${K.ugx(u.walletBalance).replace('UGX ', '')}</b></span><span class="am-go">${S.config.paymentsAvailable ? 'Top up' : 'View'}</span></button>
+        <button data-a="rewards"><span class="pf-name">Flytte Rewards</span><span class="am-n"><b>${g ? g.points : '–'}</b> <small>points</small></span>
+          <span class="pf-bar" aria-hidden="true"><i style="width:${g ? pct : 0}%"></i></span><span class="am-s">${tier && tier.next ? `${Math.max(0, tier.at - pts)} to ${K.esc(tier.next)}` : tier ? 'Top level' : ''}</span></button>
+      </section>
       ${passCard()}
-      <h3 class="set-h">Payments</h3><div class="set-card list">
-        ${row('pay', 'card', 'Payment methods', K.esc(P.name))}
-        ${row('summary', 'chart', 'Monthly summary', sm ? `${sm.totals.trips} trip${sm.totals.trips === 1 ? '' : 's'} · ${K.ugx(sm.totals.spent)} this month` : 'Trips, spending and statements')}
-      </div>
-      <h3 class="set-h">Places & safety</h3><div class="set-card list">
-        ${row('places', 'pin', 'Saved places', places ? `${places} saved` : 'Home, work and your own places')}
-        ${row('prefs', 'settings', 'Ride preferences', [u.ridePrefs && u.ridePrefs.service ? svcName(u.ridePrefs.service) : '', u.ridePrefs && u.ridePrefs.womanDriver ? 'Woman driver' : ''].filter(Boolean).join(' · ') || 'Default ride, driver and pickup note')}
-        ${row('safety', 'shield', 'Emergency contact', u.emergencyContact ? K.esc(prettyPhone(u.emergencyContact)) : 'Add someone we can alert')}
-        ${row('night', 'clock', 'Share night trips', ns.on ? `On from ${K.esc(ns.from)} · ${S.config.nightShareSms ? 'texted automatically' : 'one tap on WhatsApp'}` : 'Off', `<span class="set-switch${ns.on ? ' on' : ''}" aria-hidden="true"><i></i></span>`)}
-      </div>
-      <h3 class="set-h">Work, shops and school</h3><div class="set-card list">
-        ${row('biz', 'work', 'Flytte for Business', bizCompanies('business').length ? K.esc(bizCompanies('business').map((c) => c.name).join(', ')) : 'Company rides, billed monthly')}
-        ${row('shop', 'send', 'Flytte for Shops', bizCompanies('merchant').length ? K.esc(bizCompanies('merchant').map((c) => c.name).join(', ')) : 'Deliveries for your customers')}
-        ${row('school', 'flag', 'School runs', S.plans && S.plans.length ? `${S.plans.length} child${S.plans.length === 1 ? '' : 'ren'} · same driver every day` : 'Vetted drivers, a PIN at the school gate')}
-      </div>
-      <h3 class="set-h">You</h3><div class="set-card list">
-        ${row('profile', 'user', 'Profile and sign-in', ['Name, photo, phone', S.config.emailReceipts || u.email ? 'email' : '', !S.config.smsLogin ? 'password' : ''].filter(Boolean).join(', '))}
-        ${row('devices', 'lock', 'Signed-in devices', 'See where you’re signed in')}
-        ${row('invite', 'gift', 'Invite friends', `Share your link · get ${K.ugx((S.config.growth || { referral: {} }).referral.referrer || 0)} for each friend`)}
-        ${row('settings', 'settings', 'Settings', 'Appearance, language, privacy')}
-      </div>
-      <h3 class="set-h">Help</h3><div class="set-card list">
-        ${row('help', 'help', 'Help centre', 'Answers, your reports, contact us')}
-        ${row('rate', 'star', 'Rate Flytte', 'Tell us how we’re doing')}
-      </div>
-      <div class="set-card list" style="margin-top:22px">${row('out', 'logout', 'Log out', '', '')}</div>
+      <h3 class="set-h">Payments</h3>
+      ${item('pay', 'card', 'Payment methods', K.esc(P.name))}
+      ${item('summary', 'chart', 'Monthly summary', sm && sm.totals.trips ? `${K.ugx(sm.totals.spent)} this month` : 'Trips, spending and statements')}
+      <h3 class="set-h">Rides and safety</h3>
+      ${item('places', 'pin', 'Saved places', places ? `${places} saved` : 'Home, work and others')}
+      ${item('prefs', 'settings', 'Ride preferences', [rp.service ? svcName(rp.service) : '', rp.womanDriver ? 'Woman driver' : ''].filter(Boolean).map((x) => `<span>${x}</span>`).join(', ') || 'Ride, driver, pickup note')}
+      ${item('safety', 'shield', 'Emergency contact', u.emergencyContact ? K.esc(prettyPhone(u.emergencyContact)) : 'Someone we can alert', u.emergencyContact ? '' : '<span class="pf-tag warn">Not added</span>')}
+      <button class="menu-item" data-a="night" role="switch" aria-checked="${!!ns.on}"><span class="ic">${K.ic('clock')}</span><span class="grow">Share night trips<br><span class="small muted">${ns.on ? `${S.config.nightShareSms ? 'By text' : 'By WhatsApp'} from ${K.esc(ns.from)}` : 'With your emergency contact'}</span></span><span class="set-switch${ns.on ? ' on' : ''}" aria-hidden="true"><i></i></span></button>
+      <h3 class="set-h">Work, shops and school</h3>
+      ${item('biz', 'work', 'Flytte for Business', inName('business') || 'Company rides, billed monthly')}
+      ${item('shop', 'send', 'Flytte for Shops', inName('merchant') || 'Deliveries for your customers')}
+      ${item('school', 'flag', 'School runs', kids ? `${kids} ${kids === 1 ? 'child' : 'children'}` : 'The same driver every day')}
+      <h3 class="set-h">More</h3>
+      ${item('invite', 'gift', 'Invite friends', invite ? `Get ${K.ugx(invite)} for each friend` : 'Share your link')}
+      ${item('devices', 'lock', 'Signed-in devices', 'See where you’re signed in')}
+      ${item('settings', 'settings', 'Settings', 'Appearance, language, privacy')}
+      ${item('help', 'help', 'Help centre', 'Answers, your reports, contact us')}
+      ${item('rate', 'star', 'Rate Flytte', 'Tell us how we’re doing')}
+      <button class="menu-item" data-a="out"><span class="grow">Log out</span></button>
       <p class="tiny faint" style="text-align:center;margin-top:18px">Flytte ${K.esc(S.config.version || '')}</p>`;
     const redraw = () => drawAccount(el);
     el.querySelectorAll('[data-a]').forEach((b) => b.onclick = () => {
       const a = b.dataset.a;
       if (a === 'pay') openPayments({ onBack: redraw });
+      else if (a === 'photo') pickPhoto(() => { if (el.isConnected) redraw(); });
       else if (a === 'invite') openInvite(redraw);
       else if (a === 'rewards') openRewards(redraw);
       else if (a === 'places') openPlaces(redraw);
@@ -2699,7 +2695,6 @@
       else if (a === 'share') shareFlytte();
       else if (a === 'out') K.logout();
     });
-    el.querySelector('[data-a="out"]').classList.add('danger');
     // Stats and this month's numbers load quietly; the page redraws once when they arrive.
     if (!S.summary) K.api('/me/summary').then((x) => { S.summary = x; if (el.isConnected) redraw(); }).catch(() => {});
     if (!S.growth) K.api('/me/growth').then((x) => { S.growth = x; if (el.isConnected) redraw(); }).catch(() => {});
@@ -2709,6 +2704,17 @@
   }
   const saveUser = (u) => { S.user = u; const sess = K.session.get(); if (sess) { sess.user = { ...sess.user, ...u }; K.session.set(sess); } };
 
+  function pickPhoto(after) {
+    const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*'; inp.hidden = true; document.body.append(inp);
+    inp.onchange = async () => {
+      const f = inp.files && inp.files[0]; inp.remove(); if (!f) return;
+      try { saveUser((await K.api('/me', { photo: await shrinkPhoto(f) }, 'PATCH')).user); K.toast('Photo updated'); after(); }
+      catch (e) { K.toast(e.message || 'Couldn’t use that photo. Try another.'); }
+    };
+    inp.oncancel = () => inp.remove();
+    inp.click();
+  }
+
   // Profile and sign-in: photo, name, phone number (confirmed by a code), email, password.
   function openProfile(onBack) {
     const sp = subPage('Profile', onBack);
@@ -2716,21 +2722,14 @@
       const u = S.user;
       sp.body.innerHTML = `
         <div class="prof-photo"><button class="prof-pic" id="pic" aria-label="Change photo">${avatar(u, 'acct-photo big')}<span class="prof-cam">${K.ic('camera', 'sm')}</span></button>
-          <input type="file" id="picIn" accept="image/*" hidden>
           ${u.photo ? '<button class="link-btn small" id="picDel">Remove photo</button>' : '<p class="tiny muted">Only you see your photo.</p>'}</div>
         <h3 class="set-h">Name</h3><div class="set-card"><form id="nf" class="row" style="gap:8px"><input id="nm" class="fill" value="${K.esc(u.name)}" autocomplete="name" aria-label="Full name" style="margin:0"><button class="btn btn-primary" type="submit">Save</button></form></div>
         <h3 class="set-h">Sign-in</h3><div class="set-card list">
-          ${row('phone', 'phone', 'Phone number', `${K.esc(prettyPhone(u.phone))} · confirmed`, '<span class="small muted">Change</span>')}
+          ${row('phone', 'phone', 'Phone number', `${K.esc(prettyPhone(u.phone))}${S.config.smsLogin ? ' · confirmed' : ''}`, '<span class="small muted">Change</span>')}
           ${S.config.emailReceipts || u.email ? row('email', 'mail', 'Email and receipts', u.email ? `${K.esc(u.email)}${u.emailVerified ? ' · confirmed' : ' · not confirmed'}` : 'Add your email to get trip receipts') : ''}
           ${!S.config.smsLogin ? row('pw', 'lock', 'Password', 'Change your password') : ''}
         </div>`;
-      const inp = K.$('#picIn', sp.body);
-      K.$('#pic', sp.body).onclick = () => inp.click();
-      inp.onchange = async () => {
-        const f = inp.files && inp.files[0]; if (!f) return;
-        try { const photo = await shrinkPhoto(f); saveUser((await K.api('/me', { photo }, 'PATCH')).user); K.toast('Photo updated'); draw(); }
-        catch (e) { K.toast(e.message || 'Couldn’t use that photo. Try another.'); }
-      };
+      K.$('#pic', sp.body).onclick = () => pickPhoto(draw);
       const del = K.$('#picDel', sp.body); if (del) del.onclick = async () => { try { saveUser((await K.api('/me', { photo: null }, 'PATCH')).user); draw(); } catch (e) { K.toast(e.message); } };
       K.$('#nf', sp.body).onsubmit = async (e) => {
         e.preventDefault();
