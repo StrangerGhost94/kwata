@@ -29,6 +29,7 @@ const assert = (c, m) => { if (!c) throw new Error('FAIL: ' + m); console.log('�
   assert(hidden.status === 404, 'an applicant’s photo is private until they are approved');
   const own = await api('/driver/photo', null, applicant.token);
   assert(own.url && own.url.startsWith('data:image/jpeg'), 'a driver can see their own photo while pending');
+  for (const kind of ['license', 'vehicle', 'vehicle_back']) await api('/driver/documents', { kind, image: tinyJpeg }, applicant.token);
   await api(`/admin/drivers/${applicant.user.id}/status`, { status: 'approved' }, admin.token);
   const photo = await fetch(BASE + `/api/drivers/${applicant.user.id}/photo`);
   assert(photo.status === 200 && photo.headers.get('content-type') === 'image/jpeg', 'an approved driver’s photo is shown to riders');

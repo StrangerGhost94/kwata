@@ -53,6 +53,7 @@ const photoBytes = async (id) => { const r = await fetch(BASE + `/api/drivers/${
   assert(ch && ch.kind === 'photo' && ch.driver.status === 'pending', 'admin sees the sign-up photo in Photo & plate checks');
   const adocs = await api(`/admin/drivers/${ap.user.id}/documents`, null, admin.token);
   assert(adocs.some((d) => d.kind === 'photo' && d.pending), 'the approval window shows the photo waiting for a check');
+  for (const kind of ['national_id', 'license', 'vehicle', 'vehicle_back']) await api('/driver/documents', { kind, image: jpegA }, ap.token);
   await api(`/admin/drivers/${ap.user.id}/status`, { status: 'approved' }, admin.token);
   assert(typeof (await photoBytes(ap.user.id)) === 'string', 'approving the driver approves their photo');
   assert(!(await api('/admin/changes', null, admin.token)).some((x) => x.driver.id === ap.user.id), 'and it leaves the checks list');

@@ -16,9 +16,9 @@ const api = async (p, body, token) => { const r = await fetch(BASE + '/api' + p,
   const drv = await api('/auth/register', { role: 'driver', name: 'Form Driver', phone: '075' + rnd(), password: 'secret1', vehicleType: 'boda', plate: 'ufa-123x', licenseNo: 'DL1' });
   ok((await api('/driver/overview', null, drv.token).catch(() => null) || {}) && /UFA 123X/.test(JSON.stringify([drv, await api('/me', null, drv.token)])), 'the plate “ufa-123x” is stored as UFA 123X');
 
-  const b = await chromium.launch({ executablePath: EXE, args: ['--no-sandbox'] }), errors = [];
+  const b = await chromium.launch({ executablePath: EXE, args: ['--no-sandbox', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] }), errors = [];
   const open = async (url, sess) => {
-    const c = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: process.env.SHOTS ? 2 : 1, permissions: ['geolocation', 'clipboard-read', 'clipboard-write'], geolocation: { latitude: 0.3136, longitude: 32.5811 }, serviceWorkers: 'block' }), p = await c.newPage();
+    const c = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: process.env.SHOTS ? 2 : 1, permissions: ['camera', 'geolocation', 'clipboard-read', 'clipboard-write'], geolocation: { latitude: 0.3136, longitude: 32.5811 }, serviceWorkers: 'block' }), p = await c.newPage();
     p.setDefaultTimeout(10000); p.on('pageerror', (e) => errors.push(e.message));
     await p.addInitScript((s) => { localStorage.setItem('flytte_opened', String(Date.now())); for (const k of ['onboarded', 'loc_asked', 'alerts_asked', 'install_dismissed', 'install_dismissed_rider', 'install_dismissed_driver']) localStorage.setItem('flytte_' + k, '1'); if (s) localStorage.setItem('flytte_rider', s); }, sess ? JSON.stringify(sess) : null);
     await p.goto(BASE + url); return p;
@@ -99,11 +99,11 @@ const api = async (p, body, token) => { const r = await fetch(BASE + '/api' + p,
   const sent = dp.waitForResponse((r) => r.url().includes('/auth/otp/send')); await dp.fill('#ph', '075' + rnd()); await dp.click('#f [type=submit]');
   const ch = await dp.waitForSelector('[data-ch="sms"]', { timeout: 4000 }).catch(() => null); if (ch) await ch.click();
   const code = (await (await sent).json()).demoCode; await dp.waitForSelector('#otp'); await dp.fill('#otp', code);
-  await dp.waitForSelector('#nm'); ok(!(await dp.isVisible('#pl')) && /Step 1 of 2/.test(await dp.textContent('#f .lead')), 'driver sign-up starts with a short first step');
+  await dp.waitForSelector('#nm'); ok(!(await dp.isVisible('#pl')) && /Profile/.test(await dp.textContent('.ap-steps [aria-current]')), 'driver sign-up starts with a short first step');
   await dp.click('#f [type=submit]'); ok(/full name/.test(await note(dp, 'nm')) && !(await dp.isVisible('#pl')), 'it waits until the first step is complete');
   await shot(dp, 'f4-driver-1');
-  await dp.fill('#nm', 'Form Tester'); await dp.selectOption('#vt', 'car'); await dp.click('#f [type=submit]'); await dp.waitForSelector('#pl');
-  ok(/Step 2 of 2/.test(await dp.textContent('#f .lead')) && !(await dp.isVisible('#mm')) && /paid to/.test(await dp.textContent('#payTo')), 'then the vehicle; the payout number is shown, not asked for');
+  await dp.fill('#nm', 'Form Tester'); await dp.click('#face'); await dp.click('.cam-shot:not([disabled])'); await dp.click('[data-use]'); await dp.waitForSelector('#face img'); await dp.click('#f [type=submit]'); await dp.waitForSelector('#pl'); await dp.check('[value=car]');
+  ok(/Vehicle/.test(await dp.textContent('.ap-steps [aria-current]')) && !(await dp.isVisible('#mm')) && /Payout number/.test(await dp.textContent('#payTo')), 'then the vehicle; the payout number is shown, not asked for');
   await dp.click('[data-pick="mk"] >> nth=0'); await dp.click('[data-pick="co"][data-v="Blue"]');
   ok(/Toyota/.test(await dp.inputValue('#mk')) && await dp.inputValue('#co') === 'Blue', 'make and colour can be tapped');
   await dp.fill('#pl', 'uba777z'); await leave(dp, 'pl'); ok(await dp.inputValue('#pl') === 'UBA 777Z', 'the plate is tidied'); await shot(dp, 'f5-driver-2');

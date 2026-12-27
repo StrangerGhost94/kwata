@@ -52,7 +52,7 @@
     }, 'Your old backup codes stop working.');
     sock = K.socket(K.token());
     sock.on('admin:sos', (a) => { K.toast(`🚨 SOS from ${a.user} on trip #${a.tripId}`, 10000); beep(); refreshCounts(); if (tab === 'safety' || tab === 'overview') show(); });
-    sock.on('admin:new_driver', (d) => { K.toast(`New driver signed up: ${d.name}`); refreshCounts(); });
+    sock.on('admin:new_driver', (d) => { K.toast(d.ready ? `${d.name} sent every document. Ready to check.` : `New driver signed up: ${d.name}`); refreshCounts(); });
     sock.on('admin:withdrawal', () => refreshCounts());
     sock.on('admin:change', (c) => { K.toast(`${c.name} sent a new ${c.kind === 'photo' ? 'profile photo' : 'vehicle / number plate'} to check`); refreshCounts(); if (tab === 'checks') show(); });
     sock.on('admin:report', (r) => { K.toast(`⚠️ ${r.label}: ${r.driver} (trip #${r.tripId})${r.paused ? ' · driver paused automatically' : ''}`, 10000); beep(); refreshCounts(); if (tab === 'checks') show(); });
@@ -205,12 +205,13 @@
         <td>${K.esc(d.licenseNo)}${expiryTag(d.nextExpiry)}</td><td>${d.trips}</td><td>${d.rating ? '★ ' + d.rating : '—'}</td>
         <td>${d.acceptanceRate == null ? '<span class="muted">—</span>' : `${d.acceptanceRate}% / ${d.cancellationRate ?? 0}%`}</td>
         <td>${d.balance < 0 ? `<span style="color:var(--stop)">${K.ugx(d.balance)}</span><br><span class="tiny muted">owes commission</span>` : K.ugx(d.balance)}</td><td>${badge(d.status)}</td>
-        <td style="white-space:nowrap">${can('drivers.docs') ? `<button class="btn btn-sm" data-docs="${d.id}" data-name="${K.esc(d.name)}" data-status="${d.status}" data-plate="${K.esc(d.plate)}" data-veh="${K.esc(d.vehicle)}" data-woman="${d.woman ? 1 : ''}" data-school="${d.school ? 1 : ''}">${d.status === 'pending' ? 'Check & approve' : 'Documents'} (${d.docs || 0}/4)</button>` : ''}
+        <td style="white-space:nowrap">${can('drivers.docs') ? `<button class="btn btn-sm" data-docs="${d.id}" data-name="${K.esc(d.name)}" data-status="${d.status}" data-plate="${K.esc(d.plate)}" data-veh="${K.esc(d.vehicle)}" data-woman="${d.woman ? 1 : ''}" data-school="${d.school ? 1 : ''}">${d.status === 'pending' ? 'Check & approve' : 'Documents'} (${d.docs || 0}/${d.docsNeeded})</button>` : ''}
         ${!can('drivers.manage') ? '' : d.status !== 'approved' ? `<button class="btn btn-primary btn-sm" data-id="${d.id}" data-s="approved">Approve</button>` : `<button class="btn btn-sm" data-id="${d.id}" data-s="suspended">Suspend</button>`}
         ${can('users.password') ? `<button class="btn btn-ghost btn-sm" data-pw="${d.id}" data-name="${K.esc(d.name)}">Reset password</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="8" class="muted">No drivers yet. Click “Add driver” after you’ve met and checked them.</td></tr>'}
       </tbody></table></div>`;
     main.querySelectorAll('[data-s]').forEach((b) => b.onclick = async () => {
-      await K.api(`/admin/drivers/${b.dataset.id}/status`, { status: b.dataset.s });
+      try { await K.api(`/admin/drivers/${b.dataset.id}/status`, { status: b.dataset.s }); }
+      catch (e) { K.toast(e.message, 6000); return; }
       K.toast(`Driver ${b.dataset.s}`); await refreshCounts(); show();
     });
     bindReset(main); bindPeople(main);
@@ -336,7 +337,7 @@
         <div class="doc-thumbs four">${fig(photo, photo && photo.pending ? 'Profile photo (to check)' : 'Profile photo')}${fig(by('national_id'), 'National ID')}${fig(by('license'), 'Driving permit')}${fig(by('insurance'), 'Insurance (optional)')}</div>
         <h3 style="margin:14px 0 6px">Does the plate match?</h3>
         <div class="veh-compare"><div><span class="small muted">Typed at sign-up</span><br><b class="plate-tag">${K.esc(veh.plate || '—')}</b><br><span class="small muted">${K.esc(veh.vehicle || '')}</span></div>
-          <div style="flex:1;max-width:260px">${fig(by('vehicle'), 'Vehicle photo')}</div></div>
+          <div class="doc-thumbs" style="flex:1;max-width:520px">${fig(by('vehicle'), 'Vehicle front')}${fig(by('vehicle_back'), 'Vehicle back')}</div></div>
         <p class="small muted">${status !== 'approved' ? 'Approve only if the photo is clearly the person on the ID and permit, and the plate in the vehicle photo is the one typed. Approving the driver approves their photo and plate.' : 'This driver is approved. Photo and plate changes come to Photo & plate checks.'}</p>
         <label class="row" style="gap:8px;align-items:flex-start;margin-top:12px;font-weight:600"><input type="checkbox" id="wd" ${veh.woman ? 'checked' : ''} style="width:auto;margin-top:3px">
           <span>Woman driver<br><span class="small muted" style="font-weight:400">Gets requests from riders who ask for a woman driver. Tick only when the ID confirms it.</span></span></label>
@@ -354,7 +355,7 @@
         catch (err) { e.target.checked = !e.target.checked; K.toast(err.message); }
       };
       m.el.querySelectorAll('[data-st]').forEach((b) => b.onclick = async () => {
-        await K.api(`/admin/drivers/${id}/status`, { status: b.dataset.st });
+        try { await K.api(`/admin/drivers/${id}/status`, { status: b.dataset.st }); } catch (e) { K.toast(e.message, 6000); return; }
         m.close(); K.toast(b.dataset.st === 'approved' ? 'Driver approved, with their photo and plate.' : 'Driver rejected'); await refreshCounts(); show();
       });
     } catch (e) { m.el.innerHTML = `<p class="error">${K.esc(e.message)}</p>`; }

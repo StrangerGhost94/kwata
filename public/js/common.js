@@ -116,6 +116,7 @@
     trend: '<path d="m3 17 6-6 4 4 8-8"/><path d="M15 7h6v6"/>',
     bell: '<path d="M6 9a6 6 0 1 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9"/><path d="M10 20a2 2 0 0 0 4 0"/>',
     camera: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
+    image: '<rect x="3" y="4.5" width="18" height="15" rx="2.5"/><circle cx="8.5" cy="10" r="1.6"/><path d="m4 18 5.5-5 3.5 3 3-2.5 4.5 4"/>',
     idcard: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2.2"/><path d="M6 16c.6-1.6 1.7-2.3 3-2.3s2.4.7 3 2.3M14 10h4M14 13h3"/>',
     tag: '<path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1.3"/>',
     settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.8 1.2V21a2 2 0 1 1-4 0v-.1A1.7 1.7 0 0 0 7 19.4a1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 3.6 15 1.7 1.7 0 0 0 2 14H2a2 2 0 1 1 0-4h.1A1.7 1.7 0 0 0 3.6 9a1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 9 4.6 1.7 1.7 0 0 0 10 3V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
@@ -1056,19 +1057,19 @@
 
   // In-app camera: photos are taken live, not picked from the gallery, so a driver's
   // photo and their vehicle's plate are what's really in front of the phone right now.
-  // guide: 'face' (oval, front camera) or 'plate' (frame, back camera). Resolves to a JPEG
+  // guide: 'face' (oval, front camera) or 'plate' (frame, back camera). upload: also offers a photo already on the phone. Resolves to a JPEG
   // data URL, or null if the person closes it.
-  K.camera = ({ guide = 'face', title = '', hint = '' } = {}) => new Promise((resolve) => {
+  K.camera = ({ guide = 'face', upload = false, title = '', hint = '' } = {}) => new Promise((resolve) => {
     const face = guide === 'face';
     const ov = document.createElement('div');
     ov.className = 'cam'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-label', title || 'Camera');
     ov.innerHTML = `<div class="cam-top"><button class="cam-x" data-x aria-label="Close">${K.ic('x')}</button><b>${K.esc(title)}</b><span></span></div>
       <div class="cam-view"><video playsinline autoplay muted ${face ? 'class="mirror"' : ''}></video><img alt="Your photo" hidden>
         ${face ? '<div class="cam-round" hidden><img alt="How riders will see you"><span>This is how riders will see you</span></div>' : ''}
-        <div class="cam-guide ${face ? 'face' : 'plate'}" aria-hidden="true"></div>
+        <div class="cam-guide ${guide}" aria-hidden="true"></div>
         <p class="cam-msg" role="status">Starting the camera…</p></div>
       <p class="cam-hint">${K.esc(hint)}</p>
-      <div class="cam-bar"><button class="cam-shot" data-shot aria-label="Take photo" disabled></button>
+      <div class="cam-bar"><button class="cam-shot" data-shot aria-label="Take photo" disabled></button>${upload ? `<button type="button" class="cam-up" data-up>${K.ic('image')}<span>Upload</span></button><input type="file" accept="image/*" hidden>` : ''}
         <div class="cam-after" hidden><button class="btn btn-lg cam-retake" data-retake>Retake</button><button class="btn btn-primary btn-lg" data-use>Use photo</button></div></div>`;
     document.body.appendChild(ov);
     const video = ov.querySelector('video'), img = ov.querySelector('img'), msg = ov.querySelector('.cam-msg');
@@ -1091,10 +1092,12 @@
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { msg.textContent = 'This browser can’t open the camera. Open Flytte Driver from your Home Screen, or in Safari or Chrome.'; return; }
       try {
         stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: face ? 'user' : { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 1280 } }, audio: false });
+        if (photo || !ov.isConnected) { stop(); return; }   // closed, or a photo was uploaded, while the camera was starting
         stream.getVideoTracks().forEach((t) => { t.onended = () => setTimeout(revive, 300); t.onunmute = () => video.play().catch(() => {}); });
         video.srcObject = stream; await video.play().catch(() => {});
         msg.hidden = true; shot.disabled = false; shot.focus();
       } catch (e) {
+        if (photo) return;
         msg.textContent = e && e.name === 'NotAllowedError'
           ? 'Camera access is off. Allow the camera for Flytte in your phone’s settings, then try again.'
           : e && e.name === 'NotFoundError' ? 'No camera was found on this device.' : 'The camera couldn’t start. Close other apps using it and try again.';
@@ -1117,16 +1120,36 @@
         photo = c.toDataURL('image/jpeg', 0.88);
         round.querySelector('img').src = photo; round.hidden = false; video.hidden = true;
       } else {
-        const k = Math.min(1, 1000 / Math.max(w, h));
+        const k = Math.min(1, 1280 / Math.max(w, h));
         const c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k);
         c.getContext('2d').drawImage(video, 0, 0, c.width, c.height);
         photo = c.toDataURL('image/jpeg', 0.85);
         img.src = photo; img.hidden = false; video.hidden = true;
       }
-      ov.classList.add('taken');
-      stop(); shot.hidden = true; after.hidden = false;
+      done();
     };
-    ov.querySelector('[data-retake]').onclick = () => { photo = null; img.hidden = true; if (round) round.hidden = true; ov.classList.remove('taken'); video.hidden = false; shot.hidden = false; after.hidden = true; shot.disabled = true; start(); };
+    const up = ov.querySelector('[data-up]'), file = ov.querySelector('input[type=file]');
+    const done = () => { ov.classList.add('taken'); stop(); msg.hidden = true; video.hidden = true; shot.hidden = true; if (up) up.hidden = true; after.hidden = false; };
+    if (up) {
+      up.onclick = () => file.click();
+      file.onchange = async () => {
+        const f = file.files[0]; file.value = ''; if (!f) return;
+        try {
+          let pic = await K.compressImage(f, 1280);
+          if (face) {   // the round picture riders see: the middle of the photo, a little above centre
+            const im = new Image(); im.src = pic; await im.decode();
+            const side = Math.min(im.width, im.height), c = document.createElement('canvas'); c.width = c.height = 640;
+            c.getContext('2d').drawImage(im, (im.width - side) / 2, (im.height - side) * 0.35, side, side, 0, 0, 640, 640);
+            pic = c.toDataURL('image/jpeg', 0.88);
+          }
+          if (!ov.isConnected) return;
+          photo = pic;
+          if (face) { round.querySelector('img').src = photo; round.hidden = false; } else { img.src = photo; img.hidden = false; }
+          done();
+        } catch (e) { msg.hidden = false; msg.textContent = e.message || 'We couldn’t read this file. Choose another photo.'; }
+      };
+    }
+    ov.querySelector('[data-retake]').onclick = () => { photo = null; img.hidden = true; if (round) round.hidden = true; ov.classList.remove('taken'); video.hidden = false; shot.hidden = false; if (up) up.hidden = false; after.hidden = true; shot.disabled = true; start(); };
     ov.querySelector('[data-use]').onclick = () => close(photo);
     ov.querySelector('[data-x]').onclick = () => close(null);
     start();
@@ -1150,13 +1173,18 @@
   const supportLink = (label, cls = 'btn btn-primary btn-block btn-lg') => K.cfg().then((c) => c.supportPhone
     ? `<a class="${cls}" href="tel:${K.esc(c.supportPhone.replace(/\s/g, ''))}">${label} · ${K.esc(c.supportPhone)}</a>` : '').catch(() => '');
 
-  const pwField = (id, auto, ph = '') => `<div class="pw-field"><input id="${id}" name="password" type="password" autocomplete="${auto}" minlength="6" placeholder="${ph}" required><button type="button" class="eye" aria-label="Show password">${K.ic('eye')}</button></div>`;
+  K.supportLink = supportLink;
+  const pwField = K.pwField = (id, auto, ph = '') => `<div class="pw-field"><input id="${id}" name="password" type="password" autocomplete="${auto}" minlength="6" placeholder="${ph}" required><button type="button" class="eye" aria-label="Show password">${K.ic('eye')}</button></div>`;
 
   // "Keep 92% of every fare", using the commission actually set in Admin.
   const fillKeep = (root) => root.querySelectorAll('[data-keep]').forEach((x) => K.cfg().then((c) => {
     if (Number.isFinite(c.commissionPct)) x.textContent = `${x.dataset.keep} ${100 - c.commissionPct}% of every fare`;
   }).catch(() => {}));
 
+  K.bindEyes = (root) => root.querySelectorAll('.pw-field .eye').forEach((eye) => eye.onclick = () => {
+    const i = eye.previousElementSibling, show = i.type === 'password';
+    i.type = show ? 'text' : 'password'; eye.innerHTML = K.ic(show ? 'eyeOff' : 'eye'); eye.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+  });
   K.authScreen = function (root, { role, onDone }) {
     let draft = {}, dir = 'fwd';
     K.ready();
@@ -1171,10 +1199,7 @@
         <div class="auth-card">${inner}</div></div>`;
       dir = 'fwd';
       const b = root.querySelector('[data-back]'); if (b) b.onclick = () => { dir = 'back'; back(); };
-      root.querySelectorAll('.pw-field .eye').forEach((eye) => eye.onclick = () => {
-        const i = eye.previousElementSibling, show = i.type === 'password';
-        i.type = show ? 'text' : 'password'; eye.innerHTML = K.ic(show ? 'eyeOff' : 'eye'); eye.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
-      });
+      K.bindEyes(root);
       fillKeep(root);
       // Only jump into the first box on computers. On phones it opened the keyboard and
       // pushed the typing box over the opening animation.
@@ -1233,71 +1258,8 @@
       };
     }
 
-    function driverForm() {
-      shell(`<form id="f" novalidate class="auth-body">
-        <h1 data-h tabindex="-1">Your details</h1><p class="lead">Step <span data-n>1</span> of 2. We review these before your first trip.</p>
-        <div data-step="1">
-        ${phoneChip()}
-        <label for="nm">Full name, as on your National ID</label><input id="nm" name="name" autocomplete="name" value="${K.esc(draft.name || '')}" required>
-        ${draft.phoneToken ? '' : `<label for="pw">Create a password</label>${pwField('pw', 'new-password', 'At least 6 characters')}`}
-        <label for="vt">What do you drive?</label><select id="vt" name="vehicleType"><option value="boda">Boda boda (motorcycle)</option><option value="car">Car</option></select>
-        <label class="check-row"><input type="checkbox" name="woman" value="1"><span>I’m a woman driver<small>Riders can ask for a woman driver, for example at night. Optional; the Flytte team confirms it with your ID.</small></span></label>
-        </div>
-        <div data-step="2" hidden>
-        <label for="pl">Number plate</label><input id="pl" name="plate" autocapitalize="characters" autocomplete="off" placeholder="UFA 123X" required>
-        <label for="mk">Make and model</label><input id="mk" name="vehicleMake" autocomplete="off"><div data-makes></div>
-        <label for="co">Colour</label><input id="co" name="vehicleColor" autocomplete="off">${K.picks(K.COLOURS, 'co', 'Common colours')}
-        <label for="lc">Driving permit number</label><input id="lc" name="licenseNo" autocapitalize="characters" autocomplete="off" required>
-        <p class="payto" id="payTo">${K.momoNet(draft.e164) ? K.momoTile(K.momoNet(draft.e164)) : K.ic('wallet', 'sm')}<span>Earnings are paid to <b class="nowrap">${K.esc(K.prettyPhone(draft.e164))}</b> on Mobile Money.</span><button type="button" class="link-btn" id="mmToggle">Change</button></p>
-        <div id="mmWrap" hidden><label for="mm">Mobile Money number for earnings</label><input id="mm" name="momoNumber" type="tel" inputmode="tel" placeholder="0772 123456"></div>
-        </div>
-        <p class="error" role="alert"></p>
-        <button class="btn btn-primary btn-block btn-lg" type="submit" data-label="Continue" style="margin-top:8px">Continue</button>
-      </form>`, () => { if (step === 2) go(1); else phoneStep(); });
-      const f = root.querySelector('#f');
-      let step = 1;
-      const go = (n) => {
-        step = n; f.querySelectorAll('[data-step]').forEach((x) => { x.hidden = +x.dataset.step !== n; });
-        f.querySelector('[data-n]').textContent = n; f.querySelector('[data-h]').textContent = n === 1 ? 'Your details' : 'Your vehicle';
-        f.querySelector('.error').textContent = '';
-        const card = root.querySelector('.auth-card'); if (card) card.scrollTop = 0; f.querySelector('[data-h]').focus();
-      };
-      const makes = () => { f.querySelector('[data-makes]').innerHTML = K.picks(K.MAKES[f.vt.value] || [], 'mk', 'Common makes'); K.bindPicks(f); };
-      f.vt.addEventListener('change', makes);
-      const showMm = () => { f.querySelector('#payTo').hidden = true; f.querySelector('#mmWrap').hidden = false; };
-      f.querySelector('#mmToggle').onclick = () => { showMm(); f.mm.focus(); };
-      bindChip();
-      // Kept on the phone as they type (never the password), so a dead battery or the phone closing
-      // Flytte doesn't wipe the form. Cleared once the account is made.
-      const DRAFT = 'flytte_driver_form', KEEP = ['name', 'vehicleType', 'plate', 'vehicleColor', 'vehicleMake', 'licenseNo', 'momoNumber', 'woman'];
-      try {
-        const d = JSON.parse(localStorage.getItem(DRAFT) || 'null');
-        if (d && d.e164 === draft.e164 && Date.now() - d.at < 7 * 864e5) KEEP.forEach((k) => { const el = f.elements[k]; if (!el || d[k] == null) return; if (el.type === 'checkbox') el.checked = !!d[k]; else if (!el.value || k !== 'name') el.value = d[k]; });
-        if (d && d.e164 === draft.e164 && d.step === 2 && draft.phoneToken && f.nm.value.trim().length >= 2) go(2);
-      } catch {}
-      if (f.mm.value) showMm();
-      makes();
-      const cc = K.countryOf(draft.e164).id;
-      const live = K.live(f, { nm: K.rule.text('Enter your full name.', 2), pw: K.rule.password, pl: K.rule.plate, lc: K.rule.text('Enter your driving permit number.', 3), mm: K.rule.phone({ optional: true, cc }) });
-      const keep = () => { try { const d = { e164: draft.e164, at: Date.now(), step }; KEEP.forEach((k) => { const el = f.elements[k]; if (el) d[k] = el.type === 'checkbox' ? el.checked : el.value; }); localStorage.setItem(DRAFT, JSON.stringify(d)); } catch {} };
-      f.addEventListener('input', keep); f.addEventListener('change', keep);
-      f.onsubmit = async (e) => {
-        e.preventDefault();
-        const err = f.querySelector('.error'); err.textContent = '';
-        const data = Object.fromEntries(new FormData(f).entries());
-        data.phone = draft.phone; draft.name = (data.name || '').trim();
-        if (draft.phoneToken) data.phoneToken = draft.phoneToken;
-        if (step === 1) { if (live.check(['nm', 'pw'])) { go(2); keep(); } return; }
-        if (!live.check(['nm', 'pw'])) { go(1); return; }
-        if (!live.check()) return;
-        data.plate = K.plate(data.plate);
-        data.phone = draft.e164; data.woman = data.woman === '1';
-        if (data.momoNumber) data.momoNumber = K.e164(data.momoNumber, K.countryOf(draft.e164).id);
-        busy(f, true);
-        try { const out = await K.api('/auth/register', { ...data, role: 'driver' }); try { localStorage.removeItem(DRAFT); } catch {} K.session.set(out); K.verifyDocs(root, { onDone: () => onDone(out) }); }
-        catch (ex) { err.textContent = ex.message; busy(f, false); }
-      };
-    }
+    // New drivers: the steps live in apply.js, fetched when needed.
+    const driverForm = async () => { await K.loadApply(); K.apply.form(root, { draft, back: () => { dir = 'back'; phoneStep(); }, onDone: () => onDone() }); };
 
     // The first screen for riders and drivers: just the mobile number, then a one-time code
     // (on WhatsApp or by SMS). Existing numbers sign straight in; new numbers set up an account.
@@ -1338,7 +1300,7 @@
             if (!ch) { busy(f, false); return; }
             await sendCode(ch); codeStep(); return;
           }
-          if (out.exists) passwordStep(); else if (driver) driverForm(); else signUp();
+          if (out.exists) passwordStep(); else if (driver) await driverForm(); else signUp();
         } catch (ex) { err.textContent = ex.message; busy(f, false); }
       };
     }
@@ -1427,7 +1389,7 @@
             await finish(out); return;
           }
           draft.phoneToken = out.phoneToken;
-          if (role === 'driver') driverForm(); else signUp();
+          if (role === 'driver') await driverForm(); else signUp();
         } catch (ex) { err.textContent = ex.message; busy(f, false); inp.value = ''; paint(); inp.focus(); }
       };
     }
@@ -1522,55 +1484,14 @@
     root.querySelector('#nn').onclick = done;
   });
 
-  // Screen 16: driver identity documents.
-  K.verifyDocs = async function (root, { onDone, back }) {
-    const ICON = { national_id: 'idcard', license: 'card', vehicle: 'camera', photo: 'user' };
-    const HINT = { national_id: 'Front of your National ID', license: 'Your driving permit', vehicle: 'Clear photo with the number plate', photo: 'A clear photo of your face' };
-    const draw = async () => {
-      let info;
-      try { info = await K.api('/driver/documents'); }
-      catch (e) {
-        root.innerHTML = `<div class="onb nav-fwd" style="text-align:center"><div class="state-box" role="alert" style="margin-top:30vh"><b>Couldn’t load your documents</b><span>${K.esc(e.message)}</span><button class="btn btn-primary" id="again">Try again</button></div></div>`;
-        root.querySelector('#again').onclick = draw;
-        return;
-      }
-      const kinds = Object.keys(info.kinds);
-      const allDone = kinds.every((k) => info.uploaded[k]);
-      root.innerHTML = `<div class="onb nav-fwd">${back ? `<div class="onb-top"><button class="btn icon-btn btn-ghost" data-back aria-label="Back">${K.ic('back')}</button></div>` : '<div style="height:20px"></div>'}
-        <h1>Verify your identity</h1><p class="lead">Upload the required documents to get verified.</p>
-        ${kinds.map((k) => `<label class="doc ${info.uploaded[k] ? 'done' : ''}" for="f-${k}" style="margin:0 0 10px">
-          <span class="ic">${K.ic(ICON[k] || 'camera')}</span><span class="grow"><span style="display:block">${K.esc(info.kinds[k])}</span><span class="tiny muted" style="font-weight:500">${HINT[k] || ''}</span></span>
-          <span class="st">${info.uploaded[k] ? 'Uploaded ✓' : k === 'photo' ? 'Take photo' : 'Upload'}</span>
-          ${k === 'photo' ? `<button type="button" id="f-${k}" data-cam="${k}" hidden></button>` : `<input type="file" id="f-${k}" data-k="${k}" accept="image/*" capture="environment" hidden>`}</label>`).join('')}
-        <p class="error" id="err"></p>
-        <div class="spacer"></div>
-        <button class="btn btn-primary btn-block btn-lg" id="go" ${allDone ? '' : 'disabled'}>Continue</button>
-        <p class="fine" id="docHelp"></p></div>`;
-      supportLink('Contact support', '').then((a) => { const h = root.querySelector('#docHelp'); if (h && a) h.innerHTML = 'Need help? ' + a; });
-      const b = root.querySelector('[data-back]'); if (b) b.onclick = back;
-      root.querySelectorAll('input[type=file]').forEach((inp) => inp.onchange = async () => {
-        const file = inp.files[0]; if (!file) return;
-        const st = inp.closest('.doc').querySelector('.st');
-        if (file.size > 25e6) { root.querySelector('#err').textContent = 'That file is too large. Choose a photo.'; inp.value = ''; return; }
-        st.textContent = 'Uploading…';
-        try { await K.upload('/driver/documents', { kind: inp.dataset.k, image: await K.compressImage(file) }); draw(); }
-        catch (ex) { root.querySelector('#err').textContent = ex.message; st.textContent = 'Try again'; }
-      });
-      root.querySelectorAll('[data-cam]').forEach((btn) => {
-        const row = btn.closest('.doc');
-        row.addEventListener('click', async (ev) => {
-          ev.preventDefault();
-          const img = await K.camera({ guide: 'face', title: 'Your profile photo', hint: 'Riders use this to recognise you. Face the light, look at the camera, no sunglasses, helmet or cap.' });
-          if (!img) return;
-          const st = row.querySelector('.st'); st.textContent = 'Uploading…';
-          try { await K.api('/driver/documents', { kind: 'photo', image: img, live: true }, 'POST', { timeout: 90000 }); draw(); }
-          catch (ex) { root.querySelector('#err').textContent = ex.message; st.textContent = 'Try again'; }
-        });
-      });
-      root.querySelector('#go').onclick = onDone;
-    };
-    draw();
-  };
+  // Applying to drive (apply.js).
+  let applyP = null;
+  K.loadApply = () => (applyP = applyP || new Promise((ok, no) => {
+    const e = document.createElement('script');
+    e.src = (document.querySelector('link[rel="flytte-apply"]') || {}).href || '/js/apply.js';
+    e.onload = ok; e.onerror = () => { applyP = null; e.remove(); no(new Error('Couldn’t reach Flytte. Check your connection and try again.')); };
+    document.head.appendChild(e);
+  }));
 
   // ---------- maps ----------
   // ---------- language: English, Luganda or Kiswahili (translations live in i18n.js) ----------
