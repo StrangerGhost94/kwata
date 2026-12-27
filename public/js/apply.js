@@ -190,8 +190,8 @@
       ${permit ? `<label for="lc">Driving permit number</label><input id="lc" autocapitalize="characters" autocomplete="off" maxlength="40" value="${K.esc(d.licenseNo || '')}">
       <label for="ex">Expiry date</label><input id="ex" type="date" min="${today}" value="${(info.expires || {}).license || ''}">` : ''}
       <p class="error" role="alert"></p>
-      <button class="btn btn-primary btn-block btn-lg" type="submit">Save</button><button type="button" class="btn btn-block" style="margin-top:8px" data-close>Cancel</button></form>`);
-    const f = m.el.querySelector('#pf'), err = f.querySelector('.error'), btn = f.querySelector('[type=submit]');
+      <button data-top="Save" type="submit">Save</button></form>`);
+    const f = m.el.querySelector('#pf'), err = f.querySelector('.error'), btn = m.el.querySelector('[type=submit]');
     const live = permit ? K.live(f, { lc: K.rule.text('Enter your driving permit number.', 3), ex: { test: (x) => (!x ? 'Enter the expiry date.' : x < today ? 'This permit has expired. Upload a valid one.' : '') } }) : { check: () => true };
     f.querySelectorAll('[data-src]').forEach((b) => { b.onclick = () => f.querySelector('#src-' + b.dataset.src).click(); });
     f.querySelectorAll('input[type=file]').forEach((inp) => { inp.onchange = async () => {
@@ -205,9 +205,9 @@
       e.preventDefault();
       const fine = live.check(); err.textContent = photo ? '' : 'Add a photo of the document.';
       if (!photo || !fine) return;
-      loading(btn, 'Uploading…');
+      const free = K.busy(btn, 'Uploading…');
       try { await sendPhoto(kind, photo, permit ? { licenseNo: f.lc.value.trim(), expiresOn: f.ex.value } : {}); m.close(); after(); }
-      catch (ex) { err.textContent = ex.message; btn.disabled = false; btn.textContent = 'Save'; }
+      catch (ex) { err.textContent = ex.message; free(); }
     };
   }
 

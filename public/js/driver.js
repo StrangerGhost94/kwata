@@ -121,7 +121,7 @@
   async function payDebt() {
     const o = S.ov;
     const m = K.modal(`<h2>Pay commission</h2><p class="muted">You owe ${K.ugx(o.owed)} in commission from cash trips. Pay it by Mobile Money and cash trips ${o.cashPaused ? 'start again straight away' : 'keep coming'}.</p>
-      <button class="btn btn-primary btn-block btn-lg" id="paynow">Pay ${K.ugx(o.owed)}</button><button class="btn btn-block" style="margin-top:8px" data-close>Not now</button><p class="error" id="perr"></p>`);
+      <button class="btn btn-primary btn-block btn-lg" id="paynow">Pay ${K.ugx(o.owed)}</button><button class="btn btn-block" style="margin-top:8px" data-close>Not now</button><p class="error" id="perr"></p>`, { ask: true });
     K.$('#paynow', m.el).onclick = async (ev) => {
       const b = ev.currentTarget; b.disabled = true; b.innerHTML = '<span class="spin"></span>Starting payment…';
       try {
@@ -743,7 +743,7 @@
   function noShow() {
     const t = S.trip, fee = (S.config.drivers && S.config.drivers.noShowFee) || 0;
     const m = K.modal(`<h2>Report a no-show?</h2><p class="muted">Only do this if you’ve tried calling or messaging the ${customer(t)}. The trip is cancelled${fee ? ` and you get ${K.ugx(fee)} if their wallet covers it` : ''}. It doesn’t count against your cancellation rate.</p>
-      <button class="btn btn-danger btn-block btn-lg" id="ns">Cancel as no-show</button><button class="btn btn-block" style="margin-top:8px" data-close>Keep waiting</button><p class="error" id="nerr"></p>`);
+      <button class="btn btn-danger btn-block btn-lg" id="ns">Cancel as no-show</button><button class="btn btn-block" style="margin-top:8px" data-close>Keep waiting</button><p class="error" id="nerr"></p>`, { ask: true });
     K.$('#ns', m.el).onclick = async (ev) => {
       const b = ev.currentTarget; b.disabled = true;
       try { await K.api(`/trips/${t.id}/noshow`, {}); m.close(); }
@@ -759,14 +759,14 @@
 
   function cancelTrip() {
     const m = K.modal(`<h2>Cancel this trip?</h2><p class="muted">The ${customer(S.trip)} will be matched with someone else. Cancellations count towards your cancellation rate, shown on your profile.</p>
-      <button class="btn btn-danger btn-block btn-lg" id="yes">Cancel trip</button><button class="btn btn-block" style="margin-top:8px" data-close>Keep trip</button>`);
+      <button class="btn btn-danger btn-block btn-lg" id="yes">Cancel trip</button><button class="btn btn-block" style="margin-top:8px" data-close>Keep trip</button>`, { ask: true });
     K.$('#yes', m.el).onclick = async () => {
       try { await K.api(`/trips/${S.trip.id}/cancel`, {}); m.close(); S.trip = S.next || null; S.next = null; routedFor = null; clearTarget(); render(); } catch (e) { K.toast(e.message); }
     };
   }
 
   function safety() {
-    const m = K.modal(`<h2>Safety</h2><p class="muted">An emergency alert sends your location and this trip to the Flytte team. If you are in danger, call the police.</p>
+    const m = K.modal(`<h2 data-done>Safety</h2><p class="muted">An emergency alert sends your location and this trip to the Flytte team. If you are in danger, call the police.</p>
       <button class="btn btn-danger btn-block btn-lg" id="sos">${K.ic('sos')} Send emergency alert</button>
       <a class="btn btn-block" href="tel:999" style="margin-top:8px">Call Police (999)</a>
       ${S.trip.shareToken ? `<button class="btn btn-block" id="shareTrip" style="margin-top:8px">${K.ic('share', 'sm')} Share trip with family</button>` : ''}
@@ -794,7 +794,7 @@
   const owedCash = (t) => t.status === 'completed' && t.paymentStatus === 'pending' && ['momo', 'card'].includes(t.paymentMethod);
   function cashReceived(t, after) {
     const m = K.modal(`<h2>Received ${K.ugx(t.payable)} in cash?</h2>
-      <button class="btn btn-primary btn-block btn-lg" id="yes">Yes, received</button><button class="btn btn-block" style="margin-top:8px" data-close>Cancel</button><p class="error" role="alert"></p>`);
+      <button class="btn btn-primary btn-block btn-lg" id="yes">Yes, received</button><button class="btn btn-block" style="margin-top:8px" data-close>Cancel</button><p class="error" role="alert"></p>`, { ask: true });
     K.$('#yes', m.el).onclick = async (ev) => {
       const b = ev.currentTarget; b.disabled = true;
       try { await K.api(`/trips/${t.id}/cash-received`, {}); m.close(); K.toast('Marked as paid in cash'); after && after(); }
@@ -1010,7 +1010,7 @@
     const m = K.modal(`<h2>Your weekly goal</h2><p class="small muted">What you’d like to earn in 7 days. It’s yours alone: Flytte doesn’t see it.</p>
       <div class="chip-row" style="flex-wrap:wrap;margin:10px 0">${[100000, 200000, 300000, 500000].map((g) => `<button class="pill-opt ${g === goal ? 'on' : ''}" data-g="${g}">${K.ugx(g)}</button>`).join('')}</div>
       <label for="gamt">Or type an amount (UGX)</label><input id="gamt" type="text" inputmode="numeric" data-money autocomplete="off" value="${K.num(goal)}">
-      <p class="error" role="alert"></p><button class="btn btn-primary btn-block btn-lg" id="gsave" style="margin-top:12px">Save goal</button>`);
+      <p class="error" role="alert"></p><button data-top="Save" class="btn btn-primary btn-block btn-lg" id="gsave" style="margin-top:12px">Save goal</button>`);
     const inp = K.$('#gamt', m.el), live = K.live(m.el, { gamt: K.rule.money({ min: 10000, max: 50000000 }) });
     m.el.querySelectorAll('[data-g]').forEach((b) => b.onclick = () => { K.fill(inp, b.dataset.g); m.el.querySelectorAll('[data-g]').forEach((x) => x.classList.toggle('on', x === b)); });
     K.$('#gsave', m.el).onclick = () => {
@@ -1059,7 +1059,7 @@
         K.hapticNotify('SUCCESS'); m.close();
         K.modal(`<div class="cash-done"><div class="cd-ic">${K.ic('check')}</div><h2>${K.ugx(amount - fee)} is on its way</h2>
           <p class="muted">We’re sending it to ${K.esc(prettyPhone(e.momoNumber))}. Follow it under <b>Balance history</b>.</p>
-          <button class="btn btn-primary btn-block btn-lg" data-close>Done</button></div>`);
+          <button class="btn btn-primary btn-block btn-lg" data-close>Done</button></div>`, { ask: true });
         drawEarnings(el, true);
       } catch (x) { err.textContent = x.message; wd.disabled = false; }
     };
@@ -1330,61 +1330,96 @@
       <button class="btn btn-primary btn-block btn-lg" data-close>Close</button>`);
   }
 
-  // Documents: replace a photo or set the expiry date on the ones that run out.
-  async function openDocs() {
+  // A page that slides in from the right, with its large title.
+  function pushPage(title, onBack) {
     const page = document.createElement('div');
     page.className = 'page push-in grouped nav-large'; page.style.zIndex = 870;
-    page.innerHTML = `<div class="page-inner"><div class="page-head"><button class="btn icon-btn btn-ghost" data-x aria-label="Back">${K.ic('back')}</button><h2 aria-hidden="true">Documents</h2></div><h1 class="page-title">Documents</h1><div data-body>${K.skeleton('list', 4)}</div></div>`;
+    page.innerHTML = `<div class="page-inner"><div class="page-head"><button class="btn icon-btn btn-ghost" data-x aria-label="Back">${K.ic('back')}</button><h2 aria-hidden="true">${title}</h2></div><h1 class="page-title">${title}</h1><div data-body>${K.skeleton('list', 4)}</div></div>`;
     root.querySelector('#app').appendChild(page);
-    K.$('[data-x]', page).onclick = () => K.pop(page, async () => { await loadOverview(); redrawProfile(); });
-    const body = K.$('[data-body]', page);
+    K.$('[data-x]', page).onclick = () => K.pop(page, onBack);
+    return K.$('[data-body]', page);
+  }
+
+  // Documents: one list that says how each one stands. A row opens to change its photo or expiry date.
+  async function openDocs() {
+    const body = pushPage('Documents', async () => { await loadOverview(); redrawProfile(); });
     const draw = async () => {
       let info;
       try { [info] = await Promise.all([K.api('/driver/documents'), loadChanges()]); }
-      catch (e) { body.innerHTML = `<div class="state-box" role="alert"><b>Couldn’t load your documents</b><span>${K.esc(e.message)}</span></div>`; return; }
+      catch (e) { K.failed(body, e.message, draw); return; }
+      if (!body.isConnected) return;
       S.docs = info;
-      const all = { ...info.kinds, ...info.optional };
-      const alerts = Object.fromEntries(((S.ov && S.ov.docs) || []).map((d) => [d.kind, d]));
-      body.innerHTML = `${Object.entries(all).map(([k, label]) => {
-          const up = info.uploaded[k], exp = info.expires && info.expires[k], al = alerts[k];
-          const expiring = info.expiring.includes(k);
-          return `<div class="doc-row ${al ? (al.expired ? 'bad' : 'warn') : ''}">
-            <div class="dr-top"><span class="grow"><b>${K.esc(label)}${info.optional[k] ? ' <span class="tiny muted">optional</span>' : ''}</b>
-              <span class="small muted">${up ? `Uploaded ${K.when(up)}` : 'Not uploaded'}${al ? ` · <b style="color:${al.expired ? 'var(--stop)' : '#8A5200'}">${al.expired ? 'Expired' : `Expires in ${al.days} day${al.days === 1 ? '' : 's'}`}</b>` : ''}</span></span>
-              ${k === 'photo' || (/^vehicle/.test(k) && up) ? '<button class="btn btn-sm btn-outline" data-idp>Manage</button>'
-                : `<label class="btn btn-sm btn-outline">${up ? 'Replace' : 'Upload'}<input type="file" accept="image/*" data-k="${k}" hidden capture="environment"></label>`}</div>
-            ${expiring ? `<div class="dr-exp"><label for="e-${k}">Expiry date</label><div class="row"><input type="date" id="e-${k}" value="${exp || ''}" class="fill"><button class="btn btn-sm" data-save="${k}" ${up ? '' : 'disabled'}>Save</button></div></div>` : ''}
-          </div>`;
-        }).join('')}
-        <p class="error" id="derr"></p>
-        <p class="small muted" style="padding:0 16px">We remind you on your home screen before your driving permit or insurance runs out. Keep them current to stay on the road.</p>`;
-      body.querySelectorAll('input[type=file]').forEach((inp) => inp.onchange = async () => {
-        const f = inp.files[0]; if (!f) return;
-        const lbl = inp.parentElement; lbl.firstChild.textContent = 'Uploading…';
-        const k = inp.dataset.k, e = K.$(`#e-${k}`, body);
-        try {
-          await K.upload('/driver/documents', { kind: k, image: await K.compressImage(f, 1400), expiresOn: e && e.value ? e.value : undefined });
-          K.toast('Uploaded'); await loadOverview(); draw();
-        } catch (ex) { K.$('#derr', body).textContent = ex.message; lbl.firstChild.textContent = 'Try again'; }
-      });
-      body.querySelectorAll('[data-idp]').forEach((b) => b.onclick = () => openIdentity(draw));
-      body.querySelectorAll('[data-save]').forEach((b) => b.onclick = async () => {
-        const k = b.dataset.save, v = K.$(`#e-${k}`, body).value;
-        try { await K.api('/driver/documents/expiry', { kind: k, expiresOn: v }); K.toast('Expiry date saved'); await loadOverview(); draw(); }
-        catch (ex) { K.$('#derr', body).textContent = ex.message; }
+      const all = { ...info.kinds, ...info.optional }, alerts = Object.fromEntries(((S.ov && S.ov.docs) || []).map((x) => [x.kind, x]));
+      const row = ([k, label]) => {
+        const up = info.uploaded[k], exp = info.expires && info.expires[k], al = up && alerts[k];
+        const sub = up && exp ? `<span>${al && al.expired ? 'Expired on' : 'Valid until'}</span> <span>${new Date(exp + 'T12:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</span>` : up ? `<span>Uploaded</span> <span>${K.when(up)}</span>` : info.optional[k] ? 'Optional' : 'Not uploaded';
+        const tag = !up ? '<span class="row-act">Add</span>' : al ? `<span class="pf-tag ${al.expired ? 'bad' : 'warn'}">${al.expired ? 'Expired' : `${al.days} day${al.days === 1 ? '' : 's'} left`}</span>` : '';
+        return `<button class="set-row" data-doc="${k}"><span class="grow"><b>${K.esc(label)}</b><small>${sub}</small></span>${tag}${K.ic('chev', 'sm')}</button>`;
+      };
+      body.innerHTML = `<div class="set-card list">${Object.entries(all).map(row).join('')}</div>
+        <p class="set-foot-note">We remind you on your home screen before your driving permit or insurance runs out. Keep them current to stay on the road.</p>`;
+      body.querySelectorAll('[data-doc]').forEach((b) => b.onclick = () => {
+        const k = b.dataset.doc;
+        if (k === 'photo' || (/^vehicle/.test(k) && info.uploaded[k])) openIdentity(draw);   // the team checks these first
+        else editDoc(k, all[k], info, async () => { await loadOverview(); draw(); });
       });
     };
     draw();
   }
+  function editDoc(k, label, info, after) {
+    const was = (info.expires || {})[k] || '', dated = info.expiring.includes(k), up = info.uploaded[k];
+    let photo = null;
+    const m = K.modal(`<h2>${K.esc(label)}</h2><div class="ap-paper" hidden></div>
+      <div class="set-card list">${[['cam', 'Take photo', 'camera'], ['lib', 'Upload photo', 'upload']].map(([s, t]) => `<button type="button" class="set-row act" data-src="${s}"><b>${t}</b></button>`).join('')}</div>
+      <input type="file" accept="image/*" capture="environment" data-in="cam" hidden><input type="file" accept="image/*" data-in="lib" hidden>
+      ${dated ? `<label for="dx">Expiry date</label><input type="date" id="dx" value="${was}">` : ''}
+      <p class="error" role="alert"></p><button data-top="Save" id="ds" disabled></button>`);
+    const dx = K.$('#dx', m.el), err = K.$('.error', m.el), save = K.$('#ds', m.el), view = K.$('.ap-paper', m.el);
+    const ready = () => { save.disabled = !photo && !(up && dx && dx.value && dx.value !== was); };
+    if (dx) dx.oninput = ready;
+    m.el.querySelectorAll('[data-src]').forEach((b) => b.onclick = () => K.$(`[data-in=${b.dataset.src}]`, m.el).click());
+    m.el.querySelectorAll('[data-in]').forEach((inp) => inp.onchange = async () => {
+      const f = inp.files[0]; inp.value = ''; if (!f) return;
+      err.textContent = '';
+      try { photo = await K.compressImage(f, 1400); view.innerHTML = `<img src="${photo}" alt="${K.esc(label)}">`; view.hidden = false; ready(); }
+      catch (e) { err.textContent = e.message; }
+    });
+    save.onclick = async () => {
+      const free = K.busy(save, 'Saving…'), expiresOn = dx && dx.value ? dx.value : undefined; err.textContent = '';
+      try {
+        if (photo) await K.upload('/driver/documents', { kind: k, image: photo, expiresOn });
+        else await K.api('/driver/documents/expiry', { kind: k, expiresOn });
+        m.close(); K.toast('Saved'); after();
+      } catch (e) { err.textContent = e.message; free(); }
+    };
+  }
 
+  // Trip history: trips by month, newest first, 30 at a time. A trip opens its help.
   async function openTrips() {
-    const m = K.modal(`<h2>Trip history</h2>${K.skeleton('list', 4)}`);
-    const list = await K.api('/trips/history').catch(() => []);
-    if (!m.el.isConnected) return;
-    m.el.innerHTML = `<h2>Trip history</h2>
-      ${list.length ? list.map((t, i) => `<button class="trip-card" data-i="${i}" style="width:100%;text-align:left;cursor:pointer"><span class="ic">${K.artFor(t.service)}</span><span class="grow"><span class="t ellipsis" style="display:block">${K.esc(String(t.drop.address).split(',')[0])}</span><span class="s">${K.when(t.createdAt)} · ${K.PAY_LABEL[t.paymentMethod]}</span></span>
-        <span class="p">${t.status === 'completed' ? K.ugx(t.earning) : `<span class="badge bad">${t.status.replace('_', ' ')}</span>`}</span></button>`).join('') : '<p class="muted">Go online to get your first trip.</p>'}`;
-    m.el.querySelectorAll('[data-i]').forEach((b) => b.onclick = () => { m.close(); tripHelp(list[+b.dataset.i]); });
+    const body = pushPage('Trip history');
+    let list = [], more = false;
+    const month = (t) => klaDay(t.completedAt || t.createdAt).slice(0, 7);
+    const row = (t, i) => {
+      const off = ['cancelled', 'no_drivers'].includes(t.status), fee = off && (t.noShowFee || t.cancelFee), at = t.completedAt || t.createdAt;
+      return `<button class="tc er-t${off ? ' off' : ''}" data-i="${i}"><span class="grow"><span class="tc-l"><b>${K.esc(place(t.drop.address))}</b><span class="tc-p">${off && !fee ? '' : t.status === 'completed' || fee ? `<b>${K.ugx(fee || t.earning)}</b>` : '<span class="pf-tag ok">Now</span>'}</span></span>
+        <small><span>${K.esc(K.SERVICE_LABEL[t.service] || '')}</span> <span>from ${K.esc(place(t.pickup.address))}</span></small>
+        <span class="tc-l"><small><span>${dayTitle(klaDay(at))}</span> <span>${K.clock(new Date(at))}</span></small><small>${off ? 'Cancelled' : K.PAY_LABEL[t.paymentMethod] || ''}</small></span></span></button>`;
+    };
+    const draw = () => {
+      const groups = [];
+      list.forEach((t, i) => { const k = month(t); let g = groups.find((x) => x.k === k); if (!g) groups.push(g = { k, rows: [] }); g.rows.push(row(t, i)); });
+      body.innerHTML = list.length ? `${groups.map((g) => `<div class="act-h"><h2>${new Date(g.k + '-15T12:00').toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}</h2></div><div class="pf-card">${g.rows.join('')}</div>`).join('')}${more ? '<button class="btn btn-block" id="older">Show older trips</button>' : ''}`
+        : `<div class="empty"><div class="illu">${K.ART[S.driver.vehicleType === 'car' ? 'car' : 'boda']}</div><h3>No trips yet</h3><p class="small">Go online and your trips will show here.</p></div>`;
+      body.querySelectorAll('[data-i]').forEach((b) => b.onclick = () => tripHelp(list[+b.dataset.i]));
+      const old = K.$('#older', body);
+      if (old) old.onclick = async () => { const n = list.length, free = K.busy(old, 'Loading…'); try { await load(); K.$(`[data-i="${n}"]`, body)?.focus({ preventScroll: true }); } catch (e) { K.toast(e.message); free(); } };
+    };
+    const load = async () => {
+      const page = await K.api('/trips/history' + (list.length ? `?before=${Math.min(...list.map((t) => t.id))}` : ''));
+      list = [...list, ...page]; more = page.length === 30; if (body.isConnected) draw();
+    };
+    const first = () => load().catch((e) => K.failed(body, e.message, first));
+    first();
   }
 
   // Help with a past trip: items left behind, unpaid trips, behaviour and safety.
@@ -1393,7 +1428,7 @@
     try { const r = await K.api(`/trips/${t.id}/help`); kinds = r.kinds; issues = r.issues || []; } catch (e) { K.toast(e.message); return; }
     const list = issues.length ? `<h3 class="set-h" style="margin-top:16px">Your reports</h3>${issues.map((i) => `<div class="issue ${i.status}"><div class="row" style="justify-content:space-between;gap:8px"><b>${K.esc(i.label)}</b><span class="badge ${i.status === 'open' ? 'warn' : 'ok'}">${i.status === 'open' ? 'In review' : 'Resolved'}</span></div>
       <p class="small muted" style="margin:4px 0 0">${K.esc(i.details || '')}</p>${i.reply ? `<div class="issue-reply"><small>Flytte support</small>${K.esc(i.reply)}</div>` : ''}</div>`).join('')}` : '';
-    const mm = K.modal(`<div class="help-sheet"><h2>Trip help</h2>
+    const mm = K.modal(`<div class="help-sheet"><h2 data-done>Trip help</h2>
       <p class="small muted">${K.when(t.createdAt)} · ${K.esc(String(t.pickup.address).split(',')[0])} → ${K.esc(String(t.drop.address).split(',')[0])}</p>
       ${t.status === 'completed' ? `<div class="kv"><span>You earned</span><b>${K.ugx(t.earning)}</b></div>` : ''}
       ${owedCash(t) ? `<div class="card small" style="margin-top:10px"><b>Not paid yet</b><button class="btn btn-sm btn-dark btn-block" data-cash style="margin-top:10px">Paid in cash?</button></div>` : ''}
@@ -1403,16 +1438,15 @@
     const step = K.$('[data-step]', mm.el);
     step.querySelectorAll('[data-kind]').forEach((b) => b.onclick = () => {
       const kind = b.dataset.kind, lost = kind === 'lost_item';
-      step.innerHTML = `<h3 style="margin:10px 0 4px">${K.esc(kinds[kind])}</h3>
-        <label for="hd">${lost ? 'What was left, and where is it now?' : 'What happened?'}</label>
+      K.$('h2', mm.el).textContent = kinds[kind];
+      step.innerHTML = `<label for="hd">${lost ? 'What was left, and where is it now?' : 'What happened?'}</label>
         <textarea id="hd" rows="4" maxlength="1000" placeholder="${lost ? 'e.g. Phone on the back seat. I have it with me.' : 'Add any details that will help us'}"></textarea>
-        <p class="error" role="alert"></p>
-        <button class="btn btn-primary btn-block btn-lg" data-send style="margin-top:10px">Send to Flytte</button>`;
-      const ta = K.$('#hd', step), err = K.$('.error', step), send = K.$('[data-send]', step);
+        <p class="error" role="alert"></p><button data-top="Send" data-send></button>`;
+      const ta = K.$('#hd', step), err = K.$('.error', step), send = mm.top(K.$('[data-send]', step));
       send.onclick = async () => {
-        err.textContent = ''; send.disabled = true;
+        err.textContent = ''; const free = K.busy(send, 'Sending…');
         try { await K.api(`/trips/${t.id}/help`, { kind, details: ta.value.trim() }); mm.close(); K.toast('Report sent. Flytte will reply in Trip history.', 4500); }
-        catch (e) { err.textContent = e.message; send.disabled = false; }
+        catch (e) { err.textContent = e.message; free(); }
       };
     });
   }

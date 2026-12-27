@@ -1408,15 +1408,6 @@ html.launch-dark .sp-load { background: rgba(255,255,255,.14); }
 .sum-grid .wide span { color: #C9C9CF; } .sum-grid .wide b { font-size: var(--fs-head); color: var(--gold); }
 .stats-card { margin: 0 0 18px; background: var(--ios-cell, #fff); border: 0; border-radius: 22px; }
 
-/* Documents */
-.doc-row { background: var(--ios-cell, #fff); border-radius: 18px; padding: 12px 14px; margin: 0 0 10px; }
-.doc-row.warn { box-shadow: inset 0 0 0 1.5px #F5C77A; } .doc-row.bad { box-shadow: inset 0 0 0 1.5px #F0A3A0; }
-.dr-top { display: flex; align-items: center; gap: 10px; }
-.dr-top b { display: block; font-size: var(--fs-body); } .dr-top .small { display: block; }
-.dr-top label.btn { flex: none; cursor: pointer; min-height: 36px; }
-.dr-exp { margin-top: 10px; } .dr-exp label { margin: 0 0 4px; font-size: var(--fs-small); color: var(--ink-2); }
-.dr-exp input { min-height: 40px; }
-
 /* Statement (prints as a clean page) */
 .statement .st-head { display: flex; justify-content: space-between; gap: 16px; padding: 14px 0; border-bottom: 2px solid #141414; margin-bottom: 10px; }
 .statement .st-head span { display: block; font-size: var(--fs-small); color: var(--ink-2); }
@@ -1678,8 +1669,6 @@ html.theme-dark .set-row .i { color: var(--brand); }
 html.theme-dark .set-row.danger b { color: #FF6B5E; }
 .set-foot { text-align: center; color: var(--ink-3); font-size: var(--fs-small); margin: 22px 0 6px; }
 .del-sheet h2 { margin: 6px 0 2px; }
-.del-ic { width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center; background: var(--stop-soft); color: var(--stop); }
-.del-ic .i { width: 24px; height: 24px; }
 .del-list { margin: 12px 0 14px; padding-left: 20px; color: var(--ink-2); font-size: var(--fs-mid); line-height: 1.5; }
 .del-list li { margin: 4px 0; }
 .del-sheet .btn + .btn { margin-top: 8px; }
@@ -2644,11 +2633,6 @@ html.theme-dark .page.grouped [data-body] > .btn-block:not(.btn-primary) { color
 .stars button { color: #C7C7CC; } html.theme-dark .stars button:not(.on) { color: #48484A; }
 .page.grouped .school-card { background: var(--ios-cell); border-radius: var(--ios-radius); box-shadow: none; }
 .page.grouped .school-driver { padding: 10px 0; background: none; } .page.grouped .school-code { padding: 12px 0; border: 0; border-top: 1px solid var(--ios-sep); border-bottom: 1px solid var(--ios-sep); border-radius: 0; }
-/* The driver's documents: one list, not a card for each. */
-.page.grouped .doc-row { position: relative; margin: 0; padding: 12px 16px; border-radius: 0; }
-.page.grouped .doc-row:first-child { border-radius: var(--ios-radius) var(--ios-radius) 0 0; } .page.grouped .doc-row:not(:has(+ .doc-row)) { border-radius: 0 0 var(--ios-radius) var(--ios-radius); }
-.page.grouped .doc-row + .doc-row::before { content: ''; position: absolute; left: 16px; right: 0; top: 0; height: 1px; transform: scaleY(.5); transform-origin: 0 0; background: var(--ios-sep); }
-.page.grouped .doc-row .grow > b { font-size: var(--fs-body); font-weight: 400; } .page.grouped .doc-row .btn-outline { padding-right: 0; color: var(--accent-ink, #0E6E73); } html.theme-dark .page.grouped .doc-row .btn-outline { color: var(--brand); }
 .page.grouped .set-card.list > :not(.set-row) { padding-left: 16px !important; padding-right: 16px !important; }
 .page.grouped .faq-item summary { min-height: 52px; } .page.grouped .faq-item summary b { font-size: var(--fs-body); font-weight: 400; }
 .page.grouped .row-ic .i { width: 18px; height: 18px; }
@@ -2831,5 +2815,51 @@ html.net-note { --net-h: 42px; }
 .pk-row i { flex: none; width: 24px; height: 24px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(128,128,128,.45); }
 .pk-row:active { background: var(--ios-grouped); } .pk-row:focus-visible { outline: 2.5px solid var(--ink); outline-offset: -3px; border-radius: var(--ios-radius); }
 @media (min-width: 760px) { .modal.pk { height: min(640px, calc(100% - 48px)); } }
+/* ---------- Every pop-up (common.js dresses them) ---------- */
+/* .sh: Cancel, title and Save in a bar that stays put, then white boxes and rows on grey. .ask: a question, centred, answers under it. */
+html .modal.sh, html.lite .modal.sh { background: var(--ios-grouped) !important; padding: 0 16px max(22px, var(--sab)); -webkit-backdrop-filter: none; backdrop-filter: none; }
+html.theme-dark .modal:is(.sh, .pk) { --ios-grouped: #1C1C1E; --ios-cell: #2C2C2E; }
+html.theme-dark .modal:is(.sh, .pk) { box-shadow: 0 0 0 .5px rgba(255,255,255,.16), 0 20px 60px rgba(0,0,0,.5); }
+html.theme-dark :is(.sh, .page.grouped) .set-row:not([role="radio"], [aria-current]) > .i.sm:last-child { color: #7C7C80; }
+.modal.sh::before { position: relative; z-index: 3; margin: 0 auto -5px; top: 8px; }
+.sh .pk-top { margin-bottom: 4px; padding-bottom: 6px; }
+.pk-bar { grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr); gap: 10px; } .modal .pk-bar h2 { font-size: var(--fs-body); font-weight: 600; line-height: 1.25; text-wrap: balance; overflow-wrap: anywhere; }
+.pk-bar .link-btn { justify-content: center; color: var(--accent-ink); } .pk-bar .link-btn:not(.go) { justify-content: flex-start; }
+.pk-bar .go { justify-self: end; justify-content: flex-end; font-weight: 600; } .pk-bar .link-btn[disabled]:not(:has(.spin)) { color: var(--ios-label2); opacity: .6; cursor: default; }
+.pk-bar .spin { margin: 0; color: var(--accent-ink); } .pk-bar .spin + span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.pk-bar .link-btn:focus-visible { outline: 2.5px solid var(--ink); outline-offset: 0; border-radius: 10px; }
+.sh p.muted, .sh .tiny { margin: 0 0 14px !important; padding: 0 16px; font-size: var(--fs-small); line-height: 1.4; color: var(--ios-label2); }
+.sh label:not(.set-row, .check-row) { margin: 16px 16px 6px; font-size: var(--fs-small); font-weight: 400; color: var(--ios-label2); }
+.sh :is(input:not([type=checkbox], [type=file]), select, textarea), .modal.sh textarea { min-height: 50px; padding-left: 16px; border-color: transparent; border-radius: 16px; background-color: var(--ios-cell); }
+.sh .momo-field input { padding-left: 90px; } .sh .momo-field.one input { padding-left: 54px; }
+.sh :is(input, select, textarea):focus { border-color: var(--accent-ink); box-shadow: none; } .sh :is(input, textarea).bad { border-color: var(--stop); }
+.sh :is(.fld-note, .momo-hint, .momo-who, .error, .pay-safe) { margin-left: 16px; margin-right: 16px; } .sh .error { font-size: var(--fs-small); } .modal .error:empty { display: none; }
+.sh .set-card { border-radius: var(--ios-radius); background: var(--ios-cell); overflow: hidden; } .sh .set-card.list { padding: 0; margin: 0 0 14px; }
+.sh .set-row { position: relative; min-height: 52px; padding: 10px 16px; border: 0; } .sh .set-row b { font-size: var(--fs-body); font-weight: 400; } .sh .set-row small { display: block; margin-top: 1px; color: var(--ios-label2); }
+.sh .set-row.act b { color: var(--accent-ink); } .sh .set-h { margin: 18px 16px 6px !important; font-size: var(--fs-small); font-weight: 400; color: var(--ios-label2); }
+.sh .check-row { min-height: 52px; margin: 14px 0 !important; padding: 10px 16px; border-radius: var(--ios-radius); background: var(--ios-cell); font-weight: 400; } .sh .set-card .check-row { margin: 0 !important; border-radius: 0; }
+/* Rows that sit one after another join into one block. */
+.sh :is(.lrow, .pay-item, .kv, .ch-opt, .big-total) { position: relative; margin: 0; padding: 11px 16px; border: 0; border-radius: 0; background: var(--ios-cell); box-shadow: none; transform: none; }
+.sh :is(.lrow, .pay-item, .ch-opt) { min-height: 60px; } .sh .lrow .t, .sh .pay-item b, .sh .ch-opt b { font-weight: 400; } .sh .lrow .s, .sh .pay-item .grow > span { font-size: var(--fs-small); color: var(--ios-label2); }
+.sh .kv b { font-weight: 400; } .sh .kv.sum b, .sh .big-total b { font-size: var(--fs-body); font-weight: 700; letter-spacing: 0; }
+.sh :is(.lrow:not(.lrow + *), .pay-item:not(.pay-item + *), .kv:not(.kv + *), .ch-opt:not(.ch-opt + *)) { border-top-left-radius: var(--ios-radius); border-top-right-radius: var(--ios-radius); }
+.sh :is(.lrow:not(:has(+ .lrow)), .pay-item:not(:has(+ .pay-item)), .kv:not(:has(+ :is(.kv, .big-total))), .big-total, .ch-opt:not(:has(+ .ch-opt))) { border-bottom-left-radius: var(--ios-radius); border-bottom-right-radius: var(--ios-radius); margin-bottom: 14px; }
+.sh :is(.lrow + .lrow, .pay-item + .pay-item, .kv + .kv, .kv + .big-total, .ch-opt + .ch-opt, .set-row + .set-row)::before { content: ''; position: absolute; left: 16px; right: 0; top: 0; height: 1px; transform: scaleY(.5); transform-origin: 0 0; background: var(--ios-sep); }
+.sh :is(.lrow, .pay-item) + :is(.lrow, .pay-item)::before { left: 68px; } .sh :is(button.set-row, .lrow, .pay-item, .ch-opt):active { background: var(--fill-2); }
+.sh :is(.lrow, .set-row, .pay-item, .ch-opt):focus-visible { outline: 2.5px solid var(--ink); outline-offset: -3px; border-radius: var(--ios-radius); }
+.modal:focus { outline: none; } .sh .tiny { margin-top: 8px !important; } .sh .or-else { margin: 18px 16px 6px; font-size: var(--fs-small); font-weight: 400; color: var(--ios-label2); } .sh :is(button.set-row, .lrow, .pay-item):focus { box-shadow: none; }
+:is(html, html.theme-dark) .modal.sh .lrow.on { background: var(--ios-cell); } .sh .kv > b { flex-shrink: 0; max-width: 66%; text-align: right; } .modal.sh .lrow .tick { color: var(--accent-ink); } .sh :is(.timeline, .stops) { margin: 0 0 14px; padding: 12px 16px; border-radius: var(--ios-radius); background: var(--ios-cell); } .sh .td-map { margin: 4px 0 12px; }
+.sh .receipt .row { gap: 8px; } .sh .rc-no { padding: 0 16px; } .sh .rc-total { background: var(--ios-cell); }
+.sh .call-ways { margin: 4px 0 0; background: var(--ios-cell); } .sh .card, .sh .issue, .sh .biz-spot { background: var(--ios-cell); border-radius: 16px; } .sh .biz-spot { min-height: 50px; padding: 14px 16px; }
+.sh :is(.chip, .pill-opt) { min-height: 40px; border: 0; background: var(--ios-cell); font-weight: 500; } .sh :is(.chip.on, .chip[aria-pressed="true"], .pill-opt.on) { background: var(--accent-ink); color: var(--ios-cell); }
+.sh .money { margin: 4px 0 14px !important; padding: 0 16px; } .sh .ap-paper { border: 0; background: var(--ios-cell); margin-bottom: 14px; } .sh .ap-paper[hidden] { display: none; } .sh .stars { margin: 4px 0 12px; }
+/* Buttons that stay under a pop-up: one filled, the others white with coloured words. */
+.sh .btn-block { margin-top: 10px !important; } .sh .btn:not(.btn-primary, .btn-danger) { border: 0; box-shadow: none; background: var(--ios-cell); font-weight: 400; color: var(--accent-ink); } .sh .btn.btn-primary.fill { font-weight: 600; }
+.sh .btn:is(.red, .btn-danger-soft):not(.btn-primary) { color: var(--stop); }
+.modal.ask { padding-left: 20px; padding-right: 20px; text-align: center; } .ask h2 { margin: 6px 0 6px; font-size: var(--fs-sub); line-height: 1.25; text-wrap: balance; } .ask p { font-size: var(--fs-mid); line-height: 1.4; text-wrap: pretty; } .ask p.muted { margin: 0 auto 6px !important; max-width: 40ch; }
+.ask .btn { margin-top: 8px !important; min-height: 52px; } .ask p + .btn { margin-top: 14px !important; } .ask .btn:not(.btn-primary, [href="tel:999"], #rsos) { border: 0; box-shadow: none; background: var(--fill-3); color: var(--accent-ink); font-weight: 600; }
+.ask .btn.btn-danger:not([href="tel:999"], #rsos) { color: var(--stop); } html.theme-dark .ask .btn.btn-danger:not([href="tel:999"], #rsos), html.theme-dark .sh .btn:is(.red, .btn-danger-soft) { color: #FF6B5E; }
+.ask .card { background: none; padding: 0; } .ask .del-list { text-align: left; } .ask .check-big, .ask .done-ic { margin-left: auto; margin-right: auto; }
+
 /* While someone types on a phone, the button goes back under the form. Stuck to the bottom, it sat on the box above the keyboard. */
 @media (pointer: coarse) { .onb:has(input:not([type=radio]):not([type=checkbox]):not([type=file]):focus, textarea:focus) .onb-foot { position: static; } }

@@ -8,7 +8,7 @@
 const { spawn } = require('child_process');
 const fs = require('fs'), os = require('os'), path = require('path');
 const ROOT = path.join(__dirname, '..');
-const BROWSER = ['a11y', 'opening', 'calls', 'forms', 'native', 'ui', 'android', 'screens', 'catchup', 'driverprofile', 'rideraccount', 'activity', 'earnings', 'gpspickup', 'cashpay', 'payfirst', 'apply', 'innerpages', 'walk'];   // npm run test:ui (needs Chrome)
+const BROWSER = ['a11y', 'opening', 'calls', 'forms', 'native', 'ui', 'android', 'screens', 'catchup', 'driverprofile', 'rideraccount', 'activity', 'earnings', 'gpspickup', 'cashpay', 'payfirst', 'apply', 'innerpages', 'popups', 'walk'];   // npm run test:ui (needs Chrome)
 // Slowest first, so the lanes finish at about the same time.
 const FIRST = ['reliability', 'nightshare', 'review', 'drivers', 'flows', 'walletlock', 'security', 'school', 'e2e'];
 const ui = process.argv.includes('--ui'), only = process.argv.slice(2).filter((x) => x !== '--ui');

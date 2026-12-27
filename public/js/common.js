@@ -446,7 +446,7 @@
     bind(root, nameId, phoneId) { root.querySelectorAll('[data-person]').forEach((b) => b.onclick = () => { const x = this.list()[+b.dataset.person]; if (x) { K.fill(root.querySelector('#' + nameId), x.name); K.fill(root.querySelector('#' + phoneId), K.prettyPhone(x.phone)); } }); },
   };
   // A button that says what it's doing. Returns a function that puts it back.
-  K.busy = (btn, label) => { const was = btn.innerHTML; btn.disabled = true; btn.innerHTML = `<span class="spin" aria-hidden="true"></span> ${K.esc(label)}`; return () => { btn.disabled = false; btn.innerHTML = was; }; };
+  K.busy = (btn, label) => { const was = btn.innerHTML; btn.disabled = true; btn.innerHTML = `<span class="spin" aria-hidden="true"></span> <span>${K.esc(label)}</span>`; return () => { btn.disabled = false; btn.innerHTML = was; }; };
   // Names typed all in capitals read as shouting: "JACOB KAMATE" is shown as "Jacob Kamate". Anything with small
   // letters is left as typed, and so are model codes ("TVS", "CB125").
   K.tidy = (s) => { s = String(s || ''); if (/\p{Ll}/u.test(s)) return s; return s.replace(/[\p{L}\p{N}]+/gu, (w) => (/\d/.test(w) || (w.length < 5 && !/[AEIOUY]/.test(w)) ? w : w[0] + w.slice(1).toLowerCase())); };
@@ -788,11 +788,39 @@
     });
   };
 
-  K.modal = function (html, { drawer = false, onClose } = {}) {
+  // Every pop-up has the same top, as on an iPhone: Cancel on the left, the title, and on the right the button that finishes it,
+  // by a short word (data-top="Save"). One that only shows something, or acts as you tap (h2 data-done), has Done there instead.
+  // A question ({ ask: true }) has no bar: its words are centred and the answers sit under them.
+  const shut = (word, cls = '') => `<button type="button" class="link-btn ${cls}" data-close>${word}</button>`;
+  const topBtn = (dlg, b) => {
+    const bar = dlg.querySelector('.pk-bar'), f = b.form; if (!bar) return b;
+    if (f) { f.id = f.id || 'f-' + Math.random().toString(36).slice(2, 8); b.setAttribute('form', f.id); }
+    b.className = 'link-btn'; b.classList.add('go'); b.removeAttribute('style'); if (b.dataset.top) b.textContent = b.dataset.top;
+    if (bar.lastElementChild.dataset.close != null) bar.firstElementChild.outerHTML = shut('Cancel');
+    bar.lastElementChild.replaceWith(b); return b;
+  };
+  const dress = (dlg) => {
+    const h = dlg.querySelector(':scope > h2:first-child, :scope > :is(.ch-sheet, .help-sheet) > h2:first-child'); if (!h) return;
+    const act = dlg.querySelector('[data-top]'), old = [...dlg.querySelectorAll('.btn[data-close]')].pop(), top = document.createElement('div');
+    const done = !act && h.dataset.done !== 'no' && (h.hasAttribute('data-done') || !dlg.querySelector('button:not([data-close]), input'));
+    if (old) old.remove();
+    dlg.classList.add('sh'); top.className = 'pk-top';
+    top.innerHTML = `<div class="pk-bar">${done ? '<span></span>' : shut('Cancel')}${done ? shut('Done', 'go') : '<span></span>'}</div>`;
+    top.firstElementChild.insertBefore(h, top.firstElementChild.lastElementChild); dlg.prepend(top);
+    if (act) topBtn(dlg, act);
+  };
+  // A yes or no question. Resolves to true for yes.
+  K.ask = (title, text, yes) => new Promise((resolve) => {
+    let r = false; const m = K.modal(`<h2>${title}</h2><p class="muted">${text}</p><button class="btn btn-primary btn-block btn-lg" data-yes>${yes}</button><button class="btn btn-block" data-close>Cancel</button>`, { ask: true, onClose: () => resolve(r) });
+    K.$('[data-yes]', m.el).onclick = () => { r = true; m.close(); };
+  });
+
+  K.modal = function (html, { drawer = false, ask = false, onClose } = {}) {
     const ov = document.createElement('div');
     ov.className = 'overlay';
     ov.innerHTML = `<div class="${drawer ? 'drawer' : 'modal'}" role="dialog" aria-modal="true">${html}</div>`;
     const dlg = ov.firstElementChild, h = dlg.querySelector('h1, h2, h3');
+    if (ask) dlg.classList.add('ask'); else if (!drawer && APP !== 'admin') dress(dlg);
     if (h) { h.id = h.id || 'dlg-' + Math.random().toString(36).slice(2, 8); dlg.setAttribute('aria-labelledby', h.id); }
     const opener = document.activeElement;
     let closed = false;
@@ -856,11 +884,11 @@
       dlg.addEventListener('touchend', end);
       dlg.addEventListener('touchcancel', end);
     }
-    const first = ov.querySelector('input, select, textarea, button:not([data-close])');
+    const first = [...ov.querySelectorAll('input, select, textarea, button:not([data-close])')].find((x) => !x.closest('.pk-bar'));
     // On phones, don't pop the keyboard open for a text box; focus the dialog itself instead.
     if (first && (first.tagName === 'BUTTON' || matchMedia('(pointer: fine)').matches)) first.focus({ preventScroll: true });
     else { dlg.tabIndex = -1; dlg.focus({ preventScroll: true }); }
-    return { el: ov.firstElementChild, close };
+    return { el: dlg, close, top: (b) => topBtn(dlg, b) };
   };
 
   // ---------- installed app ----------
@@ -1434,7 +1462,7 @@
       K.modal(`<h2>Forgot your password?</h2>
         <p class="muted">${call ? 'Call Flytte support from the number you signed up with. We’ll confirm it’s you and set a new password.' : 'Password resets are done by the Flytte team for now. A support line will be listed here soon.'}</p>
         ${call}
-        <button class="btn btn-block" style="margin-top:8px" data-close>Close</button>`);
+        <button class="btn btn-block" data-close>Close</button>`, { ask: true });
     }
 
     // Staff sign in (admin): phone and password on one screen.
@@ -1925,7 +1953,7 @@
 
   function deleteAccount(role) {
     const driver = role === 'driver';
-    const m = K.modal(`<div class="del-sheet"><div class="del-ic">${K.ic('logout')}</div><h2>Delete your account?</h2>
+    const m = K.modal(`<div class="del-sheet"><h2>Delete your account?</h2>
       <p class="muted">This can’t be undone.</p>
       <ul class="del-list">
         <li>Your name, phone number${driver ? ', documents, photos' : ''}, saved places and emergency contact are erased.</li>
@@ -1935,7 +1963,7 @@
       </ul>
       <p class="error" role="alert"></p>
       <button class="btn btn-block btn-lg btn-danger" data-go>Delete account</button>
-      <button class="btn btn-block btn-lg btn-ghost" data-close>Keep my account</button></div>`);
+      <button class="btn btn-block btn-lg" data-close>Keep my account</button></div>`, { ask: true });
     const go = K.$('[data-go]', m.el), err = K.$('.error', m.el);
     const run = async (forfeit) => {
       go.disabled = true; go.innerHTML = '<span class="spin"></span>Deleting…'; err.textContent = '';
