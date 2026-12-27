@@ -2628,7 +2628,6 @@ html.theme-dark .er-goal button { color: var(--brand); }
 .ap-steps .now i { background: #F2B544; color: #0A2A2F; }
 .ap-steps .now, .ap-steps .now div { color: var(--ink); }
 .ap h1:focus { outline: none; }
-.ap h2 { font-size: var(--fs-body); font-weight: 700; margin: 20px 0 10px; }
 .ap-form { flex: 1; display: flex; flex-direction: column; }
 .ap .onb-foot { padding-top: 14px; } .ap .onb-foot .error:empty { display: none; } .ap .onb-foot .error { margin: 0 0 8px; }
 .ap-face { display: flex; align-items: center; gap: 16px; margin: 2px 0 6px; }
@@ -2638,7 +2637,6 @@ html.theme-dark .er-goal button { color: var(--brand); }
 .ap-face .cam-badge { width: 34px; height: 34px; }
 .ap-face b { display: block; font-size: var(--fs-body); } .ap-face small { display: block; margin-top: 3px; font-size: var(--fs-small); line-height: 1.4; color: var(--ink-2); }
 .ap-veh { border: 0; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.ap-veh legend { padding: 0; margin-bottom: 8px; font-weight: 600; font-size: var(--fs-mid); }
 .ap-veh label { position: relative; display: grid; justify-items: center; gap: 8px; margin: 0; padding: 14px 10px 12px; border-radius: 16px; box-shadow: inset 0 0 0 1.5px var(--line); cursor: pointer; font-size: var(--fs-body); }
 .ap-veh label:has(:checked) { box-shadow: inset 0 0 0 2px var(--brand); background: var(--brand-soft); }
 .ap-veh label:has(:focus-visible) { outline: 3px solid var(--gold); outline-offset: 2px; }
@@ -2658,7 +2656,34 @@ html.theme-dark .ap-steps .done i { background: #0E6E73; } html.theme-dark .ap-s
 html.theme-dark .ap-steps i { background: #2C2C2E; } html.theme-dark .ap-steps .now i { background: #F2B544; }
 html.theme-dark .ap-face button, html.theme-dark .ap .doc .st { color: var(--brand); } html.theme-dark .ap .doc.done .st { color: #4CE07A; } html.theme-dark .ap .doc.need .st { color: var(--stop); }
 .payto .ap-num { display: block; font-size: var(--fs-body); }
-.ap-form h1 { margin-bottom: 16px; }
 .cam-bar { position: relative; }
 .cam-up { position: absolute; right: 24px; top: 50%; transform: translateY(-50%); display: grid; justify-items: center; gap: 4px; min-width: 64px; min-height: 48px; padding: 4px; border: 0; background: none; color: #fff; font: inherit; font-size: var(--fs-small); font-weight: 600; cursor: pointer; }
 .cam-up svg { width: 26px; height: 26px; } .cam-up[hidden] { display: none; }
+
+/* Driver sign-up wears the app's own look: grey page, white cards, grouped rows. */
+body:has(.ap) { background: var(--ios-grouped); }
+.onb.ap { background: var(--ios-grouped); padding-left: 18px; padding-right: 18px; }
+.ap .onb-foot { background: var(--ios-grouped); margin-left: -18px; margin-right: -18px; padding-left: 18px; padding-right: 18px; }
+.ap h1 { font-size: var(--fs-title); font-weight: 700; line-height: 1.12; margin: 0 0 14px; } .ap h1 + .lead { margin-top: -8px; color: var(--ios-label2); }
+.ap .set-h { margin: 18px 16px 8px; font-family: inherit; font-size: var(--fs-mid); font-weight: 600; letter-spacing: 0; color: var(--ios-label2); } .ap h1 + .set-h { margin-top: 4px; }
+.ap-card { background: var(--ios-cell); border-radius: var(--ios-radius); padding: 16px; margin: 0 0 14px; }
+.ap-card > label:first-child { margin-top: 0; }
+.ap-card .ap-face { margin: 0; } .ap-card .ap-face button { width: 68px; height: 68px; } .ap-card .ap-face button > svg { width: 30px; height: 30px; }
+.ap-card .ap-face .cam-badge { width: 27px; height: 27px; right: -4px; bottom: -4px; } .ap-card .ap-face .cam-badge svg { width: 15px; height: 15px; }
+.ap-line { display: flex; align-items: center; gap: 12px; font-size: var(--fs-body); font-weight: 400; cursor: pointer; } .ap-line small { display: block; margin-top: 2px; font-size: var(--fs-small); color: var(--ios-label2); }
+.ap-line input { appearance: none; -webkit-appearance: none; flex: none; position: relative; width: 51px; height: 31px; margin: 0; padding: 0; border: 0; border-radius: 31px; background: var(--surface-2, #E5E5EA); cursor: pointer; transition: background .2s; }
+.ap-line input::after { content: ''; position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff; box-shadow: 0 2px 6px rgba(0,0,0,.2); transition: transform .25s cubic-bezier(.32,.72,0,1); }
+.ap-line input:checked { background: var(--go, #34C759); } .ap-line input:checked::after { transform: translateX(20px); } .ap-line input:focus-visible { outline: 2.5px solid var(--ink); outline-offset: 2px; }
+.ap-veh { margin: 0 0 14px; } .ap-veh label { background: var(--ios-cell); border-radius: var(--ios-radius); box-shadow: none; } .ap-veh label:has(:checked) { background: var(--ios-cell); }
+.ap-card .payto { margin: 0; padding: 0; background: none; } .ap-card #mmWrap label { margin-top: 0; }
+.ap-list { background: var(--ios-cell); border-radius: var(--ios-radius); overflow: hidden; margin: 0 0 14px; }
+.ap .doc, .ap-row { position: relative; display: flex; align-items: center; gap: 14px; width: 100%; min-height: 60px; margin: 0; padding: 11px 16px; border: 0; border-radius: 0; background: none; color: var(--ink); font: inherit; font-size: var(--fs-body); font-weight: 400; text-align: left; text-decoration: none; cursor: pointer; }
+.ap-row { min-height: 52px; }
+.ap .doc .ic, .ap-row .ic { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: 9px; overflow: hidden; background: var(--brand-soft); color: #0E6E73; }
+.ap .doc .ic svg, .ap-row .ic svg { width: 18px; height: 18px; } .ap-row > svg { color: #C4C4C7; } .ap .doc small { font-weight: 400; color: var(--ios-label2); } .ap .doc .st { font-weight: 600; }
+.ap .doc + .doc::before, .ap-row + .ap-row::before { content: ''; position: absolute; left: 62px; right: 0; top: 0; height: .5px; background: var(--ios-sep); }
+.ap .doc:active, .ap-row:active { background: var(--ios-grouped); } .ap .doc:focus-visible, .ap-row:focus-visible { outline: 2.5px solid var(--ink); outline-offset: -3px; border-radius: var(--ios-radius); }
+.ap-out { width: 100%; min-height: 52px; margin: 8px 0 14px; border: 0; border-radius: var(--ios-radius); background: var(--ios-cell); color: var(--stop); font: inherit; font-size: var(--fs-body); cursor: pointer; }
+.ap-kv { padding: 2px 16px; } .ap-kv .kv b { font-weight: 600; }
+.ap-steps i { background: var(--ios-cell); } .ap-steps li + li::before { background: var(--ios-sep); }
+html.theme-dark .ap { --ios-label2: #AEAEB2; } html.theme-dark .ap .doc .ic, html.theme-dark .ap-row .ic { color: var(--brand); }
