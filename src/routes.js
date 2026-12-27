@@ -1027,7 +1027,7 @@ r.get('/drivers/demand', auth.requireAuth('driver'), wrap(async (req, res) => {
 r.get('/admin/pricing/live', auth.requireAuth('admin'), staff.need('settings.view'), wrap(async (req, res) => {
   const s = await getSettings();
   const lat = Number(req.query.lat) || 0.3136, lng = Number(req.query.lng) || 32.5811;
-  res.json(await surge.conditions(lat, lng, s.dynamic));
+  res.json({ ...(await surge.conditions(lat, lng, s.dynamic)), rainSet: surge.rainOverride() });
 }));
 r.post('/admin/pricing/rain', auth.requireAuth('admin'), staff.need('settings'), wrap(async (req, res) => {
   const mm = req.body && req.body.mm;
@@ -2333,7 +2333,21 @@ r.get('/admin/live', admin, staff.need('view'), wrap(async (req, res) => {
   res.json({ drivers: rt.liveDrivers(), trips: (await rt.loadTrips(rows.map((x) => x.id))).map((t) => rt.view(t, 'admin')) });
 }));
 
+// The console's lists: search (?q=), a filter (?show=), and a page at a time (?limit=&skip=).
+const paged = (req, max) => ` LIMIT ${Math.min(max, whole(req.query.limit) || max)} OFFSET ${Math.min(1e6, whole(req.query.skip) || 0)}`;
+// A name, part of a phone number, or a plate. Adds to params and gives back the SQL.
+const matching = (params, q, cols, plates = []) => {
+  const put = (v) => `$${params.push(v)}`, digits = q.replace(/\D/g, '').replace(/^(0|256)/, '');
+  const like = put('%' + likeSafe(q) + '%'), sql = cols.names.map((c) => `${c} ILIKE ${like}`);
+  if (digits.length >= 4 && /^[\d\s+]+$/.test(q)) { const d = put('%' + digits + '%'); sql.push(...cols.phones.map((c) => `${c} LIKE ${d}`)); }
+  if (plates.length) { const p = put('%' + likeSafe(q.replace(/\s/g, '').toUpperCase()) + '%'); sql.push(...plates.map((c) => `REPLACE(UPPER(COALESCE(${c},'')), ' ', '') LIKE ${p}`)); }
+  return `(${sql.join(' OR ')})`;
+};
 r.get('/admin/drivers', admin, staff.need('drivers.view'), wrap(async (req, res) => {
+  const params = [], where = ['u.deleted_at IS NULL'], q = clean(req.query.q, 60), show = String(req.query.show || '');
+  if (['pending', 'approved', 'suspended', 'rejected'].includes(show)) where.push(`d.status = '${show}'`);
+  if (whole(req.query.id)) where.push(`u.id = $${params.push(whole(req.query.id))}`);
+  if (q) where.push(matching(params, q, { names: ['u.name'], phones: ['u.phone'] }, ['d.plate']));
   const { rows } = await db.query(`
     SELECT u.id, u.name, u.phone, u.blocked, u.rating_sum, u.rating_count, u.created_at, d.*,
       (SELECT COUNT(*)::int FROM trips t WHERE t.driver_id = u.id AND t.status = 'completed') AS trips,
@@ -2345,8 +2359,8 @@ r.get('/admin/drivers', admin, staff.need('drivers.view'), wrap(async (req, res)
       (SELECT COUNT(*)::int FROM driver_events e WHERE e.driver_id = u.id AND e.kind IN ('offer_declined','offer_missed') AND e.created_at > NOW() - INTERVAL '30 days') AS ev_rej,
       (SELECT COUNT(*)::int FROM driver_events e WHERE e.driver_id = u.id AND e.kind = 'driver_cancelled' AND e.created_at > NOW() - INTERVAL '30 days') AS ev_can
     FROM drivers d JOIN users u ON u.id = d.user_id
-    WHERE u.deleted_at IS NULL
-    ORDER BY CASE d.status WHEN 'pending' THEN 0 ELSE 1 END, u.id DESC LIMIT 300`);
+    WHERE ${where.join(' AND ')}
+    ORDER BY CASE d.status WHEN 'pending' THEN 0 ELSE 1 END, u.id DESC${paged(req, 300)}`, params);
   const same = await samePlate(rows.map((x) => x.id));
   res.json(rows.map((x) => ({
     docsNeeded: Object.keys(DOC_KINDS).length,
@@ -2548,9 +2562,13 @@ r.post('/admin/drivers/:id/status', admin, staff.need('drivers.manage'), wrap(as
 }));
 
 r.get('/admin/riders', admin, staff.need('riders.view'), wrap(async (req, res) => {
+  const params = [], where = ["role = 'rider'", 'u.deleted_at IS NULL'], q = clean(req.query.q, 60), show = req.query.show;
+  if (show === 'blocked') where.push('u.blocked');
+  if (show === 'new') where.push("u.created_at > NOW() - INTERVAL '7 days'");
+  if (q) where.push(matching(params, q, { names: ['u.name'], phones: ['u.phone'] }));
   const { rows } = await db.query(`SELECT u.id, u.name, u.phone, u.wallet_balance, u.blocked, u.created_at,
       (SELECT COUNT(*)::int FROM trips t WHERE t.rider_id = u.id AND t.status = 'completed') AS trips
-    FROM users u WHERE role = 'rider' AND u.deleted_at IS NULL ORDER BY id DESC LIMIT 300`);
+    FROM users u WHERE ${where.join(' AND ')} ORDER BY id DESC${paged(req, 300)}`, params);
   res.json(rows);
 }));
 
@@ -2596,7 +2614,16 @@ r.post('/admin/trips/:id/search-now', admin, staff.need('trips.manage'), wrap(as
 }));
 
 r.get('/admin/trips', admin, staff.need('trips.view'), wrap(async (req, res) => {
-  const { rows } = await db.query('SELECT id FROM trips ORDER BY id DESC LIMIT 100');
+  const params = [], where = [], q = clean(req.query.q, 60);
+  const st = { live: "'awaiting_payment','requested','accepted','arrived','in_progress'", booked: "'scheduled'", done: "'completed'", off: "'cancelled','no_drivers'" }[req.query.show];
+  if (st) where.push(`t.status IN (${st})`);
+  if (/^#?\d{1,9}$/.test(q)) {   // a trip number, or the end of a phone number
+    const ids = [`t.id = $${params.push(Number(q.replace('#', '')))}`];
+    if (q.replace(/\D/g, '').length >= 6) ids.push(matching(params, q, { names: [], phones: ['ru.phone', 'du.phone'] }));
+    where.push(`(${ids.join(' OR ')})`);
+  } else if (q) where.push(matching(params, q, { names: ['ru.name', 'du.name', 't.pickup_address', 't.drop_address'], phones: ['ru.phone', 'du.phone'] }, ['d.plate']));
+  const { rows } = await db.query(`SELECT t.id FROM trips t ${q ? 'JOIN users ru ON ru.id = t.rider_id LEFT JOIN users du ON du.id = t.driver_id LEFT JOIN drivers d ON d.user_id = t.driver_id' : ''}
+    ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY t.id DESC${paged(req, 100)}`, params);
   res.json((await rt.loadTrips(rows.map((x) => x.id))).map((t) => rt.view(t, 'admin')));
 }));
 
@@ -2661,8 +2688,11 @@ r.get('/admin/payouts', admin, staff.need('money'), wrap(async (req, res) => {
   res.json({ available: payouts.available(), autoMax: payouts.autoMax(), balance: await payouts.balance() });
 }));
 r.get('/admin/withdrawals', admin, staff.need('money'), wrap(async (req, res) => {
+  const params = [], where = [], q = clean(req.query.q, 60), st = { wait: "'pending','sending'", paid: "'paid'", off: "'failed','rejected'" }[req.query.show];
+  if (st) where.push(`w.status IN (${st})`);
+  if (q) where.push(matching(params, q, { names: ['u.name'], phones: ['u.phone', 'w.momo_number'] }));
   const { rows } = await db.query(`SELECT w.*, u.name, u.phone FROM withdrawals w JOIN users u ON u.id = w.driver_id
-    ORDER BY CASE w.status WHEN 'pending' THEN 0 ELSE 1 END, w.id DESC LIMIT 100`);
+    ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY CASE w.status WHEN 'pending' THEN 0 ELSE 1 END, w.id DESC${paged(req, 100)}`, params);
   res.json(rows);
 }));
 r.post('/admin/withdrawals/:id', admin, staff.need('money'), wrap(async (req, res) => {
@@ -2807,7 +2837,7 @@ r.get('/admin/audit', admin, staff.need('staff'), wrap(async (req, res) => {
   if (whole(req.query.before)) { params.push(whole(req.query.before)); where.push(`id < $${params.length}`); }
   const q = clean(req.query.q, 60);
   if (q) { params.push('%' + likeSafe(q) + '%'); where.push(`(action ILIKE $${params.length} OR target ILIKE $${params.length} OR detail ILIKE $${params.length} OR staff_name ILIKE $${params.length})`); }
-  const { rows } = await db.query(`SELECT * FROM admin_audit ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY id DESC LIMIT 100`, params);
+  const { rows } = await db.query(`SELECT * FROM admin_audit ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY id DESC${paged(req, 100)}`, params);
   res.json(rows.map((x) => ({ id: x.id, at: x.created_at, staff: x.staff_id ? { id: x.staff_id, name: x.staff_name, role: x.staff_role } : null,
     action: x.action, target: x.target, detail: (() => { try { return JSON.parse(x.detail); } catch { return x.detail; } })(), ip: x.ip })));
 }));
@@ -2984,11 +3014,14 @@ r.get('/admin/payments', admin, staff.need('money'), wrap(async (req, res) => {
   const params = [], where = [];
   const status = String(req.query.status || '');
   if (status === 'stuck') where.push("p.status = 'pending' AND p.created_at < NOW() - INTERVAL '10 minutes'");
+  else if (status === 'unpaid') where.push("p.status IN ('failed','expired')");
   else if (['pending', 'successful', 'failed', 'expired'].includes(status)) { params.push(status); where.push(`p.status = $${params.length}`); }
   const q = clean(req.query.q, 60);
   if (q) { params.push('%' + likeSafe(q) + '%'); where.push(`(p.tx_ref ILIKE $${params.length} OR u.name ILIKE $${params.length} OR u.phone ILIKE $${params.length})`); }
   const { rows } = await db.query(`SELECT p.*, u.name, u.phone FROM payments p JOIN users u ON u.id = p.user_id
-    ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY p.created_at DESC LIMIT 200`, params);
+    ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY p.created_at DESC${paged(req, 200)}`, params);
+  const list = rows.map((p) => ({ ref: p.tx_ref, user: { id: p.user_id, name: p.name, phone: p.phone }, purpose: p.purpose, amount: p.amount, fee: p.fee, status: p.status, provider: p.provider, providerRef: p.provider_ref, tripId: p.trip_id, at: p.created_at }));
+  if (req.query.list) return res.json({ payments: list });   // more of the list: the books are already on screen
   // The books, all time: money in through Relworx, money out to drivers, and what Flytte holds for people.
   const m = await db.one(`SELECT
       (SELECT COALESCE(SUM(amount),0)::bigint FROM payments WHERE status = 'successful' AND provider IN ('relworx','relworx_card')) AS "inAmount",
@@ -3009,7 +3042,7 @@ r.get('/admin/payments', admin, staff.need('money'), wrap(async (req, res) => {
   // Relworx wallet should hold roughly: in − fees on the way in − paid out − fees on the way out.
   const expected = n('inAmount') - n('inFees') - n('outAmount') - n('outFees') - n('companyOut') - n('companyFees');
   res.json({
-    payments: rows.map((p) => ({ ref: p.tx_ref, user: { id: p.user_id, name: p.name, phone: p.phone }, purpose: p.purpose, amount: p.amount, fee: p.fee, status: p.status, provider: p.provider, providerRef: p.provider_ref, tripId: p.trip_id, at: p.created_at })),
+    payments: list,
     books: { inAmount: n('inAmount'), inFees: n('inFees'), outAmount: n('outAmount'), outFees: n('outFees'), outWaiting: n('outWaiting'), riderWallets: n('riderWallets'), businessWallets: n('businessWallets'), companyOut: n('companyOut') + n('companyFees'),
       owedToDrivers: n('owedToDrivers'), owedByDrivers: n('owedByDrivers'), stuck: m.stuck, failedWeek: m.failedWeek,
       relworxBalance: relworx, expected },

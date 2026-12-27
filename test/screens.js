@@ -107,7 +107,7 @@ const mock = http.createServer((req, res) => {
 
   for (const w of [390, 1280]) {
     const p = await open('admin', admin, '/admin#performance', w); await p.waitForSelector('.perf', { timeout: 15000 }); await sleep(300);
-    const n = await p.evaluate(() => ({ over: document.documentElement.scrollWidth - innerWidth, cols: document.querySelectorAll('#pfDaily .cols-hit').length, trips: document.querySelector('.perf .kpi b').textContent }));
+    const n = await p.evaluate(() => ({ over: document.documentElement.scrollWidth - innerWidth, cols: document.querySelectorAll('#pfDaily .cols-hit').length, trips: document.querySelector('.perf [data-show=trips] b').textContent }));
     ok(n.over <= 0 && n.cols === 30 && n.trips === '2', `Performance at ${w}px: fits, one column a day, counts the trips`);
     await p.click('[data-days="7"]'); await p.waitForFunction(() => document.querySelectorAll('#pfDaily .cols-hit').length === 7, null, { timeout: 8000 });
     await p.focus('#pfDaily .cols-plot'); await p.keyboard.press('ArrowLeft'); await p.keyboard.press('ArrowRight');

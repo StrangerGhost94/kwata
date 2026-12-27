@@ -9,7 +9,7 @@
     ['Settings', [['pricing', 'Pricing', 'settings.view', 'tag'], ['promos', 'Promotions', 'settings.view', 'gift'], ['driverRules', 'Driver rules', 'settings.view', 'settings']]],
     ['Control', [['staff', 'Staff', 'staff', 'user'], ['security', 'Security', 'company', 'lock'], ['system', 'System', 'company', 'bolt'], ['audit', 'Audit log', 'staff', 'list']]]];
   const ALL_TABS = GROUPS.flatMap(([, t]) => t), SHORT = { checks: 'Checks', company: 'Money', help: 'Help' };
-  let me = null, perms = [], TABS = [], MTABS = [], MORE = [], extra = null, codesLeft = null;
+  let me = null, perms = [], TABS = [], MTABS = [], MORE = [], extra = null, lists = null, codesLeft = null;
   const can = (p) => perms.includes(p);
   let fitRaf = 0;
   let tab = location.hash.slice(1) || 'overview';
@@ -30,6 +30,7 @@
     codesLeft = meOut.backupLeft;
     extra = FlytteAdmin({ can, me, form, go: (id) => { tab = id; location.hash = id; show(); }, tidy: { busy: busyBtn, codes: newCodes }, counts: refreshCounts,
       live: { stats: () => stats, start: startLive, columns } });
+    lists = FlytteLists({ can, extra, form, me, tab: () => tab, counts: refreshCounts, columns, showDocs, addDriver, decide, told, who, night: nightShareBlock, roleName: (r) => ROLE_NAME[r] || r });
     if (!TABS.some(([id]) => id === tab)) tab = 'overview';
     watchIdle();
     root.innerHTML = `<div class="shell"><nav class="side" aria-label="Admin sections">
@@ -73,17 +74,17 @@
     window.scrollTo(0, 0);
     const main = K.$('#main');
     main.innerHTML = K.skeleton('title-list', 5);
-    ({ ...extra, overview: extra.home, performance: performanceTab, find, drivers, checks, driverRules, riders, trips, pricing, promos, companies, help, safety, payouts, money, exports, staff: staffTab, audit }[tab] || extra.home)(main).then(() => viewOnly(main)).catch((e) => { main.innerHTML = `<p class="error">${K.esc(e.message)}</p>`; });
+    ({ ...extra, ...lists, overview: extra.home, checks, driverRules, pricing, promos, exports, staff: staffTab, safety: (m) => lists.safety(m, stats.nightShare) }[tab] || extra.home)(main).then(() => viewOnly(main)).catch((e) => { main.innerHTML = `<p class="error">${K.esc(e.message)}</p>`; });
   }
 
   // Settings and business accounts are read-only for staff whose role can't change them.
   function viewOnly(main) {
-    const need = { driverRules: 'settings', pricing: 'settings', promos: 'settings', companies: 'business.manage' }[tab];
+    const need = { driverRules: 'settings', pricing: 'settings', promos: 'settings' }[tab];
     if (!need || can(need)) return;
     main.querySelectorAll('input, select, textarea').forEach((x) => { x.disabled = true; });
     main.querySelectorAll('button').forEach((b) => { b.disabled = true; b.title = 'Your role can view this, not change it'; });
     const h = main.querySelector('h1');
-    if (h && !main.querySelector('.view-only')) h.insertAdjacentHTML('afterend', '<p class="view-only badge warn" style="display:inline-block;margin:0 0 10px">View only: your role can’t change this</p>');
+    if (h && !main.querySelector('.view-only')) h.insertAdjacentHTML('afterend', '<p class="ls-intro view-only">You can look, but your role can’t change this.</p>');
   }
 
   const moreCounts = () => ({ payouts: stats.pendingWithdrawals, safety: stats.openSos, help: stats.openIssues, drivers: stats.pendingDrivers, checks: (stats.pendingChanges || 0) + (stats.openReports || 0) });
@@ -147,7 +148,6 @@
     ['save', 'saveR', 'saveG'].forEach((id) => { const b = main.querySelector('#' + id); if (b) b.classList.add('save-sticky'); });
   }
 
-  const badge = (s) => `<span class="badge ${({ approved: 'ok', completed: 'ok', paid: 'ok', pending: 'warn', sending: 'warn', failed: 'bad', requested: 'warn', accepted: 'warn', arrived: 'warn', in_progress: 'warn', suspended: 'bad', rejected: 'bad', cancelled: 'bad', no_drivers: 'bad' })[s] || ''}">${K.esc(String(s).replace('_', ' '))}</span>`;
 
   async function startLive() {
     liveMap = K.map('liveMap', K.KAMPALA, 12);
@@ -174,30 +174,6 @@
     live.trips.filter((t) => t.status === 'requested').forEach((t) => L.marker([t.pickup.lat, t.pickup.lng], { icon: K.divIcon('<div class="pin-ci" style="background:#fff;border-color:#000"></div>', [16, 16]) }).bindPopup(`Trip #${t.id} · ${K.esc(t.rider.name)} · waiting`).addTo(liveLayer));
   }
 
-  async function drivers(main) {
-    const list = await K.api('/admin/drivers');
-    main.innerHTML = `<div class="row" style="align-items:flex-end;margin-bottom:6px"><div class="grow"><h1 style="margin:0">Drivers</h1>
-        <p class="muted" style="margin:6px 0 0">Drivers apply in the Driver app and upload their documents. Check them here before approving, or add a driver you’ve met in person.</p></div>
-        ${can('drivers.manage') ? `<button class="btn btn-primary" id="addDriver" style="flex:none">${K.ic('plus')} Add driver</button>` : ''}</div>
-      <div class="table-wrap" style="margin-top:16px"><table><thead><tr><th>Driver</th><th>Vehicle</th><th>Permit</th><th>Trips</th><th>Rating</th><th title="Last 30 days: requests accepted · trips cancelled by the driver">Accept · cancel</th><th>Balance</th><th>Status</th><th></th></tr></thead><tbody>
-      ${list.map((d) => `<tr><td><button class="link-btn" data-person="${d.id}"><b>${K.esc(d.name)}</b></button><br><span class="small muted">${K.esc(K.prettyPhone(d.phone))}</span></td>
-        <td>${K.vehicleEmoji(d.vehicleType)} <span class="plate-tag">${K.esc(d.plate)}</span><br><span class="small muted">${K.esc(d.vehicle)}</span>${d.samePlate ? `<br><span class="badge warn" title="${K.esc(who(d.samePlate))}">Plate used twice</span>` : ''}</td>
-        <td>${K.esc(d.licenseNo)}${expiryTag(d.nextExpiry)}</td><td>${d.trips}</td><td>${d.rating ? '★ ' + d.rating : '—'}</td>
-        <td>${d.acceptanceRate == null ? '<span class="muted">—</span>' : `${d.acceptanceRate}% / ${d.cancellationRate ?? 0}%`}</td>
-        <td>${d.balance < 0 ? `<span style="color:var(--stop)">${K.ugx(d.balance)}</span><br><span class="tiny muted">owes commission</span>` : K.ugx(d.balance)}</td><td>${badge(d.status)}</td>
-        <td style="white-space:nowrap">${can('drivers.docs') ? `<button class="btn btn-sm" data-docs="${d.id}" data-name="${K.esc(d.name)}" data-status="${d.status}" data-plate="${K.esc(d.plate)}" data-veh="${K.esc(d.vehicle)}" data-woman="${d.woman ? 1 : ''}" data-school="${d.school ? 1 : ''}">${d.status === 'pending' ? 'Check & approve' : 'Documents'} (${d.docs || 0}/${d.docsNeeded})</button>` : ''}
-        ${!can('drivers.manage') ? '' : d.status !== 'approved' ? `<button class="btn btn-primary btn-sm" data-id="${d.id}" data-s="approved">Approve</button>` : `<button class="btn btn-sm" data-id="${d.id}" data-s="suspended">Suspend</button>`}
-        ${can('users.password') ? `<button class="btn btn-ghost btn-sm" data-pw="${d.id}" data-name="${K.esc(d.name)}">Reset password</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="8" class="muted">No drivers yet. Click “Add driver” after you’ve met and checked them.</td></tr>'}
-      </tbody></table></div>`;
-    main.querySelectorAll('[data-s]').forEach((b) => b.onclick = async () => {
-      const out = await decide(b.dataset.id, { status: b.dataset.s }); if (!out) return;
-      K.toast(`Driver ${b.dataset.s}${told(out)}`); await refreshCounts(); show();
-    });
-    bindReset(main); bindPeople(main);
-    if (K.$('#addDriver')) K.$('#addDriver').onclick = addDriver;
-    main.querySelectorAll('[data-docs]').forEach((b) => b.onclick = () => showDocs(b.dataset.docs, b.dataset.name, b.dataset.status, { plate: b.dataset.plate, vehicle: b.dataset.veh, woman: !!b.dataset.woman, school: !!b.dataset.school, ...(({ samePlate, rejectNote }) => ({ samePlate, rejectNote }))(list.find((x) => String(x.id) === b.dataset.docs) || {}) }));
-  }
-
   const who = (list) => list.map((x) => `${x.name} (${x.status === 'pending' ? 'waiting for approval' : x.status})`).join(', ');
   const told = (out) => (out.texted === undefined ? '' : out.texted ? '. They’ve been sent an SMS.' : '. The SMS didn’t go through, so please call them.');
   // Approve, reject or pause. If another driver has the same plate, the team decides whether they share the vehicle.
@@ -211,107 +187,73 @@
   }
   const REASONS = ['Your face isn’t clear in the profile photo.', 'The National ID photo isn’t clear.', 'The driving permit photo isn’t clear.', 'The vehicle photos aren’t clear.', 'The number plate doesn’t match the vehicle photo.'];
 
-  function expiryTag(day) {
-    if (!day) return '';
-    const days = Math.round((Date.parse(day) - Date.parse(new Date(Date.now() + 3 * 3600e3).toISOString().slice(0, 10))) / 86400e3);
-    if (days < 0) return `<br><span class="badge bad">Document expired ${day}</span>`;
-    if (days <= 30) return `<br><span class="badge warn">Expires in ${days} day${days === 1 ? '' : 's'}</span>`;
-    return `<br><span class="tiny muted">Next expiry ${day}</span>`;
-  }
-
-  // Photo & plate checks: changes drivers asked for, and riders' reports that something didn't match.
+  // Photo and plate checks: changes drivers asked for, and riders' reports that something didn't match.
   async function checks(main) {
     const [changes, reports] = await Promise.all([K.api('/admin/changes'), K.api('/admin/reports')]);
     const img = (src, cap) => `<figure>${src ? `<a href="${src}" target="_blank" rel="noopener"><img src="${src}" alt="${K.esc(cap)}" loading="lazy" decoding="async"></a>` : '<div class="noimg">None</div>'}<figcaption>${K.esc(cap)}</figcaption></figure>`;
-    const veh = (v) => `<b class="plate-tag">${K.esc(v.plate || '—')}</b><br><span class="small muted">${K.esc([v.vehicleColor, v.vehicleMake].filter(Boolean).join(' ') || '—')}</span>`;
-    const open = reports.filter((r) => !r.resolved), done = reports.filter((r) => r.resolved);
+    const veh = (v) => `<b class="plate-tag">${K.esc(v.plate || 'No plate')}</b><br><span class="small muted">${K.esc([v.vehicleColor, v.vehicleMake].filter(Boolean).join(' '))}</span>`;
     main.innerHTML = `<h1>Photo and plate checks</h1>
-      <p class="muted" style="max-width:760px">Drivers can’t change their photo or number plate on their own. Check each request against their ID, permit and vehicle photo. Riders keep seeing the approved details until you approve.</p>
-      <h2 style="margin-top:22px">Waiting for you (${changes.length})</h2>
-      ${changes.length ? changes.map((c) => `<div class="check-card" data-c="${c.id}">
-          <div class="cc-head"><span><b>${K.esc(c.driver.name)}</b> <span class="small muted">${K.esc(c.driver.phone)} · ${K.when(c.at)}</span></span><span class="badge warn">${c.kind === 'photo' ? (c.driver.status === 'approved' ? 'New profile photo' : 'Sign-up photo') : 'Vehicle / plate change'}</span></div>
+      <p class="ls-intro">Riders keep seeing the approved photo and plate until you decide.</p>
+      ${changes.map((c) => `<div class="check-card" data-c="${c.id}">
+          <div class="sos-h"><b>${K.esc(c.driver.name)}</b><span>${c.kind === 'photo' ? (c.driver.status === 'approved' ? 'New profile photo' : 'Sign-up photo') : 'New vehicle or plate'}, ${K.when(c.at)}</span></div>
           ${c.kind === 'photo'
             ? `<div class="doc-thumbs four">${img(c.current.photo, 'Approved photo')}${img(c.requested.photo, 'New photo')}${img(c.compare.national_id, 'National ID')}${img(c.compare.license, 'Driving permit')}</div>
-               <p class="small muted">Approve only if the new photo is clearly the same person as on the ID and permit.</p>`
-            : `<div class="veh-compare"><div><span class="small muted">Now</span><br>${veh(c.current)}</div><div class="arrow">→</div><div><span class="small muted">Asked for</span><br>${veh(c.requested)}</div></div>
-               <div class="doc-thumbs">${img(c.current.photo, 'Current vehicle photo')}${img(c.requested.photo, 'New vehicle photo (live)')}</div>
-               <p class="small muted">Approve only if the plate in the new photo is readable and matches what they typed. Check the registration if anything looks off.</p>${c.samePlate ? `<p class="review-note pending"><span><b>Plate used twice</b>${K.esc(who(c.samePlate))}. Approve only if they share this vehicle.</span></p>` : ''}`}
-          <div class="row" style="gap:8px;flex-wrap:wrap"><input class="fill" data-note placeholder="Reason, if you reject (the driver sees this)" maxlength="200" style="min-width:220px">
-            <button class="btn btn-danger-soft" data-dec="reject">Reject</button><button class="btn btn-primary" data-dec="approve">Approve</button></div>
-        </div>`).join('') : '<div class="card muted">Nothing waiting.</div>'}
-      <h2 style="margin-top:28px">Reports from riders (${open.length} open)</h2>
-      <p class="muted" style="max-width:760px">When riders report the wrong face or number plate, the driver is paused automatically after the number set in Driver rules (different riders, last 30 days).</p>
-      <div class="table-wrap"><table><thead><tr><th>When</th><th>Report</th><th>Driver</th><th>Rider</th><th>Reports (30 days)</th><th></th></tr></thead><tbody>
-        ${[...open, ...done].map((r) => `<tr class="${r.resolved ? 'faded' : ''}"><td>${K.when(r.at)}<br><span class="small muted">Trip #${r.tripId}</span></td>
-          <td><b>${K.esc(r.label)}</b>${r.note ? `<br><span class="small">“${K.esc(r.note)}”</span>` : ''}</td>
-          <td>${K.esc(r.driver.name)}<br><span class="plate-tag">${K.esc(r.driver.plate)}</span> ${badge(r.driver.status)}</td>
-          <td>${K.esc(r.rider)}</td><td>${r.reports30}</td>
-          <td style="white-space:nowrap">${r.resolved ? `<span class="small muted">${r.dismissed ? 'Not a problem' : 'Confirmed'}</span>`
-            : `<button class="btn btn-sm" data-rep="${r.id}" data-act="confirm">Confirmed</button><button class="btn btn-ghost btn-sm" data-rep="${r.id}" data-act="dismiss">Not a problem</button>`}
-            ${r.driver.status === 'approved' ? `<button class="btn btn-danger-soft btn-sm" data-drv="${r.driver.id}" data-s="suspended">Pause driver</button>` : r.driver.status === 'suspended' ? `<button class="btn btn-sm" data-drv="${r.driver.id}" data-s="approved">Reactivate</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">No reports.</td></tr>'}
-      </tbody></table></div>`;
-    main.querySelectorAll('[data-c]').forEach((card) => card.querySelectorAll('[data-dec]').forEach((b) => b.onclick = async () => {
-      const note = card.querySelector('[data-note]').value.trim();
-      if (b.dataset.dec === 'reject' && !note) { K.toast('Write the reason first, so the driver can fix it.'); card.querySelector('[data-note]').focus(); return; }
-      try { await K.api(`/admin/changes/${card.dataset.c}`, { decision: b.dataset.dec, note }); K.toast(b.dataset.dec === 'approve' ? 'Approved. Riders see it from now on.' : 'Rejected. The driver has been told why.'); await refreshCounts(); show(); }
-      catch (e) { K.toast(e.message); }
-    }));
-    main.querySelectorAll('[data-rep]').forEach((b) => b.onclick = async () => { await K.api(`/admin/reports/${b.dataset.rep}`, { action: b.dataset.act }); await refreshCounts(); show(); });
-    main.querySelectorAll('[data-drv]').forEach((b) => b.onclick = async () => { await K.api(`/admin/drivers/${b.dataset.drv}/status`, { status: b.dataset.s }); K.toast(b.dataset.s === 'approved' ? 'Driver reactivated' : 'Driver paused'); show(); });
+               <p class="small muted">Is it clearly the same person?</p>`
+            : `<div class="veh-compare"><div><span class="small muted">Now</span><br>${veh(c.current)}</div><div><span class="small muted">Asked for</span><br>${veh(c.requested)}</div></div>
+               <div class="doc-thumbs">${img(c.current.photo, 'Vehicle now')}${img(c.requested.photo, 'New photo')}</div>
+               <p class="small muted">Does the plate in the new photo match what they typed?</p>${c.samePlate ? `<p class="review-note pending"><span><b>Plate used twice</b>${K.esc(who(c.samePlate))}. Approve only if they share this vehicle.</span></p>` : ''}`}
+          <div class="sos-b"><button type="button" class="btn btn-danger-soft" data-dec="reject">Reject</button><button type="button" class="btn btn-primary" data-dec="approve">Approve</button></div>
+        </div>`).join('') || '<div class="ls-none">Nothing to check</div>'}
+      <h2 class="ag-h rp-h">Reports from riders</h2><div id="reports"></div>`;
+    const decided = async (id, decision, note, say) => { await K.api(`/admin/changes/${id}`, { decision, note }); K.toast(say); await refreshCounts(); show(); };
+    main.querySelectorAll('[data-c]').forEach((card) => card.querySelectorAll('[data-dec]').forEach((b) => extra.press(b, async () => {
+      if (b.dataset.dec === 'approve') return decided(card.dataset.c, 'approve', '', 'Approved. Riders see it from now on.');
+      form('Reject this change', [['note', 'What’s wrong? The driver sees this', '', 'textarea']], 'Reject', async (v) => { if (!v.note.trim()) throw new Error('Write the reason, so the driver can fix it.'); await decided(card.dataset.c, 'reject', v.note.trim(), 'Rejected. The driver has been told why.'); });
+    })));
+    await lists.reports(K.$('#reports', main), reports, show);
   }
 
-  // Driver rules: waiting time, no-show fee, cash commission limit, heading home, next trips, bonuses.
+  // ---------- Settings pages: a title, a rounded group of fields, a short note ----------
+  const fields = (title, rows, note = '') => `<section class="ag"><h2 class="ag-h">${title}</h2><div class="kpis">${rows.join('')}</div>${note ? `<p class="ag-f">${note}</p>` : ''}</section>`;
+  const num = (id, label, value, more = 'min="0"') => `<div><label for="${id}">${label}</label><input id="${id}" type="number" inputmode="decimal" ${more} value="${value}"></div>`;
+  const onOff = (id, label, on) => `<div><label><input type="checkbox" id="${id}" ${on ? 'checked' : ''}> ${label}</label></div>`;
+  // An emptied or impossible box is pointed out, never saved as 0.
+  function badField(root) {
+    const wrong = [...root.querySelectorAll('input[type=number]')].find((i) => !i.value.trim() || !i.checkValidity() && !i.validity.stepMismatch);
+    if (!wrong) return '';
+    wrong.focus(); return wrong.value.trim() ? wrong.max ? `That number must be between ${wrong.min || 0} and ${wrong.max}.` : `That number must be ${wrong.min || 0} or more.` : 'Fill in this box first.';
+  }
+
   async function driverRules(main) {
-    const s = await K.api('/admin/settings');
-    const d = s.drivers, bonuses = s.bonuses.slice();
-    const draw = () => {
-      main.innerHTML = `<h1>Driver rules</h1>
-        <p class="muted" style="max-width:720px">These protect drivers and keep commission collected. Changes apply to new trips straight away.</p>
-        <div class="kpis" style="max-width:720px">
-          <div><label for="fw">Free waiting at pickup (min)</label><input id="fw" type="number" min="0" max="30" value="${d.freeWaitMin}"></div>
-          <div><label for="nf">No-show fee to driver (UGX)</label><input id="nf" type="number" min="0" step="500" value="${d.noShowFee}"></div>
-          <div><label for="cf">Late cancellation fee to driver (UGX)</label><input id="cf" type="number" min="0" step="500" value="${d.cancelFee}"></div>
-          <div><label for="cg">Free cancellation after a driver accepts (minutes)</label><input id="cg" type="number" min="0" max="30" value="${d.cancelGraceMin}"></div>
-          <div><label for="dlb">Boda: pause cash trips when owed (UGX)</label><input id="dlb" type="number" min="0" step="500" value="${d.debtBoda}"></div>
-          <div><label for="dlc">Car &amp; Comfort: pause cash trips when owed (UGX)</label><input id="dlc" type="number" min="0" step="500" value="${d.debtCar}"></div>
-          <div><label for="dln">New drivers: pause cash trips when owed (UGX)</label><input id="dln" type="number" min="0" step="500" value="${d.debtNew}"></div>
-          <div><label for="dld">A driver counts as new for (days after approval)</label><input id="dld" type="number" min="0" max="90" value="${d.newDays}"></div>
-          <div><label for="hh">Heading home uses per day</label><input id="hh" type="number" min="0" max="10" value="${d.headingHomePerDay}"></div>
-          <div><label for="rd">Document reminder (days before)</label><input id="rd" type="number" min="1" max="90" value="${d.docReminderDays}"></div>
-          <div><label for="mp">Pause driver after reports of wrong face or plate</label><input id="mp" type="number" min="0" max="20" value="${d.mismatchPauseReports}"></div>
-          <div><label><input type="checkbox" id="qn" ${d.queueNext ? 'checked' : ''} style="width:auto"> Line up the next trip near drop-off</label></div>
-          <div><label><input type="checkbox" id="sd" ${d.showDestination !== false ? 'checked' : ''} style="width:auto"> Show the destination before a driver accepts</label>
-            <span class="small muted" style="display:block">Off: drivers see only the trip length until they accept. Fewer drivers skip short or out-of-the-way trips, but some may cancel after accepting.</span></div>
-        </div>
-        <p class="small muted" style="max-width:720px">Reports count different riders in the last 30 days; 0 means never pause automatically. The no-show fee is taken from the rider’s wallet only when it covers it. Set the cash limit to 0 to never pause cash trips. Set heading home to 0 to switch it off.</p>
-        <h2 style="margin-top:26px">Bonuses</h2>
-        <p class="muted" style="max-width:720px">Flytte pays these into the driver’s balance as soon as the target is reached, once per day or week (Kampala time). Drivers see their progress on the home screen.</p>
-        <div class="table-wrap" style="max-width:820px"><table><thead><tr><th>Name drivers see</th><th>Trips</th><th>Reward (UGX)</th><th>Every</th><th>On</th><th></th></tr></thead><tbody>
-          ${bonuses.map((b, i) => `<tr data-i="${i}"><td><input data-f="title" maxlength="60" value="${K.esc(b.title)}"></td>
-            <td><input data-f="trips" type="number" min="1" max="200" value="${b.trips}" style="width:80px"></td>
-            <td><input data-f="reward" type="number" min="0" step="500" value="${b.reward}" style="width:110px"></td>
-            <td><select data-f="period"><option value="day" ${b.period === 'day' ? 'selected' : ''}>Day</option><option value="week" ${b.period === 'week' ? 'selected' : ''}>Week</option></select></td>
-            <td><input data-f="active" type="checkbox" ${b.active ? 'checked' : ''} style="width:auto"></td>
-            <td><button class="btn btn-ghost btn-sm" data-del="${i}">Remove</button></td></tr>`).join('') || '<tr><td colspan="6" class="muted">No bonuses yet.</td></tr>'}
-        </tbody></table></div>
-        <button class="btn btn-sm" id="addB" style="margin:10px 0 22px" ${bonuses.length >= 10 ? 'disabled' : ''}>${K.ic('plus', 'sm')} Add bonus</button><br>
-        <button class="btn btn-primary" id="saveR">Save driver rules</button>`;
-      const read = () => main.querySelectorAll('tr[data-i]').forEach((tr) => {
-        const b = bonuses[+tr.dataset.i];
-        tr.querySelectorAll('[data-f]').forEach((x) => { b[x.dataset.f] = x.type === 'checkbox' ? x.checked : x.type === 'number' ? +x.value : x.value; });
-      });
-      K.$('#addB').onclick = () => { read(); bonuses.push({ title: 'Complete 10 trips today', trips: 10, reward: 5000, period: 'day', active: false }); draw(); };
-      main.querySelectorAll('[data-del]').forEach((b) => b.onclick = () => { read(); bonuses.splice(+b.dataset.del, 1); draw(); });
-      K.$('#saveR').onclick = async () => {
-        read();
-        try {
-          const out = await K.api('/admin/settings', { drivers: { freeWaitMin: +K.$('#fw').value, noShowFee: +K.$('#nf').value, cancelFee: +K.$('#cf').value, cancelGraceMin: +K.$('#cg').value, debtBoda: +K.$('#dlb').value, debtCar: +K.$('#dlc').value, debtNew: +K.$('#dln').value, newDays: +K.$('#dld').value, headingHomePerDay: +K.$('#hh').value, docReminderDays: +K.$('#rd').value, mismatchPauseReports: +K.$('#mp').value, queueNext: K.$('#qn').checked, showDestination: K.$('#sd').checked }, bonuses }, 'PUT');
-          Object.assign(d, out.drivers); bonuses.splice(0, bonuses.length, ...out.bonuses);
-          K.toast('Driver rules saved.'); draw();
-        } catch (e) { K.toast(e.message); }
-      };
+    const s = await K.api('/admin/settings'), d = s.drivers; let bonuses = s.bonuses;
+    main.innerHTML = `<h1>Driver rules</h1><div class="two set-pg"><div>
+        ${fields('Waiting and cancelling', [num('fw', 'Free waiting at pickup (min)', d.freeWaitMin, 'min="0" max="30"'), num('nf', 'No-show fee to driver (UGX)', d.noShowFee, 'min="0" step="500"'), num('cg', 'Free cancelling after a driver accepts (min)', d.cancelGraceMin, 'min="0" max="30"'), num('cf', 'Late cancelling fee to driver (UGX)', d.cancelFee, 'min="0" step="500"')], 'The no-show fee comes from the rider’s wallet, only when it covers it.')}
+        ${fields('Pause cash trips when a driver owes', [num('dlb', 'Boda (UGX)', d.debtBoda, 'min="0" step="500"'), num('dlc', 'Car and Comfort (UGX)', d.debtCar, 'min="0" step="500"'), num('dln', 'New drivers (UGX)', d.debtNew, 'min="0" step="500"'), num('dld', 'New for this many days', d.newDays, 'min="0" max="90"')], 'Use 0 to never pause.')}</div>
+      <div>${fields('Trips', [onOff('qn', 'Line up the next trip near drop-off', d.queueNext), onOff('sd', 'Show the destination before accepting', d.showDestination !== false), num('hh', 'Heading home, times a day', d.headingHomePerDay, 'min="0" max="10"')], 'With the destination hidden, drivers see only the trip length until they accept.')}
+        ${fields('Safety', [num('mp', 'Pause after wrong face or plate reports', d.mismatchPauseReports, 'min="0" max="20"'), num('rd', 'Remind about documents (days before)', d.docReminderDays, 'min="1" max="90"')], 'Counts different riders over 30 days. Use 0 to never pause.')}
+        <div id="bonus"></div></div></div>
+      <button class="btn btn-primary" id="saveR">Save driver rules</button>`;
+    const drawB = () => {
+      const box = K.$('#bonus', main), edit = can('settings');
+      box.innerHTML = extra.group('Bonuses', bonuses.map((b, i) => extra.row({ title: K.esc(b.title), sub: `${b.trips} trips in a ${b.period}`, value: `${K.ugx(b.reward)}<small>${b.active ? '<em class="tone ok">On</em>' : 'Off'}</small>`, act: `data-b="${i}"` })).join('') + (bonuses.length < 10 && edit ? extra.row({ title: 'Add a bonus', act: 'data-b="new"', cls: 'link', go: false }) : '') || extra.row({ title: 'None yet' }), 'Paid into the driver’s balance as soon as they reach it.');
+      box.querySelectorAll('[data-b]').forEach((x) => { x.onclick = () => {
+        const i = x.dataset.b === 'new' ? -1 : +x.dataset.b, b = bonuses[i] || { title: 'Complete 10 trips today', trips: 10, reward: 5000, period: 'day', active: true };
+        const keep = async (list, say) => { bonuses = (await K.api('/admin/settings', { bonuses: list }, 'PUT')).bonuses; K.toast(say); drawB(); };
+        const m = form(i < 0 ? 'Add a bonus' : 'Bonus', [['title', 'Name drivers see', b.title], ['trips', 'Trips', b.trips, 'number', { min: 1, max: 200 }], ['reward', 'Reward (UGX)', b.reward, 'number', { min: 0 }], ['period', 'In a', b.period, 'select', [['day', 'Day'], ['week', 'Week']]], ['active', 'On', b.active, 'check']], 'Save', (v) => {
+          const wrong = badField(m.el); if (wrong) throw new Error(wrong);
+          const nb = { ...b, title: v.title, trips: +v.trips, reward: +v.reward, period: v.period, active: !!v.active };
+          return keep(i < 0 ? [...bonuses, nb] : bonuses.map((y, j) => (j === i ? nb : y)), 'Bonus saved');
+        });
+        if (i >= 0) { m.el.insertAdjacentHTML('beforeend', '<button type="button" class="btn btn-block red" data-rm>Remove this bonus</button>'); extra.press(K.$('[data-rm]', m.el), async () => { if (!(await extra.sure('Remove this bonus?', 'Drivers stop seeing it at once.', 'Remove'))) return; await keep(bonuses.filter((_, j) => j !== i), 'Bonus removed'); m.close(); }); }
+      }; });
     };
-    draw();
+    drawB();
+    extra.press(K.$('#saveR'), async () => {
+      const wrong = badField(main); if (wrong) return K.toast(wrong);
+      const n = (x) => +K.$(x, main).value;
+      await K.api('/admin/settings', { drivers: { freeWaitMin: n('#fw'), noShowFee: n('#nf'), cancelFee: n('#cf'), cancelGraceMin: n('#cg'), debtBoda: n('#dlb'), debtCar: n('#dlc'), debtNew: n('#dln'), newDays: n('#dld'), headingHomePerDay: n('#hh'), docReminderDays: n('#rd'), mismatchPauseReports: n('#mp'), queueNext: K.$('#qn').checked, showDestination: K.$('#sd').checked } }, 'PUT');
+      K.toast('Driver rules saved. New trips use them straight away.');
+    });
   }
 
   // Approving a driver: their photo next to the National ID and permit, and the plate they typed
@@ -394,278 +336,82 @@
     };
   }
 
-  function bindReset(root) {
-    root.querySelectorAll('[data-pw]').forEach((b) => b.onclick = () => {
-      const m = K.modal(`<h2>Reset password</h2><p class="muted small">Set a new password for <b>${K.esc(b.dataset.name)}</b> and tell them in person or by phone.</p>
-        <label for="np">New password</label><input id="np" minlength="6" autocomplete="off">
-        <p class="error" id="err"></p><button class="btn btn-primary btn-block btn-lg" id="go" data-top="Save">Save</button>`);
-      K.$('#go', m.el).onclick = async () => {
-        try { await K.api(`/admin/users/${b.dataset.pw}/password`, { password: K.$('#np', m.el).value }); m.close(); K.toast('Password updated'); }
-        catch (ex) { K.$('#err', m.el).textContent = ex.message; }
-      };
-    });
-  }
-
-  async function riders(main) {
-    const list = await K.api('/admin/riders');
-    main.innerHTML = `<h1>Riders</h1><div class="table-wrap"><table><thead><tr><th>Rider</th><th>Joined</th><th>Trips</th><th>Wallet</th><th></th></tr></thead><tbody>
-      ${list.map((u) => `<tr><td><button class="link-btn" data-person="${u.id}"><b>${K.esc(u.name)}</b></button><br><span class="small muted">${K.esc(K.prettyPhone(u.phone))}</span></td><td>${K.when(u.created_at)}</td><td>${u.trips}</td><td>${K.ugx(u.wallet_balance)}</td>
-        <td style="white-space:nowrap">${can('riders.block') ? `<button class="btn btn-sm ${u.blocked ? '' : 'btn-ghost'}" data-id="${u.id}" data-b="${!u.blocked}">${u.blocked ? 'Unblock' : 'Block'}</button>` : ''}
-        ${can('users.password') ? `<button class="btn btn-ghost btn-sm" data-pw="${u.id}" data-name="${K.esc(u.name)}">Reset password</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No riders yet.</td></tr>'}
-      </tbody></table></div>`;
-    main.querySelectorAll('[data-b]').forEach((b) => b.onclick = async () => {
-      if (b.dataset.b === 'true' && !(await extra.sure('Block this rider?', 'They won’t be able to book.', 'Block'))) return;
-      try { await K.api(`/admin/users/${b.dataset.id}/block`, { blocked: b.dataset.b === 'true' }); } catch (e) { K.toast(e.message); } show();
-    });
-    bindReset(main); bindPeople(main);
-  }
-
-  async function trips(main) {
-    const list = await K.api('/admin/trips');
-    main.innerHTML = `<h1>Trips</h1><p class="muted">The latest 100 trips. To find an older one, use <a href="#find">Find</a> with its number.</p>
-      <div class="table-wrap"><table><thead><tr><th>Trip</th><th>Route</th><th>Rider</th><th>Driver</th><th>Fare</th><th>Paid</th><th></th></tr></thead><tbody>
-      ${list.map(tripRow).join('') || '<tr><td colspan="7" class="muted">No trips yet.</td></tr>'}
-      </tbody></table></div>`;
-    bindTrips(main);
-  }
-  const LIVE_ST = ['scheduled', 'requested', 'accepted', 'arrived', 'in_progress'];
-  // A trip row with its actions: refund (finance, support up to the limit) and cancel a stuck trip (operations).
-  function tripRow(t) {
-    const acts = [
-      can('refund') && t.paymentMethod !== 'business' && (t.status === 'completed' || (t.status === 'cancelled' && t.cancelFee)) ? `<button class="btn btn-sm" data-refund="${t.id}">Refund</button>` : '',
-      can('trips.manage') && LIVE_ST.includes(t.status) ? `<button class="btn btn-danger-soft btn-sm" data-cancel="${t.id}">Cancel trip</button>` : '',
-    ].join(' ');
-    return `<tr><td><span class="trip-id"><b>#${t.id}</b> · ${K.SERVICE_LABEL[t.service]}</span> ${badge(t.status)}<br><span class="small muted">${K.when(t.createdAt)}</span></td>
-        <td class="small">${K.esc(t.pickup.address)} → ${K.esc(t.drop.address)}<br><span class="muted">${t.distanceKm.toFixed(1)} km</span></td>
-        <td class="small">${K.esc(t.rider.name)}<br><span class="muted">${K.esc(K.prettyPhone(t.rider.phone))}</span></td><td class="small">${t.driver ? K.esc(t.driver.name) + '<br><span class="plate-tag">' + K.esc(t.driver.plate) + '</span>' : '—'}</td>
-        <td><b>${K.ugx(t.fare)}</b><br><span class="small muted">Flytte ${K.ugx(t.commission)}</span></td><td class="small">${K.PAY_LABEL[t.paymentMethod] || K.esc(t.paymentMethod)}<br>${badge(t.paymentStatus)}${t.refunded ? `<br><span class="muted">Refunded ${K.ugx(t.refunded)}</span>` : ''}</td>
-        <td style="white-space:nowrap">${acts}</td></tr>`;
-  }
-
   async function pricing(main) {
-    const s = await K.api('/admin/settings');
-    const ids = Object.keys(s.services);
-    main.innerHTML = `<h1>Pricing</h1>
-      <p class="muted">Fare = (base + per km × distance + per minute × time in traffic, never below the minimum) × surge. Rounded to the nearest UGX 100 (nearest 500 above UGX 20,000).</p>
-      <div class="table-wrap"><table class="price"><thead><tr><th>Ride type</th><th>Base</th><th>Per km</th><th>Per min</th><th>Minimum</th><th>Fixed boost ×</th><th>On</th><th>Description riders see</th></tr></thead><tbody>
-      ${ids.map((id) => { const v = s.services[id]; return `<tr data-id="${id}"><td>${v.icon} <b>${K.esc(v.name)}</b></td>
-        ${['base', 'perKm', 'perMin', 'minFare'].map((f) => `<td><input type="number" min="0" step="50" data-f="${f}" value="${v[f]}" aria-label="${f}"></td>`).join('')}
-        <td><input type="number" min="1" max="5" step="0.1" data-f="surge" value="${v.surge}" aria-label="busy multiplier"></td>
-        <td><input type="checkbox" data-f="enabled" ${v.enabled ? 'checked' : ''} style="width:auto" aria-label="enabled"></td>
-        <td><input type="text" maxlength="60" data-f="blurb" value="${K.esc(v.blurb || '')}" aria-label="${K.esc(v.name)} description" style="min-width:200px"></td></tr>`; }).join('')}
-      </tbody></table></div>
-      <div class="kpis" style="max-width:720px">
-        <div><label for="cp">Flytte commission (%)</label><input id="cp" type="number" min="0" max="50" value="${s.commissionPct}"></div>
-        <div><label for="rad">Search radius (km)</label><input id="rad" type="number" min="1" max="30" value="${s.dispatchRadiusKm}"></div>
-        <div><label for="to">Seconds to accept</label><input id="to" type="number" min="8" max="60" value="${s.offerTimeoutSec}"></div>
-        <div><label for="mw">Min cash out (UGX)</label><input id="mw" type="number" min="0" value="${s.minWithdrawal}"></div>
-        <div><label for="cfp">Driver cash-out fee (%)</label><input id="cfp" type="number" min="0" max="10" step="0.1" value="${(s.cashoutFee || {}).pct ?? 3}"></div>
-        <div><label for="cff">Plus a fixed cash-out fee (UGX)</label><input id="cff" type="number" min="0" step="50" value="${(s.cashoutFee || {}).fixed ?? 0}"></div>
-        <div><label for="cfw">Free cash outs per week</label><input id="cfw" type="number" min="0" max="7" value="${(s.cashoutFee || {}).freePerWeek ?? 0}"></div>
-        <div><label for="sf">Fee per extra stop (UGX)</label><input id="sf" type="number" min="0" step="500" value="${s.stopFee}"></div>
-        <div><label for="ef">Errand shopping fee (UGX)</label><input id="ef" type="number" min="0" step="500" value="${(s.errand || {}).shopFee ?? 2000}"></div>
-        <div><label for="eb">Most a courier spends on one errand (UGX)</label><input id="eb" type="number" min="5000" step="5000" value="${(s.errand || {}).maxBudget ?? 200000}"></div>
-        <div><label for="pp">Flytte Pass price (UGX for ${(s.pass || {}).days ?? 30} days)</label><input id="pp" type="number" min="1000" step="500" value="${(s.pass || {}).price ?? 15000}"></div>
-        <div><label for="ppc">Flytte Pass discount (% off each ride)</label><input id="ppc" type="number" min="0" max="50" step="1" value="${(s.pass || {}).percent ?? 10}"></div>
-        <div><label for="ppm">Flytte Pass most off one ride (UGX)</label><input id="ppm" type="number" min="0" step="500" value="${(s.pass || {}).maxDiscount ?? 3000}"></div>
-        <div><label for="ppe">Sell Flytte Pass</label><select id="ppe"><option value="1" ${(s.pass || {}).enabled !== false ? 'selected' : ''}>Yes</option><option value="0" ${(s.pass || {}).enabled === false ? 'selected' : ''}>No</option></select></div>
-        <div><label for="bcl">Credit for new business accounts (UGX, 0 = prepaid)</label><input id="bcl" type="number" min="0" step="10000" value="${(s.business || {}).creditLimit ?? 0}"></div>
-        <div><label for="sp">Support phone</label><input id="sp" type="tel" value="${K.esc(s.supportPhone || '')}" placeholder="Not set: the company number is used"></div>
-      </div>
-      <h2 style="margin-top:26px">Dynamic pricing</h2>
-      <p class="muted" style="max-width:720px">Fares rise by themselves when an area has more requests than free drivers, or when it rains. Riders always pay the price they accepted. “Fixed boost” above is a manual minimum on top of this.</p>
-      <div class="kpis" style="max-width:720px">
-        <div><label><input type="checkbox" id="dyn" ${s.dynamic.enabled ? 'checked' : ''} style="width:auto"> Automatic surge</label></div>
-        <div><label><input type="checkbox" id="wx" ${s.dynamic.weather ? 'checked' : ''} style="width:auto"> Rain boost (live weather)</label></div>
-        <div><label for="sens">Sensitivity (0.05–1)</label><input id="sens" type="number" min="0.05" max="1" step="0.05" value="${s.dynamic.sensitivity}"></div>
-        <div><label for="mb">Max boda surge ×</label><input id="mb" type="number" min="1" max="3" step="0.1" value="${s.dynamic.maxBoda}"></div>
-        <div><label for="mc">Max car surge ×</label><input id="mc" type="number" min="1" max="3" step="0.1" value="${s.dynamic.maxCar}"></div>
-      </div>
-      <div class="card" id="live" style="max-width:720px;margin:14px 0">Checking live conditions…</div>
-      <div class="row" style="max-width:720px;margin-bottom:18px"><span class="grow small muted">Weather feed wrong or offline? Switch rain on or off by hand.</span>
-        <button class="btn btn-sm" data-rain="4">It’s raining</button><button class="btn btn-sm" data-rain="0">Dry</button><button class="btn btn-sm btn-ghost" data-rain="">Use live weather</button></div>
+    const s = await K.api('/admin/settings'), svc = s.services, fee = s.cashoutFee || {}, er = s.errand || {}, ps = s.pass || {}, dy = s.dynamic, ugx = (n) => K.ugx(n);
+    main.innerHTML = `<h1>Pricing</h1><div id="rides"></div>
+      <div class="two set-pg"><div>
+        ${fields('Commission and matching', [num('cp', 'Flytte commission (%)', s.commissionPct, 'min="0" max="50"'), num('rad', 'Look for drivers within (km)', s.dispatchRadiusKm, 'min="1" max="30"'), num('to', 'Seconds to accept', s.offerTimeoutSec, 'min="8" max="60"')])}
+        ${fields('Extras', [num('sf', 'Each extra stop (UGX)', s.stopFee, 'min="0" step="500"'), num('ef', 'Errand shopping fee (UGX)', er.shopFee ?? 2000, 'min="0" step="500"'), num('eb', 'Most a courier spends on an errand (UGX)', er.maxBudget ?? 200000, 'min="5000" step="5000"')])}
+        ${fields('Driver cash outs', [num('mw', 'Smallest cash out (UGX)', s.minWithdrawal), num('cfp', 'Fee (%)', fee.pct ?? 3, 'min="0" max="10" step="0.1"'), num('cff', 'Plus a fixed fee (UGX)', fee.fixed ?? 0, 'min="0" step="50"'), num('cfw', 'Free cash outs a week', fee.freePerWeek ?? 0, 'min="0" max="7"')])}</div>
+      <div>${fields('Busy times', [onOff('dyn', 'Raise fares when drivers are few', dy.enabled), onOff('wx', 'Raise fares when it rains', dy.weather), num('sens', 'How quickly fares rise (0.05 to 1)', dy.sensitivity, 'min="0.05" max="1" step="0.05"'), num('mb', 'Most a boda fare can multiply', dy.maxBoda, 'min="1" max="3" step="0.1"'), num('mc', 'Most a car fare can multiply', dy.maxCar, 'min="1" max="3" step="0.1"')], 'Riders always pay the price they accepted.')}
+        <section class="ag" id="live">${extra.group('Central Kampala now', extra.row({ title: 'Checking…' }))}</section>
+        ${fields(`Flytte Pass, ${ps.days ?? 30} days`, [onOff('ppe', 'Sell Flytte Pass', ps.enabled !== false), num('pp', 'Price (UGX)', ps.price ?? 15000, 'min="1000" step="500"'), num('ppc', 'Off each ride (%)', ps.percent ?? 10, 'min="0" max="50" step="1"'), num('ppm', 'Most off one ride (UGX)', ps.maxDiscount ?? 3000, 'min="0" step="500"')])}
+        ${fields('Business and support', [num('bcl', 'Credit for new business accounts (UGX)', (s.business || {}).creditLimit ?? 0, 'min="0" step="10000"'), `<div><label for="sp">Support phone</label><input id="sp" type="tel" value="${K.esc(s.supportPhone || '')}" placeholder="Company number"></div>`], 'With credit at 0, business accounts pay first.')}</div></div>
       <button class="btn btn-primary" id="save">Save pricing</button>`;
+    // Each ride type opens in a sheet and saves by itself, so nothing typed on the page is lost.
+    const drawR = () => {
+      const box = K.$('#rides', main);
+      box.innerHTML = extra.group('Ride types', Object.entries(svc).map(([id, v]) => extra.row({ title: K.esc(v.name), sub: `${v.base.toLocaleString()} + ${v.perKm.toLocaleString()} a km + ${v.perMin} a min`, value: v.enabled ? `From ${v.minFare.toLocaleString()}${v.surge > 1 ? `<small>Always ×${v.surge}</small>` : ''}` : 'Off', act: `data-ride="${id}"` })).join(''), 'In UGX. Fares are rounded to the nearest UGX 100, or 500 above UGX 20,000.');
+      box.querySelectorAll('[data-ride]').forEach((b) => { b.onclick = () => {
+        const id = b.dataset.ride, v = svc[id], step = { min: 0, step: 50 };
+        const m = form(v.name, [['base', 'To start (UGX)', v.base, 'number', step], ['perKm', 'Per km (UGX)', v.perKm, 'number', step], ['perMin', 'Per minute (UGX)', v.perMin, 'number', step], ['minFare', 'Lowest fare (UGX)', v.minFare, 'number', step], ['surge', 'Always multiply by', v.surge, 'number', { min: 1, max: 5, step: 0.1 }], ['blurb', 'What riders read under the name', v.blurb], ['enabled', 'Riders can book it', v.enabled, 'check']], 'Save', async (x) => {
+          const wrong = badField(m.el); if (wrong) throw new Error(wrong);
+          const out = await K.api('/admin/settings', { services: { [id]: { base: +x.base, perKm: +x.perKm, perMin: +x.perMin, minFare: +x.minFare, surge: +x.surge, blurb: x.blurb, enabled: !!x.enabled } } }, 'PUT');
+          Object.assign(svc[id], out.services[id]); K.toast(`${v.name} saved. New requests use it right away.`); drawR();
+        });
+      }; });
+    };
+    drawR();
     const live = async () => {
-      try {
-        const c = await K.api('/admin/pricing/live');
-        const row = (n, x) => `<b>${n}:</b> ×${x.mult}${x.reasons.length ? ' (' + x.reasons.join(', ') + ')' : ''}`;
-        K.$('#live').innerHTML = `<b>Central Kampala now</b><br>${row('Boda & parcel', c.boda)} · ${row('Cars', c.car)}<br>
-          <span class="small muted">Rain: ${c.rainMm} mm/h${c.raining ? ' (raining)' : ''} · Traffic: ${c.traffic}${c.bodaDebug ? ` · Boda demand ${c.bodaDebug.demand.score.toFixed(1)} vs ${c.bodaDebug.supply} free riders · Car demand ${c.carDebug.demand.score.toFixed(1)} vs ${c.carDebug.supply} free drivers` : ''}</span>`;
-      } catch (e) { K.$('#live').textContent = e.message; }
+      const box = K.$('#live', main); let c;
+      try { c = await K.api('/admin/pricing/live'); } catch (e) { box.innerHTML = extra.group('Central Kampala now', extra.row({ title: K.esc(e.message) })); return; }
+      const why = (x) => x.reasons.map((r) => ({ demand: 'Few drivers free', rain: 'Rain' }[r] || r)).join(', ') || 'Normal fares', set = c.rainSet == null ? '' : c.rainSet > 0 ? '4' : '0';
+      box.innerHTML = extra.group('Central Kampala now', extra.row({ title: 'Boda and parcel', sub: why(c.boda), value: `×${c.boda.mult}` }) + extra.row({ title: 'Cars', sub: why(c.car), value: `×${c.car.mult}` }) + extra.row({ title: 'Rain', value: c.raining ? `${c.rainMm} mm an hour` : 'Dry' })
+        + `<div class="ar"><div class="seg" role="radiogroup" aria-label="Rain">${[['', 'Live weather'], ['4', 'Raining'], ['0', 'Dry']].map(([v, t]) => `<button type="button" role="radio" data-rain="${v}" aria-checked="${v === set}">${t}</button>`).join('')}</div></div>`, 'Choose Raining or Dry only when the live weather is wrong.');
+      box.querySelectorAll('[data-rain]').forEach((b) => { b.disabled = !can('settings'); b.onclick = async () => { try { await K.api('/admin/pricing/rain', { mm: b.dataset.rain === '' ? null : +b.dataset.rain }); await live(); } catch (e) { if (e.code !== 'CANCELLED') K.toast(e.message); } }; });
     };
     live();
-    main.querySelectorAll('[data-rain]').forEach((b) => b.onclick = async () => {
-      await K.api('/admin/pricing/rain', { mm: b.dataset.rain === '' ? null : +b.dataset.rain });
-      K.toast(b.dataset.rain === '' ? 'Using live weather' : b.dataset.rain === '0' ? 'Rain boost off' : 'Rain boost on'); live();
-    });
     extra.press(K.$('#save'), async () => {
-      // An emptied or impossible box is pointed out, never saved as 0.
-      const wrong = [...main.querySelectorAll('input[type=number]')].find((i) => !i.value.trim() || !i.checkValidity() && !i.validity.stepMismatch);
-      if (wrong) { wrong.focus(); K.toast(wrong.value.trim() ? wrong.max ? `That number must be between ${wrong.min || 0} and ${wrong.max}.` : `That number must be ${wrong.min || 0} or more.` : 'Fill in this box first.'); return; }
-      const num = (x) => +(typeof x === 'string' ? K.$(x) : x).value;
-      const services = {};
-      main.querySelectorAll('tr[data-id]').forEach((tr) => {
-        const o = {};
-        tr.querySelectorAll('[data-f]').forEach((i) => { o[i.dataset.f] = i.type === 'checkbox' ? i.checked : i.type === 'text' ? i.value : num(i); });
-        services[tr.dataset.id] = o;
-      });
-      await K.api('/admin/settings', { services, commissionPct: num('#cp'), dispatchRadiusKm: num('#rad'), offerTimeoutSec: num('#to'), minWithdrawal: num('#mw'), cashoutFee: { pct: num('#cfp'), fixed: num('#cff'), freePerWeek: num('#cfw') }, stopFee: num('#sf'), errand: { shopFee: num('#ef'), maxBudget: num('#eb') },
-        pass: { price: num('#pp'), percent: num('#ppc'), maxDiscount: num('#ppm'), enabled: K.$('#ppe').value === '1' }, business: { creditLimit: num('#bcl') }, supportPhone: K.$('#sp').value,
-        dynamic: { enabled: K.$('#dyn').checked, weather: K.$('#wx').checked, sensitivity: num('#sens'), maxBoda: num('#mb'), maxCar: num('#mc') } }, 'PUT');
+      const wrong = badField(main); if (wrong) return K.toast(wrong);
+      const n = (x) => +K.$(x, main).value;
+      await K.api('/admin/settings', { commissionPct: n('#cp'), dispatchRadiusKm: n('#rad'), offerTimeoutSec: n('#to'), minWithdrawal: n('#mw'), cashoutFee: { pct: n('#cfp'), fixed: n('#cff'), freePerWeek: n('#cfw') }, stopFee: n('#sf'), errand: { shopFee: n('#ef'), maxBudget: n('#eb') },
+        pass: { price: n('#pp'), percent: n('#ppc'), maxDiscount: n('#ppm'), enabled: K.$('#ppe').checked }, business: { creditLimit: n('#bcl') }, supportPhone: K.$('#sp').value,
+        dynamic: { enabled: K.$('#dyn').checked, weather: K.$('#wx').checked, sensitivity: n('#sens'), maxBoda: n('#mb'), maxCar: n('#mc') } }, 'PUT');
       K.toast('Pricing saved. New requests use it right away.');
     });
   }
 
-  // Flytte for Business and Shops: who owes what, and each account's limit.
-  async function companies(main) {
-    const list = await K.api('/admin/companies');
-    const owed = list.reduce((a, c) => a + c.balanceDue, 0);
-    main.innerHTML = `<h1>Business accounts</h1>
-      <p class="muted" style="max-width:720px">Companies top up a wallet that pays for their staff’s rides; shops’ deliveries are paid the same way. New accounts are prepaid. Give credit (a limit) only to accounts you trust to pay their bill. ${list.length} accounts · ${K.ugx(owed)} owed on credit. Pausing an account cancels its scheduled rides.</p>
-      ${list.length ? `<div class="table-wrap"><table><thead><tr><th>Account</th><th>Type</th><th>People</th><th>This month</th><th>Wallet</th><th>Owed</th><th>Credit limit</th><th></th></tr></thead><tbody>
-      ${list.map((c) => `<tr><td><b>${K.esc(c.name)}</b><br><span class="small muted">${K.esc(c.adminName || '')} ${K.esc(c.adminPhone || '')}${c.email ? ' · ' + K.esc(c.email) : ''}</span></td>
-        <td>${c.kind === 'merchant' ? 'Shop' : 'Company'}${c.status !== 'active' ? ' <span class="badge warn">Paused</span>' : ''}</td><td>${c.people}</td><td>${c.monthTrips} · ${K.ugx(c.monthSpent)}</td>
-        <td>${K.ugx(c.wallet || 0)}</td><td><b>${K.ugx(c.balanceDue)}</b></td><td><input type="number" min="0" step="10000" value="${c.creditLimit}" data-lim="${c.id}" style="width:120px;margin:0"></td>
-        <td style="white-space:nowrap"><button class="btn btn-sm" data-save="${c.id}">Save</button> <button class="btn btn-sm ${c.status === 'active' ? 'btn-danger-soft' : ''}" data-st="${c.id}" data-to="${c.status === 'active' ? 'paused' : 'active'}">${c.status === 'active' ? 'Pause' : 'Resume'}</button></td></tr>`).join('')}
-      </tbody></table></div>` : '<p class="muted">No business or shop accounts yet. Riders open them from Account → Flytte for Business or Flytte for Shops.</p>'}`;
-    main.querySelectorAll('[data-save]').forEach((b) => b.onclick = async () => { try { await K.api(`/admin/companies/${b.dataset.save}`, { creditLimit: +main.querySelector(`[data-lim="${b.dataset.save}"]`).value }); K.toast('Limit saved'); } catch (e) { K.toast(e.message); } });
-    main.querySelectorAll('[data-st]').forEach((b) => b.onclick = async () => { try { await K.api(`/admin/companies/${b.dataset.st}`, { status: b.dataset.to }); companies(main); } catch (e) { K.toast(e.message); } });
-  }
-
   async function promos(main) {
     const [s, data] = await Promise.all([K.api('/admin/settings'), K.api('/admin/promos')]);
-    const g = s.growth;
-    const svcs = Object.entries(s.services);
-    main.innerHTML = `<h1>Promotions</h1>
-      <p class="muted" style="max-width:720px">Flytte pays for every discount and reward. Drivers always earn on the full fare.</p>
-      <div class="kpis" style="max-width:900px">
-        <div class="kpi"><span class="small muted">First-ride discounts given</span><b>${data.firstRide.n}</b><span class="small muted">${K.ugx(data.firstRide.spent)}</span></div>
-        <div class="kpi"><span class="small muted">Invite & points rewards paid</span><b>${data.rewardsPaid.n}</b><span class="small muted">${K.ugx(data.rewardsPaid.spent)}</span></div>
-        <div class="kpi"><span class="small muted">Active promo codes</span><b>${data.promos.filter((p) => p.active).length}</b><span class="small muted">${K.ugx(data.promos.reduce((a, p) => a + p.spent, 0))} spent</span></div>
-      </div>
-      <h2 style="margin-top:22px">Automatic offers</h2>
-      <div class="kpis" style="max-width:900px">
-        <div><label><input type="checkbox" id="fr-on" ${g.firstRide.enabled ? 'checked' : ''} style="width:auto"> First-ride discount</label>
-          <div class="row g-fields"><span><small>% off</small><input id="fr-p" type="number" min="0" max="100" value="${g.firstRide.percent}"></span><span><small>Up to (UGX)</small><input id="fr-m" type="number" min="0" step="500" value="${g.firstRide.max}"></span></div></div>
-        <div><label><input type="checkbox" id="rf-on" ${g.referral.enabled ? 'checked' : ''} style="width:auto"> Invite a friend</label>
-          <div class="row g-fields"><span><small>Inviter gets (UGX)</small><input id="rf-a" type="number" min="0" step="500" value="${g.referral.referrer}"></span><span><small>Friend gets (UGX)</small><input id="rf-b" type="number" min="0" step="500" value="${g.referral.friend}"></span></div></div>
-        <div><label><input type="checkbox" id="rw-on" ${g.rewards.enabled ? 'checked' : ''} style="width:auto"> Flytte Rewards</label>
-          <div class="row g-fields"><span><small>Points per UGX 1,000</small><input id="rw-e" type="number" min="0" value="${g.rewards.pointsPer1000}"></span><span><small>Points to redeem</small><input id="rw-p" type="number" min="1" value="${g.rewards.redeemPoints}"></span><span><small>Worth (UGX)</small><input id="rw-v" type="number" min="0" step="500" value="${g.rewards.redeemValue}"></span></div></div>
-      </div>
-      <button class="btn btn-primary" id="saveG">Save offers</button>
-      <h2 style="margin-top:26px">Promo codes</h2>
-      <form id="pf" class="card" style="max-width:900px;display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;align-items:end">
-        <div><label for="p-code">Code</label><input id="p-code" placeholder="KAMPALA20" style="text-transform:uppercase" required></div>
-        <div><label for="p-kind">Type</label><select id="p-kind"><option value="percent">% off</option><option value="flat">UGX off</option></select></div>
-        <div><label for="p-val">Value</label><input id="p-val" type="number" min="1" placeholder="20" required></div>
-        <div><label for="p-max">Max discount (UGX)</label><input id="p-max" type="number" min="0" placeholder="optional"></div>
-        <div><label for="p-min">Min fare (UGX)</label><input id="p-min" type="number" min="0" placeholder="0"></div>
-        <div><label for="p-uses">Total uses</label><input id="p-uses" type="number" min="1" placeholder="unlimited"></div>
-        <div><label for="p-per">Uses per rider</label><input id="p-per" type="number" min="1" value="1"></div>
-        <div><label for="p-exp">Expires</label><input id="p-exp" type="date"></div>
-        <div><label for="p-svc">Ride type</label><select id="p-svc"><option value="">All</option>${svcs.map(([id, v]) => `<option value="${id}">${K.esc(v.name)}</option>`).join('')}</select></div>
-        <div><label><input type="checkbox" id="p-first" style="width:auto"> First rides only</label></div>
-        <div><button class="btn btn-primary btn-block" type="submit">Create code</button></div>
-        <p class="error" id="perr" style="grid-column:1/-1;margin:0"></p>
-      </form>
-      <div class="table-wrap" style="margin-top:14px"><table><thead><tr><th>Code</th><th>Offer</th><th>Rules</th><th>Used</th><th>Spent</th><th>Status</th><th></th></tr></thead><tbody>
-        ${data.promos.map((p) => `<tr><td><b>${K.esc(p.code)}</b>${p.note ? `<br><span class="small muted">${K.esc(p.note)}</span>` : ''}</td>
-          <td>${p.kind === 'flat' ? K.ugx(p.value) + ' off' : p.value + '% off'}${p.max_discount ? `<br><span class="small muted">max ${K.ugx(p.max_discount)}</span>` : ''}</td>
-          <td class="small">${[p.first_ride_only ? 'First rides' : '', p.min_fare ? 'Min ' + K.ugx(p.min_fare) : '', p.services ? p.services : '', p.per_user + '× per rider', p.expires_at ? 'Until ' + new Date(p.expires_at).toLocaleDateString('en-UG') : ''].filter(Boolean).join(' · ')}</td>
-          <td>${p.uses}${p.max_uses ? ' / ' + p.max_uses : ''}</td><td>${K.ugx(p.spent)}</td>
-          <td>${badge(p.active ? 'approved' : 'suspended').replace('approved', 'active').replace('suspended', 'off')}</td>
-          <td><button class="btn btn-sm" data-code="${K.esc(p.code)}" data-on="${!p.active}">${p.active ? 'Switch off' : 'Switch on'}</button></td></tr>`).join('') || '<tr><td colspan="7" class="muted">No promo codes yet.</td></tr>'}
-      </tbody></table></div>`;
-    const v = (id) => K.$('#' + id).value;
+    const g = s.growth, edit = can('settings'), times = (n) => `${n} time${n === 1 ? '' : 's'}`, offer = (p) => (p.kind === 'flat' ? `${K.ugx(p.value)} off` : `${p.value}% off`), day = (x) => new Date(x).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Africa/Kampala' });
+    main.innerHTML = `<h1>Promotions</h1><div class="two set-pg"><div>
+        ${extra.group('Promo codes', data.promos.map((p, i) => extra.row({ title: K.esc(p.code), sub: `${offer(p)}, used ${times(p.uses)}`, value: p.active ? '<em class="tone ok">On</em>' : 'Off', act: `data-code="${i}"` })).join('') + (edit ? extra.row({ title: 'New promo code', act: 'data-new', cls: 'link', go: false }) : '') || extra.row({ title: 'None yet' }))}
+        ${extra.group('Given so far', [['First-ride discounts', data.firstRide], ['Invite and points rewards', data.rewardsPaid], ['Promo codes', { n: data.promos.reduce((a, p) => a + p.uses, 0), spent: data.promos.reduce((a, p) => a + p.spent, 0) }]].map(([t, x]) => extra.row({ title: t, sub: times(x.n), value: K.ugx(x.spent) })).join(''), 'Flytte pays for these. Drivers always earn on the full fare.')}</div>
+      <div>${fields('First ride', [onOff('fr-on', 'Discount on the first ride', g.firstRide.enabled), num('fr-p', 'Off (%)', g.firstRide.percent, 'min="0" max="100"'), num('fr-m', 'Up to (UGX)', g.firstRide.max, 'min="0" step="500"')])}
+        ${fields('Invite a friend', [onOff('rf-on', 'Reward invites', g.referral.enabled), num('rf-a', 'The inviter gets (UGX)', g.referral.referrer, 'min="0" step="500"'), num('rf-b', 'The friend gets (UGX)', g.referral.friend, 'min="0" step="500"')])}
+        ${fields('Flytte Rewards', [onOff('rw-on', 'Give points', g.rewards.enabled), num('rw-e', 'Points for every UGX 1,000', g.rewards.pointsPer1000), num('rw-p', 'Points to redeem', g.rewards.redeemPoints, 'min="1"'), num('rw-v', 'Worth (UGX)', g.rewards.redeemValue, 'min="0" step="500"')])}
+        <button class="btn btn-primary" id="saveG">Save offers</button></div></div>`;
     extra.press(K.$('#saveG'), async () => {
-      await K.api('/admin/settings', { growth: {
-        firstRide: { enabled: K.$('#fr-on').checked, percent: +v('fr-p'), max: +v('fr-m') },
-        referral: { enabled: K.$('#rf-on').checked, referrer: +v('rf-a'), friend: +v('rf-b') },
-        rewards: { enabled: K.$('#rw-on').checked, pointsPer1000: +v('rw-e'), redeemPoints: +v('rw-p'), redeemValue: +v('rw-v') },
-      } }, 'PUT');
+      const wrong = badField(main); if (wrong) return K.toast(wrong);
+      const n = (id) => +K.$('#' + id).value, on = (id) => K.$('#' + id).checked;
+      await K.api('/admin/settings', { growth: { firstRide: { enabled: on('fr-on'), percent: n('fr-p'), max: n('fr-m') }, referral: { enabled: on('rf-on'), referrer: n('rf-a'), friend: n('rf-b') }, rewards: { enabled: on('rw-on'), pointsPer1000: n('rw-e'), redeemPoints: n('rw-p'), redeemValue: n('rw-v') } } }, 'PUT');
       K.toast('Offers saved');
     });
-    K.$('#pf').onsubmit = async (e) => {
-      e.preventDefault();
-      try {
-        await K.api('/admin/promos', { code: v('p-code'), kind: v('p-kind'), value: +v('p-val'), maxDiscount: v('p-max'), minFare: v('p-min'), maxUses: v('p-uses'), perUser: v('p-per'), expiresAt: v('p-exp') ? v('p-exp') + 'T23:59:59' : null, services: v('p-svc') ? [v('p-svc')] : [], firstRideOnly: K.$('#p-first').checked });
-        K.toast('Promo code created'); promos(main);
-      } catch (err) { K.$('#perr').textContent = err.message; }
-    };
-    main.querySelectorAll('[data-code]').forEach((b) => extra.press(b, async () => { await K.api(`/admin/promos/${b.dataset.code}/active`, { active: b.dataset.on === 'true' }); promos(main); }));
-  }
-
-  async function safety(main) {
-    const list = await K.api('/admin/sos');
-    main.innerHTML = `<h1>Safety alerts</h1><p class="muted">Call the person first. If you can't reach them, call their emergency contact and the police (999).</p>
-      <div class="table-wrap"><table><thead><tr><th>When</th><th>From</th><th>Trip</th><th>Location</th><th>Emergency contact</th><th></th></tr></thead><tbody>
-      ${list.map((a) => `<tr style="${a.resolved ? '' : 'background:rgba(200,50,43,.08)'}"><td class="small">${K.when(a.created_at)}</td>
-        <td><b>${K.esc(a.name)}</b> (${a.role})<br><a href="tel:${K.esc(a.phone)}">${K.esc(K.prettyPhone(a.phone))}</a></td><td>#${a.trip_id}</td>
-        <td>${a.lat ? `<a target="_blank" rel="noopener" href="https://www.google.com/maps?q=${a.lat},${a.lng}">Open map</a>` : '—'}</td>
-        <td>${a.emergency_contact ? `<a href="tel:${K.esc(a.emergency_contact)}">${K.esc(a.emergency_contact)}</a>` : '—'}</td>
-        <td>${a.resolved ? badge('resolved') : `<button class="btn btn-sm btn-primary" data-id="${a.id}">Mark resolved</button>`}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">No alerts. Good.</td></tr>'}
-      </tbody></table></div>${nightShareBlock(stats.nightShare)}`;
-    main.querySelectorAll('[data-id]').forEach((b) => extra.press(b, async () => { await K.api(`/admin/sos/${b.dataset.id}/resolve`, {}); await refreshCounts(); show(); }));
-  }
-
-  // Customer help: reports from a trip (lost items, fares, behaviour). Reply closes it and alerts the customer.
-  async function help(main) {
-    const [list, fb] = await Promise.all([K.api('/admin/issues'), K.api('/admin/feedback').catch(() => null)]);
-    const open = list.filter((i) => i.status === 'open'), done = list.filter((i) => i.status !== 'open');
-    const card = (i) => `<div class="card issue-card ${i.status}" style="margin-bottom:12px">
-      <div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap"><b>${K.esc(i.label)}</b><span class="small muted">${K.when(i.at)} · trip #${i.tripId}</span></div>
-      <p style="margin:6px 0">${K.esc(i.details || '')}</p>
-      <p class="small muted" style="margin:0">From <b>${K.esc(i.from.name)}</b> (${i.role}) · <a href="tel:${K.esc(i.from.phone)}">${K.esc(K.prettyPhone(i.from.phone))}</a></p>
-      <p class="small muted" style="margin:4px 0 0">${K.esc(String(i.trip.pickup).split(',')[0])} → ${K.esc(String(i.trip.drop).split(',')[0])} · ${K.ugx(i.trip.fare)} · ${K.esc(i.trip.paymentMethod)}
-        ${can('refund') && i.tripId && i.trip.paymentMethod !== 'business' ? ` · <button class="link-btn" data-refund="${i.tripId}">Refund this trip</button>` : ''}</p>
-      <p class="small muted" style="margin:4px 0 0">Rider: ${K.esc(i.trip.rider.name || '—')} <a href="tel:${K.esc(i.trip.rider.phone || '')}">${K.esc(K.prettyPhone(i.trip.rider.phone || ''))}</a>
-        ${i.trip.driver ? ` · Driver: ${K.esc(i.trip.driver.name)} (${K.esc(i.trip.driver.plate || '')}) <a href="tel:${K.esc(i.trip.driver.phone)}">${K.esc(K.prettyPhone(i.trip.driver.phone))}</a>` : ''}</p>
-      ${i.status === 'open' ? `<label for="rp${i.id}" style="margin-top:10px">Reply to the ${i.role}</label><textarea id="rp${i.id}" rows="2" maxlength="1000" placeholder="${i.kind === 'lost_item' ? 'e.g. Your driver has the phone and will drop it at the Kampala Road office tomorrow at 10am.' : 'What you found and what happens next'}"></textarea>
-        <button class="btn btn-primary btn-sm" style="margin-top:8px" data-reply="${i.id}">Send reply and close</button>`
-        : `<div class="issue-reply" style="margin-top:8px"><small>Your reply · ${K.when(i.resolvedAt)}</small>${K.esc(i.reply || '')}</div>`}</div>`;
-    main.innerHTML = `<h1>Customer help</h1><p class="muted">Reports riders and drivers send from a trip. Call them if it’s urgent; your reply reaches them in the app and as a notification.</p>
-      <h2>Open (${open.length})</h2>${open.map(card).join('') || '<p class="muted">Nothing waiting.</p>'}
-      ${done.length ? `<h2 style="margin-top:24px">Resolved</h2>${done.slice(0, 40).map(card).join('')}` : ''}
-      ${fb && fb.messages && fb.messages.length ? `<h2 style="margin-top:24px">Messages from Help</h2>${fb.messages.slice(0, 30).map((f) => `<div class="card" style="margin-bottom:8px"><span class="small muted">${K.esc(f.name)} (${f.role === 'driver' ? 'driver' : 'rider'}) · <a href="tel:${K.esc(f.phone)}">${K.esc(f.phone)}</a> · ${K.when(f.at)}</span><p style="margin:6px 0 0">${K.esc(f.note)}</p></div>`).join('')}` : ''}
-      ${fb && fb.count ? `<h2 style="margin-top:24px">App ratings · ★ ${fb.average} from ${fb.count}</h2>${fb.items.slice(0, 30).map((f) => `<div class="card" style="margin-bottom:8px"><b>${'★'.repeat(f.stars)}${'☆'.repeat(5 - f.stars)}</b> <span class="small muted">${K.esc(f.name)} · ${K.when(f.at)}</span>${f.note ? `<p style="margin:6px 0 0">${K.esc(f.note)}</p>` : ''}</div>`).join('')}` : ''}`;
-    bindTrips(main);
-    main.querySelectorAll('[data-reply]').forEach((b) => b.onclick = async () => {
-      const ta = K.$('#rp' + b.dataset.reply, main);
-      if (!ta.value.trim()) { ta.focus(); return; }
-      b.disabled = true;
-      try { await K.api(`/admin/issues/${b.dataset.reply}`, { reply: ta.value.trim() }); K.toast('Reply sent'); await refreshCounts(); show(); }
-      catch (e) { K.toast(e.message); b.disabled = false; }
+    main.querySelectorAll('[data-code]').forEach((b) => { b.onclick = () => {
+      const p = data.promos[+b.dataset.code], line = (t, v) => (v ? extra.row({ title: t, value: v }) : '');
+      const m = K.modal(`<h2 data-done>${K.esc(p.code)}</h2>
+        ${extra.group('', line('Offer', offer(p)) + line('Most off a ride', p.max_discount ? K.ugx(p.max_discount) : '') + line('Lowest fare', p.min_fare ? K.ugx(p.min_fare) : '') + line('Ride types', p.services ? String(p.services).split(',').map((x) => K.esc((s.services[x.trim()] || { name: x }).name)).join(', ') : 'All') + line('For', p.first_ride_only ? 'First rides only' : 'Any ride') + line('Each rider', times(p.per_user)) + line('Ends', p.expires_at ? day(p.expires_at) : 'No end date') + line('Note', p.note ? K.esc(p.note) : ''))}
+        ${extra.group('', line('Used', `${p.uses}${p.max_uses ? ` of ${p.max_uses}` : ''}`) + line('Cost so far', K.ugx(p.spent)))}
+        ${extra.group('', extra.row({ title: p.active ? 'Switch off' : 'Switch on', act: 'data-flip', cls: p.active ? 'red' : 'link', go: false }))}`);
+      extra.press(K.$('[data-flip]', m.el), async () => { await K.api(`/admin/promos/${p.code}/active`, { active: !p.active }); K.toast(p.active ? 'Switched off' : 'Switched on'); m.close(); promos(main); });
+    }; });
+    const add = K.$('[data-new]', main);
+    if (add) add.onclick = () => form('New promo code', [['code', 'Code', '', 'text'], ['kind', 'Type', 'percent', 'select', [['percent', 'Percent off'], ['flat', 'UGX off']]], ['value', 'How much off', '', 'number', { min: 1 }], ['maxDiscount', 'Most off a ride (UGX), if you want a limit', '', 'number', { min: 0 }], ['minFare', 'Lowest fare it works on (UGX)', '', 'number', { min: 0 }],
+      ['maxUses', 'How many times in all', '', 'number', { min: 1, placeholder: 'No limit' }], ['perUser', 'How many times each rider', 1, 'number', { min: 1 }], ['expiresAt', 'Last day', '', 'date'], ['service', 'Ride type', '', 'select', [['', 'All'], ...Object.entries(s.services).map(([id, v]) => [id, K.esc(v.name)])]], ['firstRideOnly', 'First rides only', false, 'check']], 'Create', async (v) => {
+      await K.api('/admin/promos', { code: v.code, kind: v.kind, value: +v.value, maxDiscount: v.maxDiscount, minFare: v.minFare, maxUses: v.maxUses, perUser: v.perUser, expiresAt: v.expiresAt ? v.expiresAt + 'T23:59:59' : null, services: v.service ? [v.service] : [], firstRideOnly: !!v.firstRideOnly });
+      K.toast('Promo code created'); promos(main);
     });
   }
-
-  async function payouts(main) {
-    const [list, po] = await Promise.all([K.api('/admin/withdrawals'), K.api('/admin/payouts').catch(() => ({ available: false }))]);
-    const label = { pending: 'pending', sending: 'sending', paid: 'paid', failed: 'failed', rejected: 'rejected' };
-    const intro = po.available
-      ? `<p class="muted">Tap <b>Approve &amp; send</b> and Relworx pays the driver’s Mobile Money. It shows <b>paid</b> only once Relworx confirms; if it fails, the money goes back to the driver’s balance. ${po.autoMax ? `Cash outs up to ${K.ugx(po.autoMax)} are sent automatically.` : ''}</p>
-         <div class="card" style="display:flex;gap:14px;align-items:center;margin:0 0 14px"><div class="grow"><span class="small muted">Relworx balance to pay from</span><div class="money">${po.balance == null ? '—' : K.ugx(po.balance)}</div></div><button class="btn btn-ghost btn-sm" id="poRefresh">Refresh</button></div>`
-      : `<p class="muted">Send the money by Mobile Money, then mark it paid. Rejecting returns the amount to the driver's balance. (Relworx payouts aren’t set up.)</p>`;
-    const actions = (w) => w.status === 'pending'
-      ? `${po.available ? `<button class="btn btn-primary btn-sm" data-id="${w.id}" data-s="send">Approve &amp; send</button> <button class="btn btn-ghost btn-sm" data-id="${w.id}" data-s="paid" data-confirm="Mark it paid only if you already sent the money yourself.">Mark paid</button>` : `<button class="btn btn-primary btn-sm" data-id="${w.id}" data-s="paid">Mark paid</button>`} <button class="btn btn-ghost btn-sm" data-id="${w.id}" data-s="rejected">Reject</button>`
-      : w.status === 'sending' ? `<button class="btn btn-ghost btn-sm" data-id="${w.id}" data-s="recheck">Check now</button>` : '';
-    main.innerHTML = `<h1>Driver cash outs</h1>${intro}
-      <div class="table-wrap"><table><thead><tr><th>When</th><th>Driver</th><th>Send to</th><th>To send</th><th>Status</th><th></th></tr></thead><tbody>
-      ${list.map((w) => `<tr><td class="small">${K.when(w.created_at)}</td><td><b>${K.esc(w.name)}</b><br><span class="small muted">${K.esc(K.prettyPhone(w.phone))}</span></td><td>${K.esc(K.prettyPhone(w.momo_number))}</td><td><b>${K.ugx(w.amount - (w.driver_fee || 0))}</b>${w.driver_fee ? `<br><span class="small muted">${K.ugx(w.amount)} − ${K.ugx(w.driver_fee)}<br>driver’s fee</span>` : ''}${w.fee != null ? `<br><span class="small muted">Relworx took ${K.ugx(w.fee)}</span>` : ''}</td><td>${badge(label[w.status] || w.status)}${w.message ? `<br><span class="small muted">${K.esc(w.message)}</span>` : ''}</td>
-        <td style="white-space:nowrap">${actions(w)}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">No cash-out requests.</td></tr>'}
-      </tbody></table></div>`;
-    if (K.$('#poRefresh', main)) K.$('#poRefresh', main).onclick = () => payouts(main);
-    main.querySelectorAll('[data-s]').forEach((b) => b.onclick = async () => {
-      if (b.dataset.confirm && !(await extra.sure(b.textContent.trim() + '?', K.esc(b.dataset.confirm), 'Yes', false))) return;
-      if (b.dataset.s === 'send' && !(await extra.sure('Send this cash out?', 'It goes to the driver’s Mobile Money now.', 'Send', false))) return;
-      b.disabled = true;
-      try {
-        const r = await K.api(`/admin/withdrawals/${b.dataset.id}`, { status: b.dataset.s });
-        if (b.dataset.s === 'send') K.toast(r.withdrawal && r.withdrawal.status === 'paid' ? 'Paid' : 'Sent to Relworx. It shows paid once Relworx confirms.', 4500);
-      } catch (e) { K.toast(e.message, 6000); }
-      await refreshCounts(); payouts(main);
-    });
-  }
-
 
   // ---------- Staff sign-in ----------
   const authBox = (inner) => {
@@ -812,92 +558,17 @@
   const ROLE_NAME = { super: 'Super admin', ops: 'Operations', support: 'Support', finance: 'Finance' };
   const csvCell = (v) => { const s = String(v == null ? '' : v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
 
-  // ---------- Find: people by name, phone or plate; a trip by its number ----------
-  async function find(main) {
-    main.innerHTML = `<h1>Find</h1><p class="muted">Search riders and drivers by name, phone number or number plate, or a trip by its number (e.g. 1042).</p>
-      <form id="fq" class="row" style="gap:8px;max-width:620px"><input id="q" class="fill" placeholder="Name, phone, plate or trip number" autocomplete="off" value="${K.esc(sessionStorage.getItem('admin_q') || '')}"><button class="btn btn-primary" type="submit">Search</button></form>
-      <div id="fr" style="margin-top:18px"></div>`;
-    const run = async () => {
-      const q = K.$('#q').value.trim(); sessionStorage.setItem('admin_q', q);
-      const box = K.$('#fr');
-      if (q.length < 2) { box.innerHTML = ''; return; }
-      box.innerHTML = K.skeleton('title-list', 3);
-      try {
-        const r = await K.api('/admin/search?q=' + encodeURIComponent(q));
-        box.innerHTML = `${r.trips.length ? `<h2>Trip</h2><div class="table-wrap"><table><thead><tr><th>Trip</th><th>Route</th><th>Rider</th><th>Driver</th><th>Fare</th><th>Paid</th><th></th></tr></thead><tbody>${r.trips.map(tripRow).join('')}</tbody></table></div>` : ''}
-          <h2>People (${r.people.length})</h2>
-          <div class="table-wrap"><table><thead><tr><th>Name</th><th>Phone</th><th>Type</th><th>Wallet</th><th></th></tr></thead><tbody>
-          ${r.people.map((p) => `<tr><td><b>${K.esc(p.name)}</b>${p.blocked ? ' <span class="badge bad">blocked</span>' : ''}</td><td>${K.esc(K.prettyPhone(p.phone))}</td>
-            <td>${p.role === 'driver' ? `Driver ${p.plate ? `<span class="plate-tag">${K.esc(p.plate)}</span>` : ''} ${badge(p.driverStatus || '')}` : 'Rider'}</td><td>${K.ugx(p.wallet)}</td>
-            <td><button class="btn btn-sm" data-person="${p.id}">Open</button></td></tr>`).join('') || '<tr><td colspan="5" class="muted">No one found.</td></tr>'}
-          </tbody></table></div>`;
-        bindPeople(box); bindTrips(box);
-      } catch (e) { box.innerHTML = `<p class="error">${K.esc(e.message)}</p>`; }
+  // A small form in a dialog. fields: [name, label, value, type, options]. Types: any input, textarea, check, select (options: [[value, name]]).
+  function form(title, list, button, onSave, note) {
+    const box = ([n, l, v, t, o = {}]) => {
+      const id = `ff-${n}`, val = K.esc(v == null ? '' : v);
+      if (t === 'check') return `<label class="row ff-sw"><input type="checkbox" name="${n}" ${v ? 'checked' : ''}><span class="grow">${K.esc(l)}</span></label>`;
+      const input = t === 'textarea' ? `<textarea id="${id}" name="${n}" rows="2" maxlength="200">${val}</textarea>` : t === 'select' ? `<select id="${id}" name="${n}">${o.map(([k, name]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${name}</option>`).join('')}</select>`
+        : `<input id="${id}" name="${n}" type="${t || 'text'}" value="${val}" autocomplete="off" ${Object.entries(o).map(([k, x]) => `${k}="${x}"`).join(' ')}>`;
+      return `<label for="${id}">${K.esc(l)}</label>${input}`;
     };
-    K.$('#fq').onsubmit = (e) => { e.preventDefault(); run(); };
-    K.$('#q').focus();
-    if (K.$('#q').value) run();
-  }
-
-  // ---------- A person's page ----------
-  function bindPeople(el) { el.querySelectorAll('[data-person]').forEach((b) => b.onclick = () => openPerson(b.dataset.person)); }
-  async function openPerson(id) {
-    const m = K.modal(`<h2>Loading…</h2>${K.skeleton('title-list', 4)}`);
-    m.el.classList.add('wide-modal');
-    const draw = async () => {
-      let p;
-      try { p = await K.api('/admin/users/' + id); } catch (e) { m.el.innerHTML = `<p class="error">${K.esc(e.message)}</p>`; return; }
-      const u = p.user, d = p.driver;
-      m.el.innerHTML = `<h2 data-done>${K.esc(u.name)} ${u.blocked ? '<span class="badge bad">blocked</span>' : ''}</h2>
-        <p class="muted" style="margin-top:0">${u.role === 'driver' ? 'Driver' : 'Rider'} · <a href="tel:${K.esc(u.phone)}">${K.esc(K.prettyPhone(u.phone))}</a>${u.email ? ' · ' + K.esc(u.email) : ''} · joined ${K.when(u.createdAt)}${u.rating ? ' · ★ ' + u.rating : ''}</p>
-        <div class="kpis">
-          <div class="kpi"><span class="small muted">Wallet</span><b>${K.ugx(u.wallet)}</b></div>
-          ${d ? `<div class="kpi"><span class="small muted">Driver balance</span><b style="${d.balance < 0 ? 'color:var(--stop)' : ''}">${K.ugx(d.balance)}</b><span class="small muted">${d.balance < 0 ? 'owes Flytte commission' : 'Flytte owes the driver'}</span></div>
-            <div class="kpi"><span class="small muted">Vehicle</span><b class="plate-tag" style="font-size:1.1rem">${K.esc(d.plate || '—')}</b><span class="small muted">${K.esc(d.vehicle)} · ${K.esc(d.status)}</span></div>` : ''}
-          <div class="kpi"><span class="small muted">Completed trips</span><b>${p.counts.completed}</b><span class="small muted">${p.counts.issues} help reports${d ? ` · ${p.counts.reports} rider reports` : ''}</span></div>
-        </div>
-        <div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:14px">
-          ${can('users.manage') ? '<button class="btn btn-sm" data-act="edit">Edit name or phone</button><button class="btn btn-sm" data-act="signout">Sign out of all phones</button>' : ''}
-          ${can('wallet.adjust') ? `<button class="btn btn-sm" data-act="adjust" data-acc="wallet">Change wallet</button>${d ? '<button class="btn btn-sm" data-act="adjust" data-acc="driver">Change driver balance</button>' : ''}` : ''}
-          ${can('riders.block') ? `<button class="btn btn-sm ${u.blocked ? '' : 'btn-danger-soft'}" data-act="block">${u.blocked ? 'Unblock' : 'Block'}</button>` : ''}
-        </div>
-        <h3>Trips (latest 30)</h3>
-        <div class="table-wrap"><table><thead><tr><th>Trip</th><th>Route</th><th>As</th><th>Paid</th><th></th></tr></thead><tbody>
-          ${p.trips.map((t) => `<tr><td><b>#${t.id}</b> ${badge(t.status)}<br><span class="small muted">${K.when(t.at)}</span></td>
-            <td class="small">${K.esc(String(t.pickup || '').split(',')[0])} → ${K.esc(String(t.drop || '').split(',')[0])}<br><span class="muted">with ${K.esc(t.other || '—')}</span></td>
-            <td>${t.as}</td><td class="small">${K.ugx(t.paid)} · ${K.esc(K.PAY_LABEL[t.paymentMethod] || t.paymentMethod)}${t.refunded ? `<br><span class="muted">Refunded ${K.ugx(t.refunded)}</span>` : ''}</td>
-            <td style="white-space:nowrap">${can('refund') && t.as === 'rider' && t.paymentMethod !== 'business' && (t.status === 'completed' || t.cancelFee) ? `<button class="btn btn-sm" data-refund="${t.id}">Refund</button>` : ''}
-              ${can('trips.manage') && LIVE_ST.includes(t.status) ? `<button class="btn btn-danger-soft btn-sm" data-cancel="${t.id}">Cancel</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No trips.</td></tr>'}
-        </tbody></table></div>
-        <h3 style="margin-top:16px">Money in and out (latest 50)</h3>
-        <div class="table-wrap"><table><thead><tr><th>When</th><th>What</th><th>Amount</th></tr></thead><tbody>
-          ${p.transactions.map((x) => `<tr><td class="small">${K.when(x.at)}</td><td class="small">${K.esc(x.type.replace(/_/g, ' '))}${x.tripId ? ` · trip #${x.tripId}` : ''}<br><span class="muted">${K.esc(x.note || '')}</span></td><td style="${x.amount < 0 ? 'color:var(--stop)' : ''}">${K.ugx(x.amount)}</td></tr>`).join('') || '<tr><td colspan="3" class="muted">Nothing yet.</td></tr>'}
-        </tbody></table></div>
-        ${p.payments.length ? `<h3 style="margin-top:16px">Mobile Money and card payments</h3><div class="table-wrap"><table><thead><tr><th>When</th><th>For</th><th>Amount</th><th>Status</th></tr></thead><tbody>
-          ${p.payments.map((x) => `<tr><td class="small">${K.when(x.at)}<br><span class="muted">${K.esc(x.ref)}</span></td><td>${K.esc(x.purpose)}</td><td>${K.ugx(x.amount)}</td><td>${badge(x.status)}</td></tr>`).join('')}</tbody></table></div>` : ''}
-        <h3 style="margin-top:16px">Signed in on</h3>
-        <p class="small">${p.sessions.map((x) => `${K.esc(x.device || 'Device')} <span class="muted">(last used ${K.when(x.lastSeen)})</span>`).join('<br>') || '<span class="muted">No phones signed in.</span>'}</p>
-        <button class="btn btn-block" data-close style="margin-top:10px">Close</button>`;
-      m.dress(); bindTrips(m.el, draw);
-      const act = (a) => m.el.querySelector(`[data-act="${a}"]`);
-      if (act('edit')) act('edit').onclick = () => form(`Edit ${u.name}`, [['name', 'Full name', u.name], ['phone', 'Phone number', K.prettyPhone(u.phone)]], 'Save', async (v) => { await K.api(`/admin/users/${id}/profile`, v); K.toast('Saved'); draw(); });
-      if (act('signout')) act('signout').onclick = async () => { if (!(await extra.sure(`Sign ${K.esc(u.name)} out?`, 'They sign in again on every phone.', 'Sign out'))) return; await K.api(`/admin/users/${id}/signout`, {}); K.toast('Signed out everywhere'); draw(); };
-      m.el.querySelectorAll('[data-act="adjust"]').forEach((b) => b.onclick = () => {
-        const drv = b.dataset.acc === 'driver';
-        form(drv ? 'Change driver balance' : 'Change wallet', [['amount', 'Amount in UGX (use a minus to take money, e.g. -2000)', '', 'number'], ['reason', 'Reason (the person sees it)', '']],
-          'Save', async (v) => { const r = await K.api(`/admin/users/${id}/adjust`, { account: b.dataset.acc, amount: +v.amount, reason: v.reason }); K.toast(`Done. Now ${K.ugx(r.after)}`); draw(); },
-          `${drv ? 'Positive adds to what Flytte owes the driver; negative takes from it.' : 'The wallet can’t go below zero.'} Every change is in the audit log.`);
-      });
-      if (act('block')) act('block').onclick = async () => { if (!u.blocked && !(await extra.sure(`Block ${K.esc(u.name)}?`, 'They can’t use Flytte until you unblock them.', 'Block'))) return; await K.api(`/admin/users/${id}/block`, { blocked: !u.blocked }); draw(); };
-    };
-    await draw();
-  }
-
-  // A small form in a dialog. fields: [name, label, value, type]
-  function form(title, fields, button, onSave, note) {
-    const m = K.modal(`<h2>${K.esc(title)}</h2>${note ? `<p class="muted">${K.esc(note)}</p>` : ''}<form id="ff" novalidate>
-      ${fields.map(([n, l, v, t]) => `<label for="ff-${n}">${K.esc(l)}</label>${t === 'textarea' ? `<textarea id="ff-${n}" name="${n}" rows="2" maxlength="200">${K.esc(v || '')}</textarea>` : `<input id="ff-${n}" name="${n}" type="${t || 'text'}" value="${K.esc(v == null ? '' : v)}" autocomplete="off">`}`).join('')}
-      <p class="error" id="ff-err"></p><button class="btn btn-primary btn-block btn-lg" type="submit" ${button.length < 9 ? `data-top="${K.esc(button)}"` : ''}>${K.esc(button)}</button></form>`);
+    const m = K.modal(`<h2>${K.esc(title)}</h2>${note ? `<p class="muted">${K.esc(note)}</p>` : ''}<form id="ff" novalidate>${list.map(box).join('')}
+      <p class="error" id="ff-err" role="alert"></p><button class="btn btn-primary btn-block btn-lg" type="submit" ${button.length < 9 ? `data-top="${K.esc(button)}"` : ''}>${K.esc(button)}</button></form>`);
     const f = K.$('#ff', m.el);
     f.onsubmit = async (e) => {
       e.preventDefault(); busyBtn(f, true);
@@ -905,120 +576,6 @@
       catch (ex) { K.$('#ff-err', m.el).textContent = ex.message; busyBtn(f, false); }
     };
     return m;
-  }
-
-  // Refund and cancel buttons anywhere (trip rows, a person's page, customer help).
-  function bindTrips(el, after) {
-    const again = after || (() => show());
-    el.querySelectorAll('[data-refund]').forEach((b) => b.onclick = () => {
-      const id = b.dataset.refund;
-      form(`Refund trip #${id}`, [['amount', 'Amount to refund (UGX)', '', 'number'], ['reason', 'Reason (the rider sees it)', '', 'textarea']], 'Refund to the rider’s wallet',
-        async (v) => { const r = await K.api(`/admin/trips/${id}/refund`, { amount: +v.amount, reason: v.reason }); K.toast(`Refunded. ${K.ugx(r.left)} left that could still be refunded.`); again(); },
-        `The money goes to the rider’s Flytte wallet. Flytte pays it; the driver keeps their earnings.${me.staffRole === 'support' ? ' Support can refund up to UGX 20,000 at a time.' : ''}`);
-    });
-    el.querySelectorAll('[data-cancel]').forEach((b) => b.onclick = () => {
-      const id = b.dataset.cancel;
-      form(`Cancel trip #${id}`, [['reason', 'Why (the rider sees it)', '', 'textarea']], 'Cancel the trip',
-        async (v) => { const r = await K.api(`/admin/trips/${id}/cancel`, { reason: v.reason }); K.toast(r.goods ? 'Cancelled. The courier already bought items: settle that with a balance change.' : 'Trip cancelled. No fees were charged.', 6000); again(); },
-        'Use this when a trip is stuck, for example the driver’s phone died. Rider and driver are told; no fees are charged.');
-    });
-  }
-
-  // ---------- Payments and the Relworx check ----------
-  async function money(main, status = '', q = '') {
-    const r = await K.api(`/admin/payments?status=${encodeURIComponent(status)}&q=${encodeURIComponent(q)}`);
-    const b = r.books, diff = b.relworxBalance == null ? null : b.relworxBalance - b.expected;
-    main.innerHTML = `<h1>Payments</h1>
-      <p class="muted" style="max-width:760px">Every Mobile Money and card payment, and a check of the books. Payments that stay pending are confirmed with Relworx in the background; use <b>Ask Relworx</b> when a rider says they paid but the app didn’t see it.</p>
-      <div class="kpis">
-        <div class="kpi"><span class="small muted">Paid in through Relworx</span><b>${K.ugx(b.inAmount)}</b><span class="small muted">fees ${K.ugx(b.inFees)}</span></div>
-        <div class="kpi"><span class="small muted">Paid out to drivers</span><b>${K.ugx(b.outAmount)}</b><span class="small muted">fees ${K.ugx(b.outFees)} · ${K.ugx(b.outWaiting)} waiting</span></div>
-        <div class="kpi"><span class="small muted">Relworx balance now</span><b>${b.relworxBalance == null ? '—' : K.ugx(b.relworxBalance)}</b><span class="small muted">expected about ${K.ugx(b.expected)}${diff == null ? '' : ` · difference ${K.ugx(diff)}`}</span></div>
-        <div class="kpi"><span class="small muted">Riders’ wallets</span><b>${K.ugx(b.riderWallets)}</b><span class="small muted">businesses ${K.ugx(b.businessWallets || 0)}</span></div>
-        <div class="kpi"><span class="small muted">Taken out by Flytte</span><b>${K.ugx(b.companyOut || 0)}</b></div>
-        <div class="kpi"><span class="small muted">Owed to drivers</span><b>${K.ugx(b.owedToDrivers)}</b><span class="small muted">drivers owe Flytte ${K.ugx(b.owedByDrivers)}</span></div>
-        <div class="kpi"><span class="small muted">Need a look</span><b style="${b.stuck ? 'color:var(--stop)' : ''}">${b.stuck}</b><span class="small muted">stuck over 10 min · ${b.failedWeek} failed this week</span></div>
-      </div>
-      <p class="small muted" style="max-width:760px">“Expected” is money in, minus money out and Relworx fees. It differs when cash outs were sent by hand and marked paid, or when someone added money to the Relworx account directly. A difference that keeps growing is worth checking against the Relworx statement.</p>
-      <form id="pf" class="row" style="gap:8px;flex-wrap:wrap;margin:10px 0">
-        <select id="ps"><option value="">All</option>${['stuck', 'pending', 'successful', 'failed', 'expired'].map((s) => `<option value="${s}" ${s === status ? 'selected' : ''}>${s === 'stuck' ? 'Stuck (pending over 10 min)' : s}</option>`).join('')}</select>
-        <input id="pq" class="fill" placeholder="Reference, name or phone" value="${K.esc(q)}" style="min-width:200px"><button class="btn" type="submit">Filter</button></form>
-      <div class="table-wrap"><table><thead><tr><th>When</th><th>Who</th><th>For</th><th>Amount</th><th>Status</th><th></th></tr></thead><tbody>
-        ${r.payments.map((p) => `<tr><td class="small">${K.when(p.at)}<br><span class="muted">${K.esc(p.ref)}</span></td>
-          <td><button class="link-btn" data-person="${p.user.id}">${K.esc(p.user.name)}</button><br><span class="small muted">${K.esc(K.prettyPhone(p.user.phone))}</span></td>
-          <td class="small">${K.esc(p.purpose)}${p.tripId ? ` · trip #${p.tripId}` : ''}<br><span class="muted">${K.esc(p.provider || '')}</span></td>
-          <td>${K.ugx(p.amount)}${p.fee != null ? `<br><span class="small muted">fee ${K.ugx(p.fee)}</span>` : ''}</td><td>${badge(p.status)}</td>
-          <td>${p.status !== 'successful' && /relworx/.test(p.provider || '') ? `<button class="btn btn-sm" data-recheck="${K.esc(p.ref)}">Ask Relworx</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">No payments.</td></tr>'}
-      </tbody></table></div>`;
-    K.$('#pf').onsubmit = (e) => { e.preventDefault(); money(main, K.$('#ps').value, K.$('#pq').value.trim()); };
-    bindPeople(main);
-    main.querySelectorAll('[data-recheck]').forEach((btn) => btn.onclick = async () => {
-      btn.disabled = true;
-      try { const out = await K.api(`/admin/payments/${encodeURIComponent(btn.dataset.recheck)}/recheck`, {}); K.toast(out.status === 'successful' ? 'Confirmed by Relworx and applied' : `Relworx says: ${out.reason || out.status}`, 6000); }
-      catch (e) { K.toast(e.message); }
-      money(main, K.$('#ps').value, K.$('#pq').value.trim());
-    });
-  }
-
-  // ---------- Reports and exports ----------
-  // ---------- Performance: how the business is doing, against the time before and against the plan ----------
-  let perfDays = 30;
-  async function performanceTab(main) {
-    const old = K.$('.perf', main); if (old) old.style.opacity = '.5';   // keep the page still while new dates load
-    const r = await K.api(`/admin/performance?days=${perfDays}`);
-    if (tab !== 'performance') return;
-    const n = r.now, b = r.before, dash = '–';
-    const num = (v, u) => (v == null ? dash : u === 'ugx' ? K.ugx(v) : u === '%' ? `${v}%` : Number(v).toLocaleString());
-    const day = (d) => new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'Africa/Kampala' });
-    // A number with its change against the time before. up: true when more is better, false when less is.
-    // Percentages are compared in points, everything else in percent.
-    const tile = (label, v, was, up, show = (x) => num(x)) => {
-      let change = '';
-      if (was !== undefined) {
-        const pts = show(1) === '1%';
-        if (v == null || was == null || (!was && !pts)) change = '<span class="small muted">nothing to compare yet</span>';
-        else {
-          const d = pts ? Math.round((v - was) * 10) / 10 : Math.round((100 * (v - was)) / Math.abs(was));
-          change = `<span class="small pf-d${d ? ((d > 0) === up ? ' good' : ' bad') : ''}">${d > 0 ? '▲' : d < 0 ? '▼' : '='} ${Math.abs(d)}${pts ? ' points' : '%'}</span> <span class="small muted">vs ${show(was)}</span>`;
-        }
-      }
-      return `<div class="kpi"><span class="small muted">${label}</span><b>${v == null ? dash : show(v)}</b>${change}</div>`;
-    };
-    const ugx = (v) => (v < 0 ? '−' : '') + K.ugx(Math.abs(v)), pc = (v) => `${v}%`, secs = (v) => (v < 90 ? `${v} sec` : `${Math.round(v / 6) / 10} min`), min = (v) => `${v} min`;
-    const money = [['Commission', n.commission, `${r.commissionPct}% of fares`], ['Flytte Pass sales', n.passes, ''], ['Cash-out fees from drivers', n.cashoutFees, ''], ['Rider discounts', -n.discounts, 'Flytte pays these, not the driver'],
-      ['Invite rewards', -n.rewards, ''], ['Driver bonuses', -n.bonuses, ''], ['Refunds', -n.refunds, ''], ['Payment fees', -n.fees, 'Relworx, in and out']].filter(([k, v]) => v || k === 'Commission');
-    const newish = r.plan.since && Date.now() - new Date(r.plan.since).getTime() < 60 * 864e5;
-    main.innerHTML = `<div class="perf">
-      <div class="row pf-top"><h1 class="grow">Performance</h1><button class="btn btn-sm no-print" id="pfPrint">Print or save as PDF</button></div>
-      <p class="small muted">${day(r.from)} to ${day(r.to)}, compared with the ${r.days} days before.</p>
-      <div class="row no-print pf-days" role="group" aria-label="Period">${[7, 30, 90].map((d) => `<button class="btn btn-sm" data-days="${d}" aria-pressed="${d === r.days}">Last ${d} days</button>`).join('')}</div>
-      <div class="kpis">${tile('Completed trips', n.trips, b.trips, true)}${tile('Rider spend', n.fares, b.fares, true, ugx)}${tile('Left after direct costs', n.left, b.left, true, ugx)}${tile('Requests that got a driver', n.servedPct, b.servedPct, true, pc)}</div>
-      <div class="card pf-card"><h2>Trips a day</h2><div id="pfDaily"></div></div>
-
-      <h2>Against the plan</h2>
-      <p class="small muted">The plan expects each number to be within ${r.plan.tolerance}% after the first 60 days.${newish ? ' It’s still early, so treat these as a guide.' : ''}</p>
-      <div class="table-wrap"><table><thead><tr><th>What</th><th>Plan</th><th>Now</th><th>Difference</th><th>Result</th></tr></thead><tbody>${r.plan.rows.map((x) => `<tr><td><b>${x.label}</b></td><td>${x.max ? 'up to ' : ''}${num(x.plan, x.unit)}</td><td>${num(x.actual, x.unit)}</td><td>${x.off == null ? dash : `${x.off > 0 ? '+' : x.off < 0 ? '−' : ''}${Math.abs(x.off)}%`}</td>
-        <td>${x.ok == null ? '<span class="muted">No trips yet</span>' : x.ok ? '<span class="badge ok">✓ On plan</span>' : '<span class="badge bad">! Off plan</span>'}</td></tr>`).join('')}</tbody></table></div>
-
-      <h2>Money</h2>
-      <div class="table-wrap"><table class="pf-money"><thead><tr><th>Line</th><th>Amount</th><th>Note</th></tr></thead><tbody>${money.map(([k, v, note]) => `<tr><td>${k}</td><td class="n">${ugx(v)}</td><td class="small muted">${note}</td></tr>`).join('')}
-        <tr><td><b>Left after direct costs</b></td><td class="n"><b>${ugx(n.left)}</b></td><td class="small muted">Before salaries, marketing, licences and hosting</td></tr></tbody></table></div>
-      <div class="kpis"><div class="kpi"><span class="small muted">Commission drivers owe now</span><b>${K.ugx(r.owed.total)}</b><span class="small muted">${r.owed.drivers} driver${r.owed.drivers === 1 ? '' : 's'}</span></div>
-        <div class="kpi"><span class="small muted">Trips riders haven’t paid yet</span><b>${K.ugx(r.unpaid.total)}</b><span class="small muted">${r.unpaid.trips} trip${r.unpaid.trips === 1 ? '' : 's'}</span></div></div>
-
-      <h2>Riders and drivers</h2>
-      <div class="kpis">${tile('Riders who took a trip', n.riders, b.riders, true)}${tile('New riders', n.newRiders, b.newRiders, true)}${tile('New riders who came back', n.newRidersBackPct, b.newRidersBackPct, true, pc)}${tile('Drivers who did a trip', n.drivers, b.drivers, true)}
-        ${tile('Typical time to find a driver', n.acceptSecs, b.acceptSecs, false, secs)}${tile('Typical wait for pickup', n.pickupMins, b.pickupMins, false, min)}${tile('Average driver rating', n.rating)}</div>
-
-      <h2>Where riders found nobody</h2>
-      <p class="small muted">${n.unserved ? `${n.unserved} of ${n.asked} requests ended without a driver, or the rider gave up waiting. Sign up or send drivers here first.` : 'Every request got a driver in this period.'}</p>
-      ${r.gaps.length ? `<div class="table-wrap"><table><thead><tr><th>Area</th><th>No driver</th><th>All requests</th><th>Riders</th><th></th></tr></thead><tbody>${r.gaps.map((g) => `<tr><td><b>${K.esc(g.name || 'Unnamed place')}</b></td><td>${g.unserved}</td><td>${g.asked}</td><td>${g.riders}</td><td><a class="no-print" target="_blank" rel="noopener" href="https://www.google.com/maps?q=${Number(g.lat)},${Number(g.lng)}">Map</a></td></tr>`).join('')}</tbody></table></div>
-      <div class="card pf-card"><h2>When it happens</h2><p class="small muted">Requests with no driver, by hour of the day.</p><div id="pfHours"></div></div>` : ''}</div>`;
-    main.querySelectorAll('[data-days]').forEach((x) => x.onclick = () => { perfDays = +x.dataset.days; performanceTab(main).catch((e) => K.toast(e.message)); });
-    K.$('#pfPrint').onclick = () => window.print();
-    columns(K.$('#pfDaily'), r.series.map((x) => ({ label: day(x.day), value: x.trips, more: `${K.ugx(x.commission)} commission` })), 'trips', ['Day', 'Trips']);
-    const hr = (h) => `${h % 12 || 12}${h < 12 ? 'am' : 'pm'}`;
-    if (r.gaps.length) columns(K.$('#pfHours'), r.hours.map((x) => ({ label: hr(x.h), tip: `${hr(x.h)} to ${hr((x.h + 1) % 24)}`, value: x.unserved, more: `of ${x.asked} requests` })), 'without a driver', ['Hour', 'No driver']);
   }
 
   // A plain column chart: one series, one axis. Hover, tap or arrow keys show each value; the same
@@ -1051,63 +608,44 @@
     plot.onkeydown = (e) => { const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (d) { e.preventDefault(); pick(at < 0 ? rows.length - 1 : Math.min(rows.length - 1, Math.max(0, at + d))); } };
   }
 
+  // ---------- Reports ----------
   async function exports(main) {
-    const today = new Date(Date.now() + 3 * 3600e3).toISOString().slice(0, 10);
-    const monthAgo = new Date(Date.now() + 3 * 3600e3 - 30 * 86400e3).toISOString().slice(0, 10);
-    const kinds = [['trips', 'Trips', 'Every trip with fare, discount, commission, refunds, fees and payment.'], ['payments', 'Payments', 'Mobile Money and card payments with Relworx fees.'],
-      ['payouts', 'Driver cash outs', 'Every cash out, its status and fees.'], ['transactions', 'All money movements', 'Wallets and driver balances: top-ups, trip payments, commission, refunds, adjustments.'],
-      ...(can('staff') ? [['audit', 'Audit log', 'Everything staff did, with who and when.']] : [])];
-    main.innerHTML = `<h1>Reports</h1><p class="muted">Download a CSV file to open in Excel or Google Sheets. Dates are Kampala time; up to one year at a time. Each download is noted in the audit log.</p>
-      <div class="row" style="gap:12px;flex-wrap:wrap;max-width:520px"><div class="fill"><label for="xf">From</label><input id="xf" type="date" value="${monthAgo}" max="${today}"></div><div class="fill"><label for="xt">To</label><input id="xt" type="date" value="${today}" max="${today}"></div></div>
-      <div style="margin-top:14px">${kinds.map(([k, n, d]) => `<div class="card" style="display:flex;gap:12px;align-items:center;margin-bottom:10px;max-width:720px"><div class="grow"><b>${n}</b><br><span class="small muted">${d}</span></div><button class="btn btn-sm" data-x="${k}">Download CSV</button></div>`).join('')}</div>`;
-    main.querySelectorAll('[data-x]').forEach((b) => b.onclick = async () => {
-      b.disabled = true;
-      try {
-        const res = await fetch(K.url(`/api/admin/export/${b.dataset.x}?from=${K.$('#xf').value}&to=${K.$('#xt').value}`), { headers: { Authorization: 'Bearer ' + K.token() } });
-        if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Couldn’t make the file.');
-        const name = (/filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') || '') || [])[1] || `flytte-${b.dataset.x}.csv`;
-        download(name, await res.text());
-      } catch (e) { K.toast(e.message); }
-      b.disabled = false;
-    });
+    const ago = (d) => new Date(Date.now() + 3 * 3600e3 - d * 864e5).toISOString().slice(0, 10), today = ago(0);
+    const kinds = [['trips', 'Trips', 'Fares, discounts, commission and refunds'], ['payments', 'Payments', 'Mobile Money and card, with Relworx’s fees'], ['payouts', 'Driver cash outs', 'What was sent, and the fees'],
+      ['transactions', 'All money movements', 'Every change to a wallet or driver balance'], ...(can('staff') ? [['audit', 'Audit log', 'Everything staff did']] : [])];
+    main.innerHTML = `<h1>Reports</h1><div class="cm"><section class="ag"><h2 class="ag-h">Dates</h2><div class="kpis"><div><label for="xf">From</label><input id="xf" type="date" value="${ago(30)}" max="${today}"></div><div><label for="xt">To</label><input id="xt" type="date" value="${today}" max="${today}"></div></div><p class="ag-f">Up to one year at a time.</p></section>
+      ${extra.group('Download', kinds.map(([k, n, d]) => extra.row({ icon: 'receipt', title: n, sub: d, act: `data-x="${k}"`, go: false })).join(''), 'Opens in Excel or Google Sheets. Each download is noted in the audit log.')}</div>`;
+    main.querySelectorAll('[data-x]').forEach((b) => extra.press(b, async () => {
+      const res = await fetch(K.url(`/api/admin/export/${b.dataset.x}?from=${K.$('#xf').value}&to=${K.$('#xt').value}`), { headers: { Authorization: 'Bearer ' + K.token() } });
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Couldn’t make the file.');
+      const name = (/filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') || '') || [])[1] || `flytte-${b.dataset.x}.csv`;
+      download(name, await res.text()); K.toast('Downloaded');
+    }));
   }
 
   // ---------- Staff (super admin) ----------
   async function staffTab(main) {
-    const r = await K.api('/admin/staff');
-    const roleSel = (id, cur, dis) => `<select data-role="${id}" ${dis ? 'disabled' : ''}>${Object.entries(r.roles).map(([k, n]) => `<option value="${k}" ${k === cur ? 'selected' : ''}>${n}</option>`).join('')}</select>`;
-    const state = (x) => !x.active ? '<span class="badge bad">off</span>' : x.authenticator ? '<span class="badge ok">active</span>' : x.inviteUntil ? `<span class="badge warn">invited</span><br><span class="tiny muted">link works until ${K.when(x.inviteUntil)}</span>` : '<span class="badge warn">not set up</span>';
-    main.innerHTML = `<div class="row" style="align-items:flex-end;margin-bottom:6px;gap:8px;flex-wrap:wrap"><div class="grow"><h1 style="margin:0">Staff</h1>
-        <p class="muted" style="margin:6px 0 0;max-width:720px">Add the people who work in this console. Each gets a one-time invite link (valid ${48} hours) to choose their own password and set up an authenticator app. Their role decides what they can see and do.</p></div>
-        <button class="btn" id="upStaff">Upload a list</button><button class="btn btn-primary" id="addStaff">${K.ic('plus')} Add staff</button></div>
-      <div class="table-wrap" style="margin-top:14px"><table><thead><tr><th>Name</th><th>Role</th><th>Status</th><th>Last active</th><th></th></tr></thead><tbody>
-        ${r.staff.map((x) => { const self = x.id === me.id; return `<tr class="${x.active ? '' : 'faded'}"><td><b>${K.esc(x.name)}</b>${self ? ' <span class="small muted">(you)</span>' : ''}<br><span class="small muted">${K.esc(K.prettyPhone(x.phone))}</span></td>
-          <td>${roleSel(x.id, x.role, self)}</td><td>${state(x)}</td><td class="small">${x.lastSeen ? K.when(x.lastSeen) : '—'}</td>
-          <td style="white-space:nowrap">${self ? '' : `${x.active ? `<button class="btn btn-sm" data-inv="${x.id}" data-name="${K.esc(x.name)}">New invite link</button>` : ''}
-            <button class="btn btn-sm ${x.active ? 'btn-danger-soft' : ''}" data-on="${x.id}" data-v="${!x.active}" data-name="${K.esc(x.name)}">${x.active ? 'Turn off' : 'Turn on'}</button>
-            <button class="btn btn-ghost btn-sm" data-edit="${x.id}" data-name="${K.esc(x.name)}" data-phone="${K.esc(x.phone)}">Edit</button>`}</td></tr>`; }).join('')}
-      </tbody></table></div>
-      <h2 style="margin-top:26px">What each role can do</h2>
-      <div class="table-wrap"><table class="keep"><thead><tr><th>Area</th>${Object.values(r.roles).map((n) => `<th>${n}</th>`).join('')}</tr></thead><tbody>
-        ${PERM_ROWS.map(([p, n]) => `<tr><td>${n}</td>${Object.keys(r.roles).map((k) => `<td>${(r.perms[p] || []).includes(k) ? (p === 'refund' && k === 'support' ? `Up to ${K.ugx(r.supportRefundMax)}` : '✓') : '<span class="muted">—</span>'}</td>`).join('')}</tr>`).join('')}
-      </tbody></table></div>`;
-    main.querySelectorAll('[data-role]').forEach((s) => s.onchange = async () => {
-      if (!(await extra.sure(`Make them ${r.roles[s.value]}?`, 'They’re signed out, then sign in again with the new access.', 'Change role', false))) { staffTab(main); return; }
-      try { await K.api(`/admin/staff/${s.dataset.role}`, { role: s.value }); K.toast('Role changed'); } catch (e) { K.toast(e.message); }
-      staffTab(main);
-    });
-    main.querySelectorAll('[data-on]').forEach((b) => b.onclick = async () => {
-      const on = b.dataset.v === 'true';
-      if (!on && !(await extra.sure(`Turn off ${K.esc(b.dataset.name)}?`, 'They’re signed out at once and can’t sign in until you turn them back on.', 'Turn off'))) return;
-      try { await K.api(`/admin/staff/${b.dataset.on}`, { active: on }); K.toast(on ? 'Turned on' : 'Turned off and signed out'); } catch (e) { K.toast(e.message); }
-      staffTab(main);
-    });
-    main.querySelectorAll('[data-edit]').forEach((b) => b.onclick = () => form(`Edit ${b.dataset.name}`, [['name', 'Full name', b.dataset.name], ['phone', 'Phone number', K.prettyPhone(b.dataset.phone)]], 'Save',
-      async (v) => { await K.api(`/admin/staff/${b.dataset.edit}`, v); K.toast('Saved'); staffTab(main); }));
-    main.querySelectorAll('[data-inv]').forEach((b) => b.onclick = async () => {
-      if (!(await extra.sure('Make a new invite link?', `${K.esc(b.dataset.name)} chooses a new password and sets up the authenticator again.`, 'Make link', false))) return;
-      try { const out = await K.api(`/admin/staff/${b.dataset.inv}/invite`, {}); showLinks([{ name: b.dataset.name, link: out.link }]); staffTab(main); } catch (e) { K.toast(e.message); }
-    });
+    const r = await K.api('/admin/staff'), redo = () => staffTab(main);
+    const state = (x) => (!x.active ? '<em class="tone bad">Off</em>' : x.authenticator ? '' : x.inviteUntil ? '<em class="tone warn">Invited</em>' : '<em class="tone warn">Not set up</em>');
+    main.innerHTML = `<div class="ls-top"><h1>Staff</h1><button class="btn btn-primary" id="addStaff">${K.ic('plus')} Add staff</button></div><div class="cm">
+      ${extra.group('', r.staff.map((x, i) => `<button type="button" class="ar li" data-s="${i}"><span class="av" aria-hidden="true">${K.esc((x.name || '?').trim()[0]).toUpperCase()}</span><span class="ar-t"><b>${K.esc(x.name)}${x.id === me.id ? ' (you)' : ''}</b><small>${r.roles[x.role] || K.esc(x.role)}</small></span><span class="ar-v">${state(x) || (x.lastSeen ? `<small>${K.when(x.lastSeen)}</small>` : '')}</span>${K.ic('chev', 'sm')}</button>`).join(''))}
+      ${extra.group('', extra.row({ title: 'What each role can do', act: 'data-roles' }) + extra.row({ title: 'Upload a list of staff', act: 'id="upStaff"' }))}</div>`;
+    K.$('[data-roles]', main).onclick = () => {
+      const m = K.modal(`<h2 data-done>What each role can do</h2><div class="seg" role="radiogroup" aria-label="Role">${Object.entries(r.roles).map(([k, n], i) => `<button type="button" role="radio" data-r="${k}" aria-checked="${!i}">${n.replace('Super admin', 'Super')}</button>`).join('')}</div><div id="rl"></div>`);
+      const draw = (k) => { K.$('#rl', m.el).innerHTML = extra.group('', PERM_ROWS.map(([p, n]) => { const yes = (r.perms[p] || []).includes(k); return `<div class="ar ${yes ? '' : 'no'}"><span class="ar-t"><b>${n}</b></span><span class="ar-v">${yes ? (p === 'refund' && k === 'support' ? `Up to ${K.ugx(r.supportRefundMax)}` : `${K.ic('check', 'sm')}<span class="sr-only">Yes</span>`) : 'No'}</span></div>`; }).join('')); };
+      m.el.querySelectorAll('[data-r]').forEach((b) => { b.onclick = () => { m.el.querySelectorAll('[data-r]').forEach((y) => y.setAttribute('aria-checked', y === b)); draw(b.dataset.r); }; }); draw(Object.keys(r.roles)[0]);
+    };
+    main.querySelectorAll('[data-s]').forEach((b) => { b.onclick = () => {
+      const x = r.staff[+b.dataset.s], self = x.id === me.id, line = (t, v) => (v ? extra.row({ title: t, value: v }) : ''), act = (t, a, red) => extra.row({ title: t, act: `data-a="${a}"`, cls: red ? 'red' : 'link', go: false });
+      const m = K.modal(`<h2 data-done>${K.esc(x.name)}</h2>
+        ${extra.group('', line('Phone', K.esc(K.prettyPhone(x.phone))) + line('Role', r.roles[x.role]) + line('Status', state(x) || '<em class="tone ok">Active</em>') + line('Invite link works until', !x.authenticator && x.inviteUntil ? K.when(x.inviteUntil) : '') + line('Last active', x.lastSeen ? K.when(x.lastSeen) : 'Never'))}
+        ${self ? '<p class="ag-f">Nobody can change their own access.</p>' : extra.group('', act('Edit name, phone or role', 'edit') + (x.active ? act('New invite link', 'link') : '') + act(x.active ? 'Turn off' : 'Turn on', 'flip', x.active))}`);
+      const on = (a, fn) => { const y = K.$(`[data-a="${a}"]`, m.el); if (y) extra.press(y, fn); };
+      on('edit', () => { m.close(); form(`Edit ${x.name}`, [['name', 'Full name', x.name], ['phone', 'Phone number', K.prettyPhone(x.phone)], ['role', 'Role', x.role, 'select', Object.entries(r.roles)]], 'Save', async (v) => {
+        const { role, ...rest } = v; await K.api(`/admin/staff/${x.id}`, role === x.role ? rest : v); K.toast(role !== x.role ? 'Saved. They sign in again with the new role.' : 'Saved'); redo(); }, 'Changing the role signs them out.'); });
+      on('link', async () => { if (!(await extra.sure('Make a new invite link?', `${K.esc(x.name)} chooses a new password and sets up the authenticator again.`, 'Make link', false))) return; const out = await K.api(`/admin/staff/${x.id}/invite`, {}); m.close(); showLinks([{ name: x.name, link: out.link }]); redo(); });
+      on('flip', async () => { if (x.active && !(await extra.sure(`Turn off ${K.esc(x.name)}?`, 'They’re signed out at once and can’t sign in until you turn them back on.', 'Turn off'))) return; await K.api(`/admin/staff/${x.id}`, { active: !x.active }); K.toast(x.active ? 'Turned off and signed out' : 'Turned on'); m.close(); redo(); });
+    }; });
     K.$('#addStaff').onclick = () => {
       const m = K.modal(`<h2>Add staff</h2><form id="sf" novalidate>
         <label for="sf-n">Full name</label><input id="sf-n" name="name" required>
@@ -1167,27 +705,6 @@
     if (K.$('#allCsv', m.el)) K.$('#allCsv', m.el).onclick = () => download('flytte-staff-invites.csv', 'name,phone,role,invite link\n' + good.map((x) => [x.name, x.phone, ROLE_NAME[x.role] || x.role, x.link].map(csvCell).join(',')).join('\n') + '\n');
   }
 
-  // ---------- Audit log (super admin) ----------
-  async function audit(main) {
-    const [list, st] = await Promise.all([K.api('/admin/audit'), K.api('/admin/staff')]);
-    let rows = list;
-    const fmt = (d) => d == null ? '' : typeof d !== 'object' ? K.esc(String(d)) : Object.entries(d).map(([k, v]) => `<span class="muted">${K.esc(k)}:</span> ${K.esc(typeof v === 'object' ? JSON.stringify(v) : String(v))}`).join(' · ');
-    const draw = (more) => {
-      const body = rows.map((x) => `<tr><td class="small">${K.when(x.at)}</td><td>${x.staff ? `<b>${K.esc(x.staff.name)}</b><br><span class="small muted">${K.esc(ROLE_NAME[x.staff.role] || x.staff.role || '')}</span>` : '—'}</td>
-        <td><b>${K.esc(x.action)}</b>${x.target ? `<br><span class="small muted">${K.esc(x.target)}</span>` : ''}</td><td class="small" style="max-width:420px;overflow-wrap:anywhere">${fmt(x.detail)}</td><td class="small muted">${K.esc(x.ip || '')}</td></tr>`).join('');
-      K.$('#al').innerHTML = body || '<tr><td colspan="5" class="muted">Nothing yet.</td></tr>';
-      K.$('#older').classList.toggle('hidden', !more);
-    };
-    main.innerHTML = `<h1>Audit log</h1><p class="muted" style="max-width:760px">Every change made in this console, who made it and when, plus staff sign-ins. Nobody can edit or delete it from here. Passwords and codes are never recorded.</p>
-      <form id="af" class="row" style="gap:8px;flex-wrap:wrap;margin:10px 0"><select id="as"><option value="">All staff</option>${st.staff.map((x) => `<option value="${x.id}">${K.esc(x.name)}</option>`).join('')}</select>
-        <input id="aq" class="fill" placeholder="Search: refund, trip 1042, a name…" style="min-width:200px"><button class="btn" type="submit">Filter</button></form>
-      <div class="table-wrap"><table><thead><tr><th>When</th><th>Who</th><th>What</th><th>Details</th><th>From</th></tr></thead><tbody id="al"></tbody></table></div>
-      <button class="btn" id="older" style="margin-top:10px">Show older</button>`;
-    const qs = () => `staff=${K.$('#as').value}&q=${encodeURIComponent(K.$('#aq').value.trim())}`;
-    K.$('#af').onsubmit = async (e) => { e.preventDefault(); rows = await K.api('/admin/audit?' + qs()); draw(rows.length === 100); };
-    K.$('#older').onclick = async () => { const more = await K.api(`/admin/audit?${qs()}&before=${rows[rows.length - 1].id}`); rows = rows.concat(more); draw(more.length === 100); };
-    draw(rows.length === 100);
-  }
 
   window.addEventListener('hashchange', () => {
     if (location.hash.startsWith('#invite=')) { location.reload(); return; }

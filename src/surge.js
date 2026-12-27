@@ -178,6 +178,6 @@ function dropQuote(id) { quotes.delete(id); }
 module.exports = {
   refreshRain,
   CLASS_OF, DEFAULT_DYNAMIC, conditions, trafficFactor, trafficLabel, kampalaNow,
-  recordRequest, recordLook, saveQuote, getQuote, dropQuote, setRainOverride, curve,
+  recordRequest, recordLook, saveQuote, getQuote, dropQuote, setRainOverride, rainOverride: () => rainOverride, curve,
   _reset: () => { requests.length = 0; looks.clear(); smooth.clear(); quotes.clear(); },
 };
