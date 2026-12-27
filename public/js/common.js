@@ -73,7 +73,8 @@
   // ---------- icons ----------
   const P = {
     search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
-    back: '<path d="M19 12H5M12 19l-7-7 7-7"/>',
+    back: '<path d="m15 5-7 7 7 7"/>',
+    ret: '<path d="M19 12H5M12 19l-7-7 7-7"/>',
     x: '<path d="M18 6 6 18M6 6l12 12"/>',
     clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
     home: '<path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/>',
@@ -1188,11 +1189,12 @@
     let draft = {}, dir = 'fwd';
     K.ready();
     // Auth layout: photo header with the logo, white card that slides up with the form.
+    const pic = role === 'driver' ? 'driver' : 'launch';   // drivers have their own photo
     const shell = (inner, back, tall) => {
       // The very first screen arrives from the launch photo, so it doesn't also slide in.
       const first = !!document.querySelector('#splash:not(.out)');
       root.innerHTML = `<div class="auth2 ${tall ? 'tall ' : ''}${first ? '' : dir === 'back' ? 'nav-back' : 'nav-fwd'}">
-        <div class="auth-hero"><img src="/img/launch.webp" srcset="/img/launch-960.webp 960w, /img/launch.webp 1440w" sizes="max(100vw, 56.25vh)" alt="" decoding="async"><div class="auth-shade"></div>
+        <div class="auth-hero"><img src="/img/${pic}.webp" srcset="/img/${pic}-960.webp 960w, /img/${pic}.webp 1440w" sizes="max(100vw, 56.25vh)" alt="" decoding="async"><div class="auth-shade"></div>
           ${back ? `<button class="glass-back" data-back aria-label="Back">${K.ic('back')}</button>` : ''}
           <div class="auth-logo">${K.wordmark(role === 'driver')}</div></div>
         <div class="auth-card">${inner}</div></div>`;
@@ -1897,7 +1899,7 @@
           <p class="set-note">${t === 'auto' ? 'Follows your phone’s light or dark setting.' : t === 'dark' ? 'A darker screen for low light.' : 'A bright screen for daytime.'}</p></div>
         <h3 class="set-h">Language</h3>
         <div class="set-card list" role="radiogroup" aria-label="Language">
-          ${[['en', 'English', 'English'], ['lg', 'Luganda', 'Oluganda'], ['sw', 'Kiswahili', 'Swahili']].map(([k, n, sub]) => `<button class="set-row" role="radio" aria-checked="${l === k}" data-lang="${k}"><span class="grow"><b>${n}</b><small>${sub}</small></span>${l === k ? K.ic('check') : ''}</button>`).join('')}
+          ${[['en', 'English', ''], ['lg', 'Luganda', 'Oluganda'], ['sw', 'Kiswahili', 'Swahili']].map(([k, n, sub]) => `<button class="set-row" role="radio" aria-checked="${l === k}" data-lang="${k}"><span class="grow"><b>${n}</b>${sub ? `<small>${sub}</small>` : ''}</span>${l === k ? K.ic('check') : ''}</button>`).join('')}
         </div>
         <h3 class="set-h">Legal</h3>
         <div class="set-card list">

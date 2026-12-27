@@ -2704,3 +2704,75 @@ html.standalone #root:has(> .auth2) { display: grid; grid-template-columns: minm
 }
 @media (max-width: 759px) and (max-height: 720px) { .auth2.tall .auth-hero img { object-position: 50% 74%; } }
 @media (max-width: 759px) and (max-height: 600px) { .auth2.tall .auth-hero img { object-position: 50% 58%; } }
+
+/* ---------- Every inner page uses the same parts as iPhone Settings: plain rows in white groups ---------- */
+.page.grouped .set-h { margin: 22px 16px 8px; font-family: inherit; letter-spacing: 0; color: var(--ios-label2); }
+.page.grouped .set-card { background: var(--ios-cell); border-radius: var(--ios-radius); margin: 0 0 14px; padding: 16px; }
+.page.grouped .set-card.list { padding: 0; overflow: hidden; }
+.page.grouped .set-row { position: relative; min-height: 52px; padding: 11px 16px; border: 0; }
+.page.grouped div.set-row { cursor: default; }
+.page.grouped .set-row b { font-size: var(--fs-body); font-weight: 400; }
+.page.grouped .set-row small { display: block; margin-top: 1px; color: var(--ios-label2); }
+.page.grouped .set-row small b { display: inline; font-size: inherit; }
+.page.grouped .set-row + .set-row::before { content: ''; position: absolute; left: 16px; right: 0; top: 0; height: 1px; transform: scaleY(.5); transform-origin: 0 0; background: var(--ios-sep); }
+.page.grouped .set-row:has(> .row-ic) + .set-row:has(> .row-ic)::before { left: 60px; }
+.page.grouped button.set-row:active, .page.grouped a.set-row:active { background: #E5E5EA; } html.theme-dark .page.grouped button.set-row:active, html.theme-dark .page.grouped a.set-row:active { background: #2C2C2E; }
+.page.grouped .set-row:focus-visible { outline: 2.5px solid var(--ink); outline-offset: -3px; border-radius: var(--ios-radius); }
+.page.grouped .row-ic { width: 32px; height: 32px; border-radius: 9px; }
+.page.grouped .set-row[role="radio"][aria-checked="false"] > .i { visibility: hidden; }
+.row-v { flex: none; color: var(--ios-label2); font-variant-numeric: tabular-nums; } .row-v.ink { color: var(--ink); } .row-v.in { color: var(--go); }
+.row-act { flex: none; border: 0; background: none; font: inherit; color: var(--accent-ink, #0E6E73); cursor: pointer; } button.row-act { min-height: 44px; margin: -11px -8px -11px 0; padding: 0 8px; font-weight: 600; }
+html.theme-dark .row-act { color: var(--brand); }
+.row-gap { flex: none; width: 16px; }
+input.row-in { flex: 1; min-width: 0; height: 30px; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; font-size: var(--fs-body); }
+input.row-in:focus { outline: none; box-shadow: none; } .page.grouped .set-row:has(.row-in:focus) { box-shadow: inset 0 0 0 2px var(--accent-ink, #0E6E73); border-radius: var(--ios-radius); }
+.set-foot-note { margin: -6px 16px 18px; font-size: var(--fs-small); line-height: 1.4; color: var(--ios-label2); } .set-foot-note b { font-weight: 600; } .set-foot-note.mid { margin-top: 14px; text-align: center; }
+/* The main thing on the page: one number, then one action. */
+.pg-top small { font-size: var(--fs-mid); color: var(--ios-label2); } .pg-top p { margin: 4px 0 0; font-size: var(--fs-mid); line-height: 1.4; color: var(--ios-label2); } .pg-top h2 { margin: 0; font-size: var(--fs-head); }
+.pg-top .pg-num { margin: 0; font-family: var(--wordmark); font-size: var(--fs-big); font-weight: 700; line-height: 1.2; letter-spacing: -.02em; color: var(--ink); font-variant-numeric: tabular-nums; }
+.pg-top .btn { margin-top: 16px; } .pg-top .pf-bar { margin: 8px 0; }
+.inv-code { display: block; margin-top: 2px; font-size: var(--fs-sub); font-weight: 600; letter-spacing: .04em; }
+.amt4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 10px 0 6px; } .amt4 .chip { padding: 0; justify-content: center; text-align: center; }
+/* Second actions are white rows with coloured words, not faint grey pills. */
+.page.grouped [data-body] > .btn-block:not(.btn-primary) { min-height: 52px; background: var(--ios-cell); border-color: transparent; box-shadow: none; font-weight: 400; color: var(--accent-ink, #0E6E73); }
+html.theme-dark .page.grouped [data-body] > .btn-block:not(.btn-primary) { color: var(--brand); }
+.month-nav { background: var(--ios-cell); border-radius: var(--ios-radius); margin: 0 0 14px; padding: 4px 6px; } .month-nav b { font-weight: 600; }
+.stars button { color: #C7C7CC; } html.theme-dark .stars button:not(.on) { color: #48484A; }
+.page.grouped .school-card { background: var(--ios-cell); border-radius: var(--ios-radius); box-shadow: none; }
+.page.grouped .school-driver { padding: 10px 0; background: none; } .page.grouped .school-code { padding: 12px 0; border: 0; border-top: 1px solid var(--ios-sep); border-bottom: 1px solid var(--ios-sep); border-radius: 0; }
+/* The driver's documents: one list, not a card for each. */
+.page.grouped .doc-row { position: relative; margin: 0; padding: 12px 16px; border-radius: 0; }
+.page.grouped .doc-row:first-child { border-radius: var(--ios-radius) var(--ios-radius) 0 0; } .page.grouped .doc-row:not(:has(+ .doc-row)) { border-radius: 0 0 var(--ios-radius) var(--ios-radius); }
+.page.grouped .doc-row + .doc-row::before { content: ''; position: absolute; left: 16px; right: 0; top: 0; height: 1px; transform: scaleY(.5); transform-origin: 0 0; background: var(--ios-sep); }
+.page.grouped .doc-row .grow > b { font-size: var(--fs-body); font-weight: 400; } .page.grouped .doc-row .btn-outline { padding-right: 0; color: var(--accent-ink, #0E6E73); } html.theme-dark .page.grouped .doc-row .btn-outline { color: var(--brand); }
+.page.grouped .set-card.list > :not(.set-row) { padding-left: 16px !important; padding-right: 16px !important; }
+.page.grouped .faq-item summary { min-height: 52px; } .page.grouped .faq-item summary b { font-size: var(--fs-body); font-weight: 400; }
+.page.grouped .row-ic .i { width: 18px; height: 18px; }
+.pg-top .pf-bar { display: block; height: 6px; } .pg-top .pf-bar i { background: #E09A12; }
+.page.grouped .rw-delta { font-weight: 400; }
+.stars button { min-width: 44px; min-height: 44px; font-size: var(--fs-title); line-height: 1; }
+.amt4 .chip { min-height: 44px; border-radius: 12px; }
+.page.grouped .set-row[aria-current="true"] > .i.sm { width: 20px; height: 20px; margin-left: -4px; color: var(--accent-ink, #0E6E73); } html.theme-dark .page.grouped .set-row[aria-current="true"] > .i.sm { color: var(--brand); }
+#reps > p { padding: 0 16px; }
+
+/* Drivers have their own photo, on a plain backdrop. Its colour shows until the photo arrives, and the time of day doesn't tint it. */
+html.launch-dark [data-app="driver"] .sp-photo, [data-app="driver"] .auth-hero { background: #0A4550; }
+html [data-app="driver"] .sp-photo img, html [data-app="driver"] .auth-hero img { filter: none; }
+@media (max-width: 759px) and (pointer: coarse) { [data-app="driver"] .auth2.tall:has(.phone-first:focus-within) .auth-hero img { object-position: 50% 44%; } }
+@media (max-width: 759px) and (max-height: 720px) { [data-app="driver"] .auth2.tall:not(:has(.phone-first:focus-within)) .auth-hero img { object-position: 50% 48%; } }
+@media (max-width: 759px) and (max-height: 600px) { [data-app="driver"] .auth2.tall:not(:has(.phone-first:focus-within)) .auth-hero img { object-position: 50% 34%; } }
+/* On a computer: the photo on the left, the form on the right. */
+@media (min-width: 760px) {
+  [data-app="driver"] .auth2 { flex-direction: row; align-items: center; }
+  [data-app="driver"] .auth-hero { align-self: stretch; width: 50%; height: auto; min-height: 100vh; min-height: 100dvh; max-height: none; }
+  [data-app="driver"] .auth-hero img { object-position: 50% 78%; }
+  [data-app="driver"] .auth2:not(.intro) .auth-shade { background: linear-gradient(180deg, rgba(4,24,28,.4) 0%, rgba(4,24,28,0) 40%); }
+  [data-app="driver"] .auth-card { width: min(440px, calc(50% - 40px)); margin: 24px auto; }
+}
+/* It opens already in that place, so nothing jumps. */
+@media (min-width: 760px) {
+  html.launch-dark [data-app="driver"] .splash { background: #073B42; }
+  html.launch-dark [data-app="driver"] .sp-photo, html.launch-dark [data-app="driver"] .sp-mark { right: 50%; }
+  html.launch-dark [data-app="driver"] .sp-photo img { object-position: 50% 78%; }
+  html.launch-dark [data-app="driver"] .sp-mark, [data-app="driver"] .auth2.intro .auth-logo { top: calc(env(safe-area-inset-top) + 22px); transform: none; font-size: 46px; }
+}
