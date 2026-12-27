@@ -1286,12 +1286,13 @@
     const m = K.modal(`<h2>Change vehicle or number plate</h2>
       <p class="muted">The Flytte team checks the photo before riders see the new details. Until then, riders see ${K.esc(d.plate)}.${pend ? ' This replaces the change you already sent.' : ''}</p>
       <label for="vp">Number plate</label><input id="vp" autocapitalize="characters" autocomplete="off" maxlength="12" value="${K.esc(pend ? pend.plate : d.plate)}" style="text-transform:uppercase">
-      <div class="row" style="gap:10px"><span class="fill"><label for="vm">Make and model</label><input id="vm" maxlength="40" value="${K.esc((pend && pend.vehicleMake) || d.vehicleMake || '')}" placeholder="e.g. Bajaj Boxer"></span>
-        <span class="fill"><label for="vc">Colour</label><input id="vc" maxlength="20" value="${K.esc((pend && pend.vehicleColor) || d.vehicleColor || '')}" placeholder="e.g. Red"></span></div>
+      <div class="row" style="gap:10px"><span class="fill">${K.pickBox('vm', 'vm', 'Make and model', (pend && pend.vehicleMake) || d.vehicleMake || '', false)}</span>
+        <span class="fill">${K.pickBox('vc', 'vc', 'Colour', (pend && pend.vehicleColor) || d.vehicleColor || '')}</span></div>
       <label>Photo of the vehicle</label>
       <button class="veh-shot" id="vshot" type="button"><span>${K.ic('camera')}<b>Take a photo</b><small>The whole vehicle with the number plate clearly readable</small></span></button>
       <p class="error" id="verr"></p>
       <button class="btn btn-primary btn-block btn-lg" id="vsend">Send for approval</button><button class="btn btn-block" style="margin-top:8px" data-close>Cancel</button>`);
+    K.bindBox(K.$('#vm', m.el), 'make', () => (d.vehicleType === 'car' ? 'car' : 'boda')); K.bindBox(K.$('#vc', m.el), 'colour');
     const shotBtn = K.$('#vshot', m.el);
     shotBtn.onclick = async () => {
       const img = await K.camera({ guide: 'plate', title: 'Vehicle photo', hint: 'Stand back so the whole vehicle fits, with the number plate clear and readable.' });

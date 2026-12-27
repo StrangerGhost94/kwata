@@ -80,6 +80,7 @@
     home: '<path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/>',
     work: '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5h6v2"/>',
     pin: '<path d="M12 21s7-6.2 7-12a7 7 0 0 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="9" r="2.5"/>',
+    wifiOff: '<path d="M3 3l18 18M8.5 16.4a5 5 0 0 1 7 0M2.5 9a15 15 0 0 1 4-2.6M10.7 5.1A15 15 0 0 1 21.5 9M16.6 11.4a10 10 0 0 1 2.1 1.5M5.3 12.9a10 10 0 0 1 5-2.6M12 20h.01"/>',
     phone: '<path d="M5 4h4l2 5-3 2a11 11 0 0 0 5 5l2-3 5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/>',
     msg: '<path d="M4 5h16v11H8l-4 4z"/>',
     shield: '<path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/>',
@@ -304,7 +305,7 @@
       res = await fetch(K.url('/api' + path), { method: method || (body ? 'POST' : 'GET'), headers, body: body ? JSON.stringify(body) : undefined, signal: ctl ? ctl.signal : undefined });
     } catch (e) {
       throw Object.assign(new Error(e && e.name === 'AbortError' ? 'Flytte is taking too long to respond. Check your connection and try again.'
-        : navigator.onLine === false ? 'You’re offline. Check your data or Wi-Fi and try again.' : 'Couldn’t reach Flytte. Check your connection and try again.'), { net: true });
+        : navigator.onLine === false ? 'No internet connection. Check your data or Wi-Fi and try again.' : 'Couldn’t reach Flytte. Check your connection and try again.'), { net: true });
     } finally { if (timer) clearTimeout(timer); }
     if (res.status >= 500 && res.status !== 503) {
       const d = await res.json().catch(() => ({}));
@@ -430,8 +431,13 @@
   // Tap instead of remembering or retyping: a row of suggestions under a box.
   K.picks = (list, target, label) => (list.length ? `<div class="chips picks" role="group" aria-label="${K.esc(label)}">${list.map((x) => { const v = typeof x === 'object' ? x : { t: x, v: x }; return `<button type="button" class="chip" data-pick="${target}" data-v="${K.esc(v.v)}">${K.esc(v.t)}</button>`; }).join('')}</div>` : '');
   K.bindPicks = (root) => root.querySelectorAll('[data-pick]').forEach((b) => b.onclick = () => K.fill(root.querySelector('#' + b.dataset.pick), b.dataset.v));
-  K.COLOURS = ['Red', 'Black', 'Blue', 'White', 'Silver', 'Grey'];
-  K.MAKES = { boda: ['Bajaj Boxer', 'TVS', 'Honda', 'Yamaha'], car: ['Toyota Premio', 'Toyota Wish', 'Toyota Noah', 'Subaru Forester'] };
+  // A box you choose from a list instead of typing in. The lists live in apply.js: `list` is 'make' or 'colour'.
+  K.pickBox = (id, name, label, v = '', tr = true) => `<label for="${id}" id="${id}-l">${label}</label><button type="button" class="pick-box" id="${id}" name="${name}" value="${K.esc(v)}" aria-haspopup="dialog" aria-labelledby="${id}-l ${id}-v"><span id="${id}-v"${tr ? '' : ' data-no-tr'}>${K.esc(v)}</span>${K.ic('chevDown', 'sm')}</button>`;
+  K.setBox = (el, v) => { el.value = v; el.firstElementChild.textContent = v; el.dispatchEvent(new Event('input', { bubbles: true })); };
+  K.bindBox = (el, list, kind) => { el.onclick = async () => {
+    try { await K.loadApply(); } catch (e) { K.toast(e.message, 5000); return; }
+    const v = await K.apply.choose(list, el.value, kind && kind()); if (v) K.setBox(el, v);
+  }; };
   // People this phone has booked or sent to before (kept only on this phone, for this account).
   K.people = {
     list: () => K.cache.get('people') || [],
@@ -474,22 +480,21 @@
   (function () {
     if (!history.pushState || APP === 'admin') return;
     const open = []; let skip = 0, lastRoot = 0;
-    const isLayer = (n) => n.nodeType === 1 && n.classList && (n.classList.contains('overlay') || n.classList.contains('page'));
+    const isLayer = (n) => n.nodeType === 1 && n.classList && (n.classList.contains('overlay') || n.classList.contains('page') || n.classList.contains('call-full'));
     const closeLayer = (el) => {
       el._viaBack = true;
       if (el.classList.contains('overlay')) el.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      else if (el.id === 'callCard') el.querySelector('[data-cc=min], [data-cc=close]').click();   // the call goes on, small
       else if (el.dataset.tabpage) { const h = document.querySelector('[data-tab="home"]'); h ? h.click() : el.remove(); }
       else { const x = el.querySelector('[data-x]'); x ? x.click() : el.remove(); }
     };
     new MutationObserver((muts) => {
-      for (const m of muts) {
-        m.addedNodes.forEach((n) => { if (isLayer(n) && !open.includes(n)) { open.push(n); history.pushState({ flytte: open.length }, ''); } });
-        m.removedNodes.forEach((n) => {
-          const i = open.indexOf(n); if (i < 0) return;
-          open.splice(i, 1);
-          if (!n._viaBack) { skip++; history.back(); }
-        });
-      }
+      // One layer making way for another at the same moment (the call screen for the chat) hands its entry over:
+      // going back and adding one at once would leave Flytte.
+      let spare = 0;
+      for (const m of muts) m.removedNodes.forEach((n) => { const i = open.indexOf(n); if (i < 0 || n.isConnected) return; open.splice(i, 1); if (!n._viaBack) spare++; });
+      for (const m of muts) m.addedNodes.forEach((n) => { if (isLayer(n) && n.isConnected && !open.includes(n)) { open.push(n); if (spare) spare--; else history.pushState({ flytte: open.length }, ''); } });
+      if (spare) { skip++; history.go(-spare); }
     }).observe(document.body, { childList: true, subtree: true });
     // Android: one entry under the app, so Back at the home screen can ask before leaving.
     if (K.android) history.pushState({ flytte: 0 }, '');
@@ -508,17 +513,27 @@
   })();
 
   // ---------- connection status ----------
-  // A calm banner while the phone has no connection; it disappears by itself when it's back.
-  K.netBanner = (on, text) => {
-    document.documentElement.classList.toggle('is-offline', !!on && navigator.onLine === false);
-    let el = document.getElementById('netBanner');
-    if (!on) { if (el) { el.classList.add('out'); setTimeout(() => el.remove(), 250); } return; }
+  // One small pill at the top says what the connection is doing, and goes away by itself. What sits at the top
+  // of the screen moves down for it (--net-h), so it never covers a button.
+  const NET = { off: ['wifiOff', 'No internet connection'], wait: ['', 'Reconnecting…'], back: ['check', 'Connected'] };
+  let netTimer = null;
+  K.netBanner = (kind) => {
+    const root = document.documentElement; let el = document.getElementById('netBanner');
+    root.classList.toggle('is-offline', kind === 'off');
+    clearTimeout(netTimer);
+    if (kind === 'back' && (!el || el.classList.contains('out'))) kind = null;   // nothing was said, so nothing to take back
+    root.classList.toggle('net-note', !!kind);
+    if (!kind) { if (el) { el.classList.add('out'); netTimer = setTimeout(() => el.remove(), 260); } return; }
     if (!el) { el = document.createElement('div'); el.id = 'netBanner'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
-    el.classList.remove('out'); el.textContent = text;
+    if (el.dataset.k !== kind || el.classList.contains('out')) {
+      el.className = ''; el.dataset.k = kind;
+      el.innerHTML = `${NET[kind][0] ? K.ic(NET[kind][0], 'sm') : '<i class="ios-spin" aria-hidden="true"></i>'}<span>${NET[kind][1]}</span>`;
+    }
+    if (kind === 'back') netTimer = setTimeout(() => K.netBanner(null), 1600);
   };
-  addEventListener('offline', () => K.netBanner(true, 'You’re offline. Flytte will reconnect when your data or Wi-Fi is back.'));
-  addEventListener('online', () => { K.netBanner(false); K.toast('Back online'); });
-  if (navigator.onLine === false) setTimeout(() => K.netBanner(true, 'You’re offline. Flytte will reconnect when your data or Wi-Fi is back.'), 0);
+  addEventListener('offline', () => K.netBanner('off'));
+  addEventListener('online', () => K.netBanner('back'));
+  if (navigator.onLine === false) setTimeout(() => K.netBanner('off'), 0);
 
   // iOS-style navigation: pages slide in from the right and back out to the right.
   K.reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -1268,20 +1283,14 @@
       const driver = role === 'driver';
       shell(`<form id="f" novalidate class="auth-body phone-first">
         <h1>${driver ? 'Drive with Flytte' : 'Welcome to Flytte'}</h1>
-        <p class="lead">${driver ? 'Enter your number to sign in or sign up.' : 'Sign in or create an account with your mobile number.'}</p>
+        <p class="lead">Enter your number to sign in or sign up.</p>
         <label for="ph" class="sr-only">Mobile number</label>${phoneField('ph', draft.phone)}
         <p class="error" role="alert"></p>
         <button class="btn btn-primary btn-block btn-lg" type="submit" data-label="Continue">Continue</button>
-        ${driver ? '' : '<p class="fine" data-fine>We’ll send a one-time code to verify your number.</p>'}
         <p class="fine legal">By continuing, you agree to Flytte’s <a href="${K.url('/terms')}" target="_blank" rel="noopener">Terms of Service</a> and <a href="${K.url('/privacy')}" target="_blank" rel="noopener">Privacy Policy</a>.</p>
-        ${driver ? '' : `<ul class="auth-why" aria-label="Why ride with Flytte">
-          ${[['receipt', 'The price before you book', 'And that’s the price you pay'], ['lock', 'A PIN starts every trip', 'Share your live trip, SOS if you need it'], ['wallet', 'Pay your way', 'Cash, Mobile Money, card or Flytte Wallet']]
-            .map(([ic, t, sub]) => `<li><span class="aw-ic" aria-hidden="true">${K.ic(ic)}</span><span><b>${t}</b><small>${sub}</small></span></li>`).join('')}
-        </ul>`}
-      </form>`, null, driver);
+      </form>`, null, true);
       const f = root.querySelector('#f');
       const live = K.live(f, { ph: K.rule.phone({ msg: 'Enter your mobile number.' }) });
-      K.cfg().then((c) => { const t = root.querySelector('[data-fine]'); if (t && !c.smsLogin) t.textContent = `Existing accounts sign in with a password; new accounts are set up in a few steps.`; }).catch(() => {});
       f.onsubmit = async (e) => {
         e.preventDefault();
         const err = f.querySelector('.error'); err.textContent = '';
@@ -1541,15 +1550,6 @@
     const permission = () => ('Notification' in window ? Notification.permission : 'default');
     return { supported, enable, disable, current, iosBrowser, permission, repair };
   })();
-  // Sends a test alert to this account's phones and explains the result in plain words.
-  // Works for the web app and the store apps (whatever K.push is).
-  K.pushTest = async function () {
-    if (!(await K.push.current())) await K.push.enable();
-    let r = await K.api('/push/test', {});
-    if (!r.sent && r.dead) { await K.push.enable(); r = await K.api('/push/test', {}); }   // the old link was dead: a fresh one, then again
-    if (r.sent) return 'Sent. It should appear in a few seconds. If it doesn’t, allow notifications for Flytte in your phone’s Settings → Apps, and turn off battery saver for it.';
-    throw new Error(r.phones ? 'Your phone’s notification service didn’t accept the alert. Turn alerts off and on again, then try once more.' : 'This phone isn’t linked for alerts yet. Turn alerts off and on again.');
-  };
   // Signed in with alerts on: keep this phone's link good in the background.
   if (APP === 'rider' || APP === 'driver') window.addEventListener('load', () => setTimeout(() => { if (K.token() && K.push.repair) K.push.repair(); }, 6000));
 
@@ -1889,9 +1889,8 @@
       const t = K.themePref(), l = K.lang();
       const alertNote = alertsOn ? 'On · we’ll tell you when your driver is close, has arrived, and when your trip ends.' : K.push.supported() ? 'Get a notification when your driver is close or has arrived, even with your phone locked.' : K.push.iosBrowser() ? 'Add Flytte to your Home Screen (Share → Add to Home Screen) to use trip alerts.' : 'Not available in this browser.';
       body.innerHTML = `
-        <h3 class="set-h">Notifications</h3>
-        <div class="set-card list">${role !== 'rider' ? '' : `<button class="set-row" data-alerts role="switch" aria-checked="${alertsOn}" ${K.push.supported() ? '' : 'disabled'}><span class="grow"><b>Trip alerts</b><small>${alertNote}</small></span><span class="set-switch${alertsOn ? ' on' : ''}" aria-hidden="true"><i></i></span></button>`}
-          <button class="set-row" data-test ${K.push.supported() ? '' : 'disabled'}><span class="grow"><b>Send a test alert</b><small data-test-note>${K.push.supported() ? `Check that ${role === 'driver' ? 'ride requests' : 'trip alerts'} reach this phone.` : 'This browser can’t show alerts.'}</small></span>${K.ic('chev', 'sm')}</button></div>
+        ${role !== 'rider' ? '' : `<h3 class="set-h">Notifications</h3>
+        <div class="set-card list"><button class="set-row" data-alerts role="switch" aria-checked="${alertsOn}" ${K.push.supported() ? '' : 'disabled'}><span class="grow"><b>Trip alerts</b><small>${alertNote}</small></span><span class="set-switch${alertsOn ? ' on' : ''}" aria-hidden="true"><i></i></span></button></div>`}
         <h3 class="set-h">Appearance</h3>
         <div class="set-card"><div class="set-seg" role="radiogroup" aria-label="Appearance">
           ${[['auto', 'Automatic'], ['light', 'Light'], ['dark', 'Dark']].map(([k, n]) => `<button role="radio" aria-checked="${t === k}" data-theme="${k}">
@@ -1911,14 +1910,6 @@
       body.querySelectorAll('[data-theme]').forEach((b) => b.onclick = () => { K.haptic(); K.setTheme(b.dataset.theme); draw(); });
       body.querySelectorAll('[data-lang]').forEach((b) => b.onclick = () => { if (b.dataset.lang === K.lang()) return; K.haptic(); K.setLang(b.dataset.lang); });
       K.$('[data-del]', body).onclick = () => deleteAccount(role);
-      const tb = K.$('[data-test]', body);
-      if (tb) tb.onclick = async () => {
-        const note = K.$('[data-test-note]', body);
-        K.haptic(); tb.disabled = true; note.textContent = 'Sending…';
-        let msg; try { msg = await K.pushTest(); alertsOn = true; } catch (e) { msg = e.message; }
-        draw();
-        const n2 = K.$('[data-test-note]', body); if (n2) n2.textContent = msg;
-      };
       const al = K.$('[data-alerts]', body);
       if (al) al.onclick = async () => {
         K.haptic(); al.disabled = true;
@@ -2101,12 +2092,12 @@
   K.socket = (token) => {
     if (typeof io !== 'function') { // opened offline before the live-connection library was saved: reload when back online
       addEventListener('online', () => location.reload(), { once: true });
-      return { on() {}, emit(ev, data, cb) { if (typeof cb === 'function') cb({ ok: false, error: 'You’re offline.' }); }, connected: false };
+      return { on() {}, emit(ev, data, cb) { if (typeof cb === 'function') cb({ ok: false, error: 'No internet connection.' }); }, connected: false };
     }
     const sock = K.BASE ? io(K.BASE, { auth: { token }, transports: ['websocket', 'polling'] }) : io({ auth: { token }, transports: ['websocket', 'polling'] });
     let t;
-    sock.on('disconnect', () => { clearTimeout(t); t = setTimeout(() => { if (!sock.connected && navigator.onLine !== false) K.netBanner(true, 'Reconnecting to Flytte…'); }, 4000); });
-    sock.on('connect', () => { clearTimeout(t); if (navigator.onLine !== false) K.netBanner(false); });
+    sock.on('disconnect', () => { clearTimeout(t); t = setTimeout(() => { if (!sock.connected && navigator.onLine !== false) K.netBanner('wait'); }, 4000); });
+    sock.on('connect', () => { clearTimeout(t); if (navigator.onLine !== false) K.netBanner('back'); });
     return sock;
   };
 
@@ -2167,9 +2158,14 @@
 
   // Something failed: say what happened and always offer a way forward (try again, plus an alternative).
   K.failed = function (el, message, retry, alt) {
-    el.innerHTML = `<div class="err-state" role="alert"><span class="err-ic">${K.ic('refresh')}</span><p>${K.esc(message)}</p>
-      <div class="row">${retry ? '<button class="btn btn-primary fill" data-retry>Try again</button>' : ''}${alt ? `<button class="btn fill" data-alt-act>${K.esc(alt[0])}</button>` : ''}</div></div>`;
+    // The first sentence is what happened, the rest is what to do about it.
+    const [, what, then] = /^(.+?)[.?!] (.+)$/.exec(message) || [0, String(message).replace(/\.$/, ''), ''];
+    const net = navigator.onLine === false || /connection|internet|Wi-Fi|respond/i.test(message);
+    el.innerHTML = `<div class="err-state" role="alert"><span class="err-ic">${K.ic(net ? 'wifiOff' : 'refresh')}</span><b>${K.esc(what)}</b>${then ? `<p>${K.esc(then)}</p>` : ''}
+      ${retry || alt ? `<div class="row">${retry ? '<button class="btn" data-retry>Try again</button>' : ''}${alt ? `<button class="btn" data-alt-act>${K.esc(alt[0])}</button>` : ''}</div>` : ''}</div>`;
     const r = el.querySelector('[data-retry]'); if (r) r.onclick = retry;
+    // Back on the internet: it tries again by itself, if this is still what's on screen.
+    if (r && net) addEventListener('online', () => setTimeout(() => { if (r.isConnected) r.click(); }, 600), { once: true });
     const a = el.querySelector("[data-alt-act]"); if (a) a.onclick = alt[1];
   };
 
@@ -2314,7 +2310,7 @@
 
   // Skeleton placeholders (soft shimmering shapes) instead of "Loading…" text.
   // After a few seconds it says why the wait is long (CSS shows it, so it needs no timer).
-  K.skeleton = (kind, n) => skeleton(kind, n) + '<p class="sk-slow">Still loading. Your connection seems slow.</p>';
+  K.skeleton = (kind, n) => skeleton(kind, n) + '<p class="sk-slow"><i class="ios-spin" aria-hidden="true"></i><span>Slow connection. Still loading…</span></p>';
   const skeleton = (kind = 'list', n = 4) => {
     const line = (w, h = 12, mt = 8) => `<i class="sk" style="width:${w};height:${h}px;margin-top:${mt}px"></i>`;
     const card = () => `<div class="sk-card"><i class="sk sk-ic"></i><span class="grow">${line('62%', 13, 0)}${line('38%', 10)}</span><i class="sk" style="width:64px;height:14px"></i></div>`;

@@ -7,6 +7,8 @@
     mic: '<path d="M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/>',
     micOff: '<path d="M9 9v2a3 3 0 0 0 5 2.2M15 10V6a3 3 0 0 0-5.7-1.3M5.5 11a6.5 6.5 0 0 0 10.6 5M18.5 11a6.5 6.5 0 0 1-.6 2.7M12 17.5V21M4 3l16 18"/>',
     x: '<path d="M6 6l12 12M18 6 6 18"/>',
+    down: '<path d="m6 9 6 6 6-6"/>',
+    up: '<path d="M12 19V5M6 11l6-6 6 6"/>',
   };
   const svg = (p, cls = '') => `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true">${p}</svg>`;
   const mmss = (ms) => K.mmss(Math.max(0, ms / 1000));
@@ -46,26 +48,41 @@
     let wake = null;
     const alive = (c) => call === c && c.state !== 'over';
 
-    // One small card at the top of the screen, so the map, the PIN and the directions stay in reach.
+    // Like the iPhone: a call you make fills the screen; a call you get is a small card at the top, so the map, the
+    // PIN and the directions stay in reach. Tapping the card opens it, the arrow makes it small again.
     function draw() {
       let el = document.getElementById('callCard');
       const room = (h) => document.documentElement.style.setProperty('--call-h', h + 'px');   // everything at the top moves down to make space
       if (!call) { if (el) el.remove(); room(0); return; }
-      if (!el) { el = document.createElement('section'); el.id = 'callCard'; el.className = 'call-card'; document.body.appendChild(el); }
-      const c = call, over = c.state === 'over', inc = !c.out && c.state === 'ringing';
+      const c = call, over = c.state === 'over', inc = !c.out && c.state === 'ringing', full = !!c.full && !inc;
+      if (el && el.classList.contains('call-full') !== full) { el.remove(); el = null; }
+      const fresh = !el, had = el && el.contains(document.activeElement) && document.activeElement.dataset.cc;
+      if (fresh) { el = document.createElement('section'); el.id = 'callCard'; el.className = full ? 'call-full' : 'call-card'; if (full) { el.setAttribute('role', 'dialog'); el.tabIndex = -1; } }
       const phone = over && c.offerPhone && other().phone;
       const status = over ? c.why : inc ? (role === 'rider' ? 'Your driver is calling' : 'Your customer is calling') : c.state === 'starting' ? 'Calling…'
         : c.state === 'ringing' ? (c.reach === false ? 'Flytte is closed on their phone. It may not ring.' : 'Ringing…') : c.state === 'connecting' ? 'Connecting…' : c.weak ? 'Weak signal, reconnecting…' : '';
       el.setAttribute('aria-label', inc ? `${c.name} is calling` : `Call with ${c.name}`);
-      el.innerHTML = `<div class="cc-top"><span class="cc-face" aria-hidden="true">${K.initials(c.name)}</span>
-          <span class="grow"><b>${K.esc(c.name)}</b><span class="cc-st" role="status">${K.esc(status)}</span>${c.state === 'talking' && !c.weak ? `<span class="cc-time" id="ccTime">${mmss(Date.now() - c.since)}</span>` : ''}</span>
-          ${inc ? '' : over ? `<button class="cc-b" data-cc="close" aria-label="Close">${svg(IC.x)}</button>`
-            : `<button class="cc-b${c.muted ? ' on' : ''}" data-cc="mute" aria-pressed="${!!c.muted}" aria-label="Mute">${svg(c.muted ? IC.micOff : IC.mic)}</button><button class="cc-b end" data-cc="end" aria-label="End call">${K.ic('phone')}</button>`}</div>
-        ${inc ? `<div class="cc-acts"><button class="cc-wide no" data-cc="end">Decline</button><button class="cc-wide yes" data-cc="answer">${K.ic('phone', 'sm')} Answer</button></div>` : ''}
-        ${over && (phone || c.offerAgain) ? `<div class="cc-acts">${c.offerAgain ? '<button class="cc-wide no" data-cc="again">Call again</button>' : ''}${phone ? `<a class="cc-wide yes" href="tel:${K.esc(phone)}" data-cc="phone">${K.ic('phone', 'sm')} Phone call</a>` : ''}</div>${phone ? '<p class="cc-note">Standard network rates apply to phone calls.</p>' : ''}` : ''}`;
-      room(el.offsetHeight + 10);
-      el.querySelectorAll('[data-cc]').forEach((b) => b.onclick = () => ({ close: clear, end: hangUp, mute, answer, again: () => { clear(); start(); }, phone: () => setTimeout(clear, 400) })[b.dataset.cc]());
+      const state = `<span class="cc-st" role="status">${K.esc(status)}</span>${c.state === 'talking' && !c.weak ? `<span class="cc-time" id="ccTime">${mmss(Date.now() - c.since)}</span>` : ''}`;
+      const face = c.face || `<span class="avatar">${K.initials(c.name)}</span>`;
+      const btn = (act, icon, label, cls = '', more = '') => `<button class="cc-b ${cls}" data-cc="${act}" aria-label="${label}"${more}>${icon}</button>`;
+      const tel = (cls = '') => `<a class="cc-b yes ${cls}" href="tel:${K.esc(phone)}" data-cc="phone" aria-label="Phone call">${K.ic('phone')}</a>`;
+      const end = btn('end', K.ic('phone'), 'End call', 'end'), muteB = btn('mute', svg(c.muted ? IC.micOff : IC.mic), 'Mute', c.muted ? 'on' : '', ` aria-pressed="${!!c.muted}"`);
+      const with_ = (b, label) => `<div class="cc-k">${b}<span aria-hidden="true">${label}</span></div>`;
+      el.innerHTML = full ? `${over ? '' : `<button class="cc-min" data-cc="min" aria-label="Make the call small">${svg(IC.down)}</button>`}
+          <div class="cc-who">${face}<h2>${K.esc(c.name)}</h2>${state}</div>
+          <div class="cc-keys">${over ? `${with_(btn('close', svg(IC.x), 'Close'), 'Close')}${c.offerAgain ? with_(btn('again', svg('<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/>'), 'Call again'), 'Call again') : ''}${phone ? with_(tel(), 'Phone call') : ''}`
+            : `${with_(muteB, 'Mute')}${with_(btn('chat', K.ic('msg'), 'Message'), 'Message')}${with_(end, 'End')}`}</div>
+          <p class="cc-note">${phone ? 'Standard network rates apply to phone calls.' : ''}</p>`
+        : `<div class="cc-top">${inc || over ? `<span class="cc-id">${face}<span class="grow"><b>${K.esc(c.name)}</b>${state}</span></span>` : `<button class="cc-id" data-cc="full" aria-label="Show the call">${face}<span class="grow"><b>${K.esc(c.name)}</b>${state}</span></button>`}
+          ${inc ? btn('end', K.ic('phone'), 'Decline', 'end') + btn('answer', K.ic('phone'), 'Answer', 'yes')
+            : over ? `${c.offerAgain ? btn('again', svg('<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/>'), 'Call again') : ''}${phone ? tel() : ''}${btn('close', svg(IC.x), 'Close')}` : muteB + end}</div>`;
+      if (fresh) document.body.appendChild(el);
+      room(full ? 0 : el.offsetHeight + 8);
+      el.querySelectorAll('[data-cc]').forEach((b) => b.onclick = () => ({ close: clear, end: hangUp, mute, answer, again: () => { clear(); start(); }, phone: () => setTimeout(clear, 400),
+        min: () => size(false), full: () => size(true), chat: () => { size(false); open(); } })[b.dataset.cc]());
+      const to = had && el.querySelector(`[data-cc="${had}"]`); if (to) to.focus({ preventScroll: true }); else if (full && (fresh || had)) el.focus({ preventScroll: true });
     }
+    function size(full) { if (!call) return; call.full = full; draw(); }
     const clear = () => { if (call && call.state !== 'over') return; clearTimeout(call && call.bye); call = null; draw(); };
 
     function finish(c, why, { phone = false, again = false, quiet = false } = {}) {
@@ -110,8 +127,8 @@
       const x = other(), inApp = canCall(), who = K.first(x.name);
       if (!x.booker && !(inApp && x.phone)) return start();   // only one way to call: no need to ask
       const m = K.modal(`<h2>${x.booker ? 'Who do you want to call?' : `Call ${K.esc(who)}`}</h2><div class="call-ways">
-        ${inApp ? `<button class="call-way main" data-b><span class="cw-ic">${K.logo('#073B42', '#F2B544', 34)}</span><span class="grow"><b>${x.booker ? `${K.esc(K.first(x.booker))}, who booked` : 'Call in Flytte'}</b><span>${x.booker ? 'Free call in Flytte' : 'Free over data or Wi-Fi'}</span></span></button>` : ''}
-        ${x.phone ? `<a class="call-way" href="tel:${K.esc(x.phone)}" data-p><span class="cw-ic">${K.ic('phone')}</span><span class="grow"><b>${x.booker ? `${K.esc(who)}, the passenger` : 'Phone call'}</b><span>${x.booker ? 'Phone call, standard rates' : 'Standard network rates apply'}</span></span></a>` : ''}
+        ${inApp ? `<button class="call-way" data-b><span class="mb-ic">${K.markSvg()}</span><span class="grow"><b>${x.booker ? `${K.esc(K.first(x.booker))}, who booked` : 'Call in Flytte'}</b><span>${x.booker ? 'Free call in Flytte' : 'Free over data or Wi-Fi'}</span></span></button>` : ''}
+        ${x.phone ? `<a class="call-way" href="tel:${K.esc(x.phone)}" data-p><span class="cw-ic tel">${K.ic('phone')}</span><span class="grow"><b>${x.booker ? `${K.esc(who)}, the passenger` : 'Phone call'}</b><span>${x.booker ? 'Phone call, standard rates' : 'Standard network rates apply'}</span></span></a>` : ''}
         </div><button class="btn btn-ghost btn-block" data-close>Cancel</button>`);
       const p = K.$('[data-p]', m.el), b = K.$('[data-b]', m.el);
       if (p) p.addEventListener('click', () => setTimeout(m.close, 300));
@@ -122,7 +139,7 @@
       if (call) clear();
       if (!there()) return;
       if (!canCall()) { const p = other().phone; if (p) location.href = 'tel:' + p; else K.toast('Calls don’t work on this phone. Send a message instead.'); return; }
-      const c = call = { out: true, name: appName(), state: 'starting', signals: [] };
+      const c = call = { out: true, name: appName(), face: other().face, full: !document.body.classList.contains('nav-on'), state: 'starting', signals: [] };
       draw();
       if (!(await microphone(c))) return;
       let r;
@@ -140,7 +157,7 @@
       if (call && call.id === m.id) return;
       if (call && call.state !== 'over') { if (call.state === 'starting') call.meanwhile = m; return; }
       if (call) clear();
-      call = { id: m.id, tripId: m.tripId, name: m.name, state: 'ringing', signals: [] };
+      call = { id: m.id, tripId: m.tripId, name: m.name, face: there() ? other().face : '', state: 'ringing', signals: [] };
       ring(true); draw();
     }
     async function answer() {
@@ -264,8 +281,13 @@
       hideBanner(); buzz([120, 80, 120]); tone([[0, 784, 0.14], [0.16, 1046, 0.22]], 0.2);
       const b = document.createElement('button');
       b.id = 'msgBanner'; b.className = 'msg-banner'; b.type = 'button';
-      b.innerHTML = `<span class="cc-face" aria-hidden="true">${K.ic(m.kind === 'text' || !m.kind ? 'msg' : 'pin')}</span><span class="grow" role="status"><b>${K.esc(m.name)}${m.kind === 'pickup' ? ' moved the pickup' : m.kind === 'spot' ? ' sent an exact spot' : ''}</b><span>${K.esc(m.text)}</span></span><span class="mb-r">Reply</span>`;
-      b.onclick = open; document.body.appendChild(b); hide = setTimeout(hideBanner, 8000);
+      b.innerHTML = `<span class="mb-ic" aria-hidden="true">${K.markSvg()}</span><span class="grow" role="status"><b>${K.esc(m.name)}${m.kind === 'pickup' ? ' moved the pickup' : m.kind === 'spot' ? ' sent an exact spot' : ''}</b><span>${K.esc(m.text)}</span></span><span class="mb-t" aria-hidden="true">now</span>`;
+      // Swiped up, it goes away; tapped, it opens the chat.
+      let y = null, gone = false;
+      b.onpointerdown = (e) => { y = e.clientY; try { b.setPointerCapture(e.pointerId); } catch {} };
+      b.onpointermove = (e) => { if (y !== null) b.style.transform = `translateY(${Math.min(0, e.clientY - y)}px)`; };
+      b.onpointerup = b.onpointercancel = (e) => { gone = y !== null && y - e.clientY > 24; y = null; b.style.transform = ''; if (gone) hideBanner(); };
+      b.onclick = () => { if (!gone) open(); }; document.body.appendChild(b); hide = setTimeout(hideBanner, 8000);
     }
     function send(x) {
       const m = { cid: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), tripId: S.trip.id, from: role, kind: 'text', at: new Date().toISOString(), wait: true, ...x };
@@ -285,33 +307,39 @@
       S.chatOpen = true; load();
       const x = other(), page = pageEl = document.createElement('div');
       page.className = 'page push-in'; page.id = 'chatPage'; page.style.zIndex = 870;
-      page.style.paddingBottom = 'calc(12px + env(safe-area-inset-bottom))';
       page.innerHTML = `<div class="page-inner chat">
-        <div class="page-head"><button class="btn icon-btn btn-ghost" data-x aria-label="Close chat">${K.ic('back')}</button>
-          ${x.face}<span class="grow"><b>${K.esc(x.booker || x.name)}</b><br><span class="small muted">${K.esc(x.line)}</span></span>
-          <button class="round go" data-call aria-label="Call ${K.esc(first())}">${K.ic('phone')}</button></div>
+        <div class="page-head chat-head"><button class="btn icon-btn btn-ghost" data-x aria-label="Close chat">${K.ic('back')}</button>
+          <span class="chat-who">${x.face}<b>${K.esc(x.booker || x.name)}</b><small>${K.esc(x.line)}</small></span>
+          <button class="chat-call" data-call aria-label="Call ${K.esc(first())}">${K.ic('phone')}</button></div>
         <div class="chat-log" id="log" aria-live="polite"></div>
         <div class="quick">${o.quick().map((q) => `<button data-q="${K.esc(q)}">${K.esc(q)}</button>`).join('')}</div>
-        <form class="chat-input" id="cf"><button type="button" class="btn icon-btn chat-spot" data-spot aria-label="Send my exact spot">${K.ic('pin')}</button><input id="ci" maxlength="500" placeholder="Message ${K.esc(appName())}" autocomplete="off" aria-label="Message"><button class="btn btn-primary icon-btn" aria-label="Send">${K.ic('send')}</button></form></div>`;
+        <form class="chat-input" id="cf"><button type="button" class="chat-spot" data-spot aria-label="Send my exact spot">${K.ic('pin')}</button><span class="chat-field"><input id="ci" maxlength="500" placeholder="Message ${K.esc(appName())}" autocomplete="off" autocapitalize="sentences" enterkeyhint="send" aria-label="Message"><button class="chat-send" aria-label="Send" disabled><span>${svg(IC.up)}</span></button></span></form></div>`;
       o.app().appendChild(page);
       K.$('[data-x]', page).onclick = close;
       page.querySelectorAll('[data-q]').forEach((b) => b.onclick = () => send({ text: b.dataset.q }));
-      K.$('#cf', page).onsubmit = (e) => { e.preventDefault(); const i = K.$('#ci', page), v = i.value.trim(); if (v) { send({ text: v }); i.value = ''; } };
+      K.$('#cf', page).onsubmit = (e) => { e.preventDefault(); const i = K.$('#ci', page), v = i.value.trim(); if (v) { send({ text: v }); i.value = ''; i.oninput(); i.focus(); } };
+      K.$('#ci', page).oninput = (e) => { K.$('.chat-send', page).disabled = !K.$('#ci', page).value.trim(); };
       K.$('[data-spot]', page).onclick = () => o.spot((p) => send({ kind: 'spot', text: p.text || 'I’m exactly here', lat: p.lat, lng: p.lng }));
       bind(page); drawLog();
+      // The newest message stays in view when the keyboard opens or the space changes.
+      if (window.ResizeObserver) { const log = K.$('#log', page); let end = true; log.addEventListener('scroll', () => { end = log.scrollHeight - log.scrollTop - log.clientHeight < 60; }, { passive: true }); new ResizeObserver(() => { if (end) log.scrollTop = log.scrollHeight; }).observe(log); }
     }
     function close() { S.chatOpen = false; const p = pageEl; pageEl = null; badge(); K.pop(p, () => o.redraw && o.redraw()); }
     function drawLog() {
       const log = pageEl && K.$('#log', pageEl); if (!log) return;
       const list = S.messages || [], here = o.myPlace && o.myPlace();
       const lastMine = [...list].reverse().find((m) => mineIs(m) && !m.wait && m.kind !== 'missed');
-      log.innerHTML = list.length ? list.map((m) => {
+      // As in Messages: the time stands on its own after a pause, one person's messages sit together, and only the
+      // last one has a tail.
+      log.innerHTML = list.length ? list.map((m, i) => {
+        const was = list[i - 1], nx = list[i + 1], gap = (a, b) => !a || !b || new Date(b.at) - new Date(a.at) > 5 * 60e3;
         if (m.kind === 'missed') return `<p class="chat-ev">${K.ic('phone', 'sm')} ${mineIs(m) ? `${K.esc(appName())} missed your call` : `You missed a call from ${K.esc(m.name)}`}, ${time(m.at)}</p>`;
+        const same = (o_) => o_ && o_.kind !== 'missed' && mineIs(o_) === mineIs(m);
         const far = m.lat != null && here ? K.km(here, m) : null;
         const spot = m.lat != null ? `<span class="spot-t">${K.ic('pin', 'sm')} ${m.kind === 'pickup' ? 'Exact pickup' : 'Exact spot'}${far != null && !mineIs(m) ? `, ${metres(far)} from you` : ''}</span>` : '';
-        const st = m.failed ? '' : m.wait ? ' Sending…' : m === lastMine ? (seenId >= m.id ? ' Seen' : ' Sent') : '';
-        return `<div class="bubble ${mineIs(m) ? 'me' : ''}">${spot}${K.esc(m.text)}${m.lat != null && m.id ? `<button class="spot-b" data-map="${m.id}">Show on map</button>` : ''}<span class="at">${time(m.at)}${st}</span></div>${m.failed ? `<button class="chat-fail" data-again="${m.cid}">Not sent. Tap to try again.</button>` : ''}`;
-      }).join('') : `<p class="small muted" style="text-align:center;margin:auto">Only you and ${K.esc(appName())} can see these messages.</p>`;
+        const st = m.failed ? '' : m.wait ? 'Sending…' : m === lastMine ? (seenId >= m.id ? 'Seen' : 'Sent') : '';
+        return `${gap(was, m) ? `<p class="chat-at">${time(m.at)}</p>` : ''}<div class="bubble${mineIs(m) ? ' me' : ''}${same(nx) && !gap(m, nx) ? '' : ' tail'}${same(was) && !gap(was, m) ? ' next' : ''}">${spot}${K.esc(m.text)}${m.lat != null && m.id ? `<button class="spot-b" data-map="${m.id}">Show on map</button>` : ''}</div>${st ? `<p class="chat-st">${st}</p>` : ''}${m.failed ? `<button class="chat-fail" data-again="${m.cid}">Not sent. Tap to try again.</button>` : ''}`;
+      }).join('') : `<p class="chat-none">Only you and ${K.esc(appName())} can see these messages.</p>`;
       log.querySelectorAll('[data-again]').forEach((b) => b.onclick = () => { const m = S.messages.find((x) => x.cid === b.dataset.again); if (m) { push(m); drawLog(); } });
       log.querySelectorAll('[data-map]').forEach((b) => b.onclick = () => { const m = S.messages.find((x) => x.id === Number(b.dataset.map)); close(); if (m) o.onSpot(m); });
       log.scrollTop = log.scrollHeight;

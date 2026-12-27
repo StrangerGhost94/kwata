@@ -52,6 +52,13 @@ const next = (s, ev, ms = 8000) => new Promise((r, j) => { const t = setTimeout(
   await rp.waitForSelector('[data-call]', { timeout: 20000 }); await dp.waitForSelector('[data-call]', { timeout: 20000 });
   await rp.waitForSelector('#splash', { state: 'detached' }); await dp.waitForSelector('#splash', { state: 'detached' });
   await shot(rp, 't1-rider-trip'); await shot(dp, 't1-driver-trip');
+  // The rider's trip: driver, plate and PIN at once, over a map you can still see; the rest is a pull up, and it stays up.
+  const box = (q) => rp.evaluate((q) => { const e = document.querySelector(q); if (!e) return null; const r = e.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, h: innerHeight }; }, q);
+  const stop = async (n) => { await rp.evaluate((n) => document.querySelector('#sheet').snapTo(n), n); await sleep(700); };
+  await sleep(700); const top = await box('#sheet'), acts = await box('.t-acts'), pin = await box('#sheet .pin-code');
+  ok(top.top > top.h * .3 && pin.bottom < acts.top && acts.bottom <= acts.h && (await rp.textContent('.t-card .plate-chip')).length > 5, 'on the way: driver, plate, PIN and Call are in view, and so is the map');
+  await stop('full'); const cancel = await box('#cancel'); ok(cancel.bottom <= cancel.h + 1 || await rp.evaluate(() => { const s = document.querySelector('#sheet'); return s.scrollHeight > s.clientHeight; }), 'pulled up, it reaches Cancel ride');
+  await stop('peek'); const card = await box('.t-card .driver-card'); ok(card.bottom <= card.h, 'pulled down, the driver and plate stay in view'); await stop('mid');
 
   // ---- a call, both ways, with sound
   const heard = (p) => p.evaluate(async () => { const pc = window.pcs[window.pcs.length - 1]; if (!pc) return 0; let n = 0; (await pc.getStats()).forEach((s) => { if (s.type === 'inbound-rtp' && s.kind === 'audio') n = s.packetsReceived; }); return n; });
@@ -72,13 +79,18 @@ const next = (s, ev, ms = 8000) => new Promise((r, j) => { const t = setTimeout(
   ok(hr > 20 && hd > 20, `they talk: sound arrives on both phones (${hr} and ${hd} packets)`);
   ok(relayAsked === 1, 'the relay is asked for once and reused');
   await rp.click('[data-cc="mute"]'); ok(await rp.getAttribute('[data-cc="mute"]', 'aria-pressed') === 'true', 'mute works'); await shot(rp, 't3-rider-talking');
+  ok(await rp.isVisible('.call-full') && !(await dp.$('.call-full')), 'the caller sees the full call screen; the driver who answered keeps the map');
+  await rp.goBack(); await rp.waitForSelector('.call-card #ccTime'); ok(!(await rp.$('.call-full')) && await rp.isVisible('#chatBtn'), 'Back makes the call small and it goes on'); await shot(rp, 't3-rider-small');
+  await rp.click('[data-cc="full"]'); await rp.waitForSelector('.call-full #ccTime'); ok(await rp.getAttribute('[data-cc="mute"]', 'aria-pressed') === 'true', 'tapping it opens the call again, still muted');
+  await rp.click('[data-cc="chat"]'); await rp.waitForSelector('#chatPage'); ok(await rp.isVisible('.call-card #ccTime'), 'Message opens the chat with the call still going'); await shot(rp, 't3-rider-chat-call'); await rp.click('#chatPage [data-x]'); await rp.waitForSelector('#chatPage', { state: 'detached' });
+  await sleep(600); ok(await rp.isVisible('#ccTime') && /\/rider/.test(rp.url()), 'closing the chat stays in Flytte, and the call goes on');
   await dp.click('#chatBtn'); await dp.waitForSelector('#log'); ok(await dp.isVisible('#ccTime'), 'the call goes on while using the chat'); await dp.click('#chatPage [data-x]'); await dp.waitForSelector('#chatPage', { state: 'detached' });
   await dp.click('[data-cc="end"]'); await rp.waitForFunction(() => /Call ended/.test((document.getElementById('callCard') || {}).textContent || ''), null, { timeout: 5000 });
   ok(true, 'hanging up ends it on both phones');
   ok(await rp.evaluate(() => window.pcs.every((x) => x.connectionState === 'closed')), 'and the microphone line is closed');
   await rp.waitForSelector('#callCard', { state: 'detached', timeout: 6000 }); await dp.waitForSelector('#callCard', { state: 'detached', timeout: 6000 });
 
-  await dp.click('[data-call]'); await dp.waitForSelector('.call-way'); await shot(dp, 't0-driver-choice'); await dp.click('.modal [data-b]'); await rp.waitForSelector('[data-cc="answer"]', { timeout: 8000 }); await rp.click('.cc-wide.no');
+  await dp.click('[data-call]'); await dp.waitForSelector('.call-way'); await shot(dp, 't0-driver-choice'); await dp.click('.modal [data-b]'); await rp.waitForSelector('[data-cc="answer"]', { timeout: 8000 }); await rp.click('#callCard [data-cc="end"]');
   await dp.waitForFunction(() => /is unavailable right now/.test((document.getElementById('callCard') || {}).textContent || ''), null, { timeout: 5000 });
   await rp.waitForSelector('#callCard', { state: 'detached', timeout: 1500 }).catch(() => {}); const left = await rp.evaluate(() => (document.getElementById('callCard') || {}).textContent);
   ok(!left, 'the driver calls back and the rider declines ' + (left || ''));
@@ -116,6 +128,7 @@ const next = (s, ev, ms = 8000) => new Promise((r, j) => { const t = setTimeout(
   await rs.emitWithAck('call:answer', { id: st.id }); const over = next(rs, 'call:end'); ds.disconnect(); ok((await over).why === 'lost', 'a phone that vanishes ends the call after a moment');
   const ds2 = await live(driver.token), inc2 = next(rs, 'call:incoming'); await ds2.emitWithAck('call:start', { tripId: trip.id }); await inc2; const done = next(rs, 'call:end');
   await api(`/trips/${trip.id}/arrived`, {}, driver.token); await api(`/trips/${trip.id}/start`, { pin: trip.pin }, driver.token);
+  await rp.waitForSelector('#sos', { timeout: 8000 }); await sleep(900); const sosAt = await box('#sos'); ok(sosAt.top > 0 && sosAt.bottom <= sosAt.h, 'on the ride, SOS is in view without pulling anything');
   ok((await call(`/trips/${trip.id}/pickup`, { lat: 0.3137, lng: 32.5811 }, rider.token)).status === 400, 'once the ride starts the pickup is fixed');
   await api(`/trips/${trip.id}/complete`, {}, driver.token); ok((await done).why === 'trip_over' && !(await rs.emitWithAck('call:start', { tripId: trip.id })).ok, 'calls stop when the trip is over');
   // Tapping Call or Message in the instant a trip ends (it is already gone from the screen's memory).

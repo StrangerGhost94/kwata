@@ -43,7 +43,7 @@
       const r = await fetch('/api/shop/' + encodeURIComponent(slug));
       s = await r.json();
       if (!r.ok) return done('🔗', 'Link not found', s.error || 'This shop link isn’t valid.');
-    } catch { return done('📶', 'No connection', 'Check your data or Wi-Fi and open the link again.'); }
+    } catch { return done('<svg viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="#8E8E93" stroke-width="1.7" stroke-linecap="round"><path d="M3 3l18 18M8.5 16.4a5 5 0 0 1 7 0M2.5 9a15 15 0 0 1 4-2.6M10.7 5.1A15 15 0 0 1 21.5 9M16.600 11.400a10 10 0 0 1 2.100 1.500M5.300 12.900a10 10 0 0 1 5-2.600M12 20h.01"/></svg>', 'No internet connection', 'Check your data or Wi-Fi and open the link again.'); }
     document.title = `Order from ${s.name}`;
     card.innerHTML = `
       <h1>Get your order from ${esc(s.name)} delivered</h1>

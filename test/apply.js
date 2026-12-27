@@ -71,9 +71,19 @@ const texts = [], log = console.log; console.log = (...a) => { const t = String(
   await snap('#face', '1-camera'); ok(await p.$('#face img') && await p.inputValue('#nm') === 'Sarah Nakato', 'the photo shows, and what was typed is still there'); await shot('1-done');
   await p.click('#f [type=submit]'); await p.waitForSelector('#pl'); await shot('2-vehicle');
   await p.click('#f [type=submit]'); ok(/number plate/.test(await text('#pl-note')) && /make/.test(await text('#mk-note')) && /colour/.test(await text('#co-note')), 'the plate, make and colour are all needed');
-  await p.check('[name=vehicleType][value=car]'); ok(/Toyota/.test(await text('[data-makes]')), 'choosing a car suggests cars'); await p.check('[name=vehicleType][value=boda]');
-  await p.click('[data-pick="mk"] >> nth=0'); await p.click('[data-pick="co"][data-v="Red"]'); await p.fill('#pl', 'ufa123x');
-  await p.click('[data-back]'); await p.waitForSelector('#face img'); await p.click('#f [type=submit]'); await p.waitForSelector('#pl'); ok(await p.inputValue('#mk') === 'Bajaj Boxer', 'going back a step and forward again keeps everything'); await shot('2-done');
+  const gone = () => p.waitForSelector('.overlay', { state: 'detached' }), made = () => p.$eval('#mk', (e) => e.value);
+  await p.check('[name=vehicleType][value=car]'); await p.click('#mk'); const cars = await text('.pk-list'); await shot('2-makes');
+  await p.click('[data-go=Toyota]'); await sleep(300); ok(/Toyota/.test(cars) && !/Bajaj/.test(cars) && /Premio/.test(await text('.pk-list')) && await text('.pk h2') === 'Toyota', 'a car driver picks from car makes, then that make’s models'); await shot('2-models');
+  await p.click('[data-pk]'); await p.fill('.pk input', 'forest'); ok((await p.$$('.pk-row[data-v]')).length === 2, 'searching finds a model whatever the make'); await p.click('[data-v="Subaru Forester"]'); await gone();
+  ok(await made() === 'Subaru Forester', 'one tap fills it in');
+  await p.click('#mk'); await p.click('[data-go=Toyota]'); await p.fill('.pk input', 'Starlet'); await p.click('[data-v="Toyota Starlet"]'); await gone(); ok(await made() === 'Toyota Starlet', 'a model that isn’t listed can be typed');
+  await p.click('#mk'); await p.fill('.pk input', 'forester'); await p.click('[data-v="Subaru Forester"]'); await gone(); await p.check('[name=vehicleType][value=boda]'); ok(!(await made()), 'a car’s model doesn’t stay on a boda');
+  await p.click('#mk'); await p.click('[data-go=Bajaj]'); await p.click('[data-v="Bajaj Boxer 100"]'); await gone(); await p.click('#co'); await shot('2-colours'); await p.click('[data-v=Red]'); await gone();
+  // Typing the plate with the keyboard up: Continue is under the form, never on top of the box.
+  const cdp = await c.newCDPSession(p); await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true }); await p.setViewportSize({ width: 390, height: 470 });
+  await p.click('#pl'); await sleep(300); await shot('2-typing'); const over = await p.evaluate(() => { const r = document.querySelector('#pl').getBoundingClientRect(), e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return { hit: e && e.id, foot: getComputedStyle(document.querySelector('.onb-foot')).position }; });
+  ok(over.hit === 'pl' && over.foot === 'static', 'while typing the plate, Continue never covers the box'); await p.setViewportSize({ width: 390, height: 844 }); await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false }); await p.fill('#pl', 'ufa123x');
+  await p.click('[data-back]'); await p.waitForSelector('#face img'); await p.click('#f [type=submit]'); await p.waitForSelector('#pl'); ok(await made() === 'Bajaj Boxer 100', 'going back a step and forward again keeps everything'); await shot('2-done');
   await p.click('#f [type=submit]'); await p.waitForSelector('[data-doc]'); await shot('3-documents');
   const u = await db.one("SELECT id FROM users WHERE name = 'Sarah Nakato'"), have = async () => (await db.query("SELECT kind FROM driver_docs WHERE user_id = $1 UNION SELECT kind FROM driver_changes WHERE driver_id = $1", [u.id])).rows.map((x) => x.kind).sort().join();
   ok(await have() === 'photo' && /1 of 5 uploaded/.test(await text('.lead')), 'the account is made, with the photo from step 1 already in');
@@ -90,7 +100,7 @@ const texts = [], log = console.log; console.log = (...a) => { const t = String(
   // A wrong plate, corrected while waiting.
   await p.click('#docs'); await p.waitForSelector('[data-go="2"]'); await p.click('[data-go="2"]'); await p.waitForSelector('#pl'); ok(await p.inputValue('#pl') === 'UFA 123X', 'an earlier step can be opened again from the top');
   await p.fill('#pl', 'UFA 124X'); await p.click('#f [type=submit]'); await p.waitForSelector('[data-doc]'); const d = await driverOf(u.id);
-  ok(d.plate === 'UFA 124X' && d.license_no === 'DL-778899' && d.vehicle_make === 'Bajaj Boxer' && d.momo_number === (await db.one('SELECT phone FROM users WHERE id = $1', [u.id])).phone, 'and corrected, with everything else as it was');
+  ok(d.plate === 'UFA 124X' && d.license_no === 'DL-778899' && d.vehicle_make === 'Bajaj Boxer 100' && d.momo_number === (await db.one('SELECT phone FROM users WHERE id = $1', [u.id])).phone, 'and corrected, with everything else as it was');
   await p.click('#go'); await p.waitForSelector('#check'); ok(await p.isVisible('a[href^="tel:"]'), 'there is a number to call while waiting');
   // Turned down by the team, in the staff console, with a reason; fixed and sent again from the phone.
   const ac = await b.newContext({ viewport: { width: 1280, height: 900 }, serviceWorkers: 'block' }), ad = await ac.newPage(); ad.setDefaultTimeout(15000); ad.on('pageerror', (e) => errors.push(e.message));

@@ -274,20 +274,6 @@
     } else if (['choose', 'pickup', 'droppin', 'none'].includes(v)) {
       tb.innerHTML = `<button class="btn icon-btn fab" id="backBtn" aria-label="Back">${K.ic('back')}</button><button class="btn icon-btn fab" id="locBtn" aria-label="Go to my location">${K.ic('locate')}</button>`;
       K.$('#backBtn').onclick = goBack;
-    } else if (v === 'trip' && S.trip.status === 'in_progress') {
-      const mins = tripMins();
-      tb.innerHTML = `<div class="trip-banner"><button class="round" id="bnSos" aria-label="Safety">${K.ic('shield')}</button>
-        <span class="grow"><b>On trip</b><small id="bnTxt">${mins ? `Arriving in ${mins} min` : 'Heading to ' + K.esc(shorten(S.trip.drop.address))}</small></span>
-        <button class="round" id="bnShare" aria-label="Share trip">${K.ic('share')}</button></div>`;
-      K.$('#bnSos').onclick = openSafetySheet;
-      K.$('#bnShare').onclick = shareTrip;
-    } else if (v === 'trip' && S.trip.driver && ['accepted', 'arrived'].includes(S.trip.status)) {
-      // Before pickup, the countdown and plate stay in view on the map, where riders look.
-      const d = S.trip.driver, mins = tripMins(), here = S.trip.status === 'arrived';
-      tb.innerHTML = `<div class="trip-banner"><span class="round tb-face">${d.photo ? `<img src="${K.esc(K.url(d.photo))}" alt="">` : K.initials(d.name)}</span>
-        <span class="grow"><b>${K.esc(K.first(d.name))} · <span class="plate-mini">${K.esc(d.plate || '')}</span></b><small id="bnTxt">${S.trip.service === 'errand' ? (S.trip.errand && S.trip.errand.goodsTotal != null ? 'Items bought' : here ? 'Shopping for you' : mins ? `At the shop in ${mins} min` : 'Going to the shop') : here ? 'Here now · meet at the pickup' : mins ? `Here in ${mins} min` : 'On the way'}</small></span>
-        <button class="round" id="bnSos" aria-label="Safety">${K.ic('shield')}</button></div>`;
-      K.$('#bnSos').onclick = openSafetySheet;
     } else if (v === 'trip') {
       tb.innerHTML = `<span></span><button class="btn icon-btn fab" id="safeBtn" aria-label="Safety">${K.ic('shield')}</button>`;
       K.$('#safeBtn').onclick = openSafetySheet;
@@ -324,10 +310,10 @@
   // Screen 5: home. One clear job up top ("Where to?"), quick picks, services, then offers you swipe through.
   // The sheet rests at the services row so the map stays visible; drag or flick it up for everything else.
   const shortName = (a) => String(a || '').split(',')[0].trim();
+  const homeServices = () => { const ids = S.config.services.map((s) => s.id); return ['boda', 'car', 'comfort', 'parcel', 'errand', 'airport'].filter((id) => ids.includes(id)).slice(0, 5); };
   function vHome() {
     clearRoute();
-    const ids = S.config.services.map((s) => s.id);
-    const main = ['boda', 'car', 'comfort', 'parcel', 'errand', 'airport'].filter((id) => ids.includes(id)).slice(0, 5);
+    const main = homeServices();
     const first = !S.homeShown; S.homeShown = true;
     sheet.innerHTML = `
       <div class="grabber"></div>
@@ -361,8 +347,8 @@
     const set = (k) => !!sp[k];
     const saved = ['home', 'work'].filter(set).map((k) => chip(`data-place="${k}"`, k, k === 'home' ? 'Home' : 'Work', shortName(sp[k].address)));
     saved.push(...ownPlaces().map(([k, v]) => chip(`data-place="${k}"`, 'pin', shorten(v.label, 18), shortName(v.address))));
-    const recent = S.recent.slice(0, 3).map((r, i) => chip(`data-recent="${i}"`, 'clock', shorten(shortName(r.name), 22), ''));
-    const add = ['home', 'work'].filter((k) => !set(k)).map((k) => chip(`data-place="${k}"`, k, k === 'home' ? 'Home' : 'Work', 'Add', recent.length ? ' add' : ''));
+    const now = suggestion(), recent = S.recent.slice(0, 3).map((r, i) => now && now.place.lat === r.lat && now.place.lng === r.lng ? '' : chip(`data-recent="${i}"`, 'clock', shorten(shortName(r.name), 22), '')).filter(Boolean);
+    const add = ['home', 'work'].filter((k) => !set(k)).map((k) => chip(`data-place="${k}"`, k, k === 'home' ? 'Home' : 'Work', 'Add', ' add'));
     return [...saved, ...(recent.length ? [...recent, ...add] : [...add])].join('');
   }
   function bindQuick() {
@@ -374,22 +360,17 @@
     sheet.querySelectorAll('[data-recent]').forEach((b) => b.onclick = () => chooseDrop(S.recent[+b.dataset.recent]));
   }
 
-  // Swipeable offer cards (only real offers: what the admin has switched on)
+  // Offers as one quiet list (only real ones: what the admin has switched on). Services already on the tiles aren't repeated.
   function forYouHtml() {
-    const ids = S.config.services.map((s) => s.id);
-    const g = S.config.growth || {}, cards = [];
-    if (S.growth && S.growth.firstRide) cards.push(`<div class="fy-card fy-offer"><span class="grow"><small>Welcome offer</small><b>${S.growth.firstRide.percent}% off your first ride</b><span>Up to ${K.ugx(S.growth.firstRide.max)} · applied automatically</span></span><span class="fy-art">${K.ic('gift')}</span></div>`);
-    if (g.referral && g.referral.enabled && g.referral.referrer) cards.push(`<button class="fy-card fy-invite" data-fy="invite"><span class="grow"><small>Invite friends</small><b>Get ${K.ugx(g.referral.referrer)} per friend</b><span>They get ${K.ugx(g.referral.friend)} after their first trip</span></span><span class="fy-art emoji">🎁</span></button>`);
-    const pc = S.config.pass;
-    if (pc && pc.enabled && S.pass && !S.pass.active && passBuyable()) cards.push(`<button class="fy-card fy-pass" data-fy="pass"><span class="grow"><small>Flytte Pass</small><b>${pc.percent}% off every ride</b><span>No busy-time prices · free cancels · ${K.ugx(pc.price)} a month</span></span><span class="fy-art emoji">✨</span></button>`);
-    if (ids.includes('errand')) cards.push(`<button class="fy-card fy-errand" data-errand><span class="grow"><small>Flytte Errand</small><b>Buy it for me</b><span>We shop at a market, pharmacy or store and deliver to you</span></span><span class="fy-art">${K.ART.errand}</span></button>`);
-    if (ids.includes('parcel')) cards.push(`<button class="fy-card fy-parcel" data-svc2="parcel"><span class="grow"><small>Flytte Parcel</small><b>Send a package</b><span>Picked up and delivered across Kampala</span></span><span class="fy-art">${K.ART.parcel}</span></button>`);
-    if (ids.includes('airport')) cards.push(`<button class="fy-card fy-air" data-svc2="airport"><span class="grow"><small>Airport transfer</small><b>Flying out of Entebbe?</b><span>Book now, or schedule ahead at the regular price</span></span><span class="fy-art">${K.ART.airport}</span></button>`);
-    if (!cards.length) return '';
-    return `<div class="section-label">For you</div><div class="fy-rail">${cards.join('')}</div>`;
+    const ids = S.config.services.map((s) => s.id), g = S.config.growth || {}, pc = S.config.pass, rows = [];
+    const row = (attrs, art, t, sub) => { const tag = attrs ? 'button' : 'div'; rows.push(`<${tag} class="fy-row" ${attrs}><span class="fy-ic">${art}</span><span class="grow"><b>${t}</b><small>${sub}</small></span>${attrs ? K.ic('chev', 'sm') : ''}</${tag}>`); };
+    if (S.growth && S.growth.firstRide) row('', K.ic('tag'), `${S.growth.firstRide.percent}% off your first ride`, `Up to ${K.ugx(S.growth.firstRide.max)}, taken off for you`);
+    if (g.referral && g.referral.enabled && g.referral.referrer) row('data-fy="invite"', K.ic('gift'), `Get ${K.ugx(g.referral.referrer)} per friend`, `They get ${K.ugx(g.referral.friend)} after their first trip`);
+    if (pc && pc.enabled && S.pass && !S.pass.active && passBuyable()) row('data-fy="pass"', K.ic('card'), `${pc.percent}% off every ride`, `Flytte Pass, ${K.ugx(pc.price)} a month`);
+    if (ids.includes('airport') && !homeServices().includes('airport')) row('data-svc2="airport"', K.ART.airport, 'Airport transfer', 'Book now, or schedule ahead at the regular price');
+    return rows.length ? `<div class="section-label">For you</div><div class="fy-list">${rows.join('')}</div>` : '';
   }
   function bindForYou() {
-    const fe = sheet.querySelector('[data-errand]'); if (fe) fe.onclick = startErrand;
     sheet.querySelectorAll('[data-svc2]').forEach((b) => b.onclick = () => { setService(b.dataset.svc2); openSearch(b.dataset.svc2 === 'airport' ? { preset: K.PLACES[0] } : {}); });
     const ib = sheet.querySelector('[data-fy="invite"]'); if (ib) ib.onclick = () => openInvite();
     const pb = sheet.querySelector('[data-fy="pass"]'); if (pb) pb.onclick = () => openPass();
@@ -406,7 +387,7 @@
     if (part === 'up') upHtml();
     if (part === 'forYou') { K.$('#forYou').innerHTML = forYouHtml(); bindForYou(); }
     if (part === 'quick') { K.$('#quickHost').innerHTML = quickHtml(); bindQuick(); }
-    if (part === 'loc') { K.$('#locHost').innerHTML = locHtml(); bindLoc(); paintSuggestion(); }
+    if (part === 'loc') { K.$('#locHost').innerHTML = locHtml(); bindLoc(); paintSuggestion(); K.$('#quickHost').innerHTML = quickHtml(); bindQuick(); }
     sheet._keep = false;
   }
 
@@ -712,7 +693,7 @@
   }
   const shorten = (s, n = 26) => String(s || '').split(',')[0].slice(0, n);
   function fit(bounds) {
-    const pad = window.innerWidth >= 760 ? { paddingTopLeft: [460, 90], paddingBottomRight: [60, 60] } : { paddingTopLeft: [40, 90], paddingBottomRight: [40, Math.min(sheet.offsetHeight + 30, window.innerHeight - 230)] };
+    const pad = window.innerWidth >= 760 ? { paddingTopLeft: [460, 90], paddingBottomRight: [60, 60] } : { paddingTopLeft: [40, 90], paddingBottomRight: [40, Math.min(sheet.offsetHeight - (sheet.snapPoints && sheet.snapPoints().mid || 0) + 30, window.innerHeight - 230)] };
     map.fitBounds(bounds, { ...pad, maxZoom: 16 });
   }
   function clearRoute() {
@@ -1456,56 +1437,51 @@
     clearNearby();
     const mins = tripMins();
     const pct = t.status === 'arrived' ? 100 : phaseKm && d.location ? Math.max(5, Math.min(100, 100 - (K.km(d.location, t.status === 'in_progress' ? t.drop : t.pickup) / phaseKm) * 100)) : 8;
-    const callBtn = (cls) => `<button class="${cls}" data-call aria-label="Call ${K.esc(K.first(d.name))}">${K.ic('phone')}${cls === 'act' ? ' Call' : ''}</button>`;
-    if (t.status === 'in_progress') {
-      sheet.innerHTML = `
-        <div class="grabber"></div>
-        <div class="driver-card">${facePhoto(d)}
-          <span class="grow"><b style="display:block">${K.esc(d.name)}</b>${stars(d.rating, d.trips)}<span class="small muted" style="display:block">${K.esc(d.vehicle || svcName(t.service))}</span><span class="plate-chip plate-inline">${K.esc(d.plate)}</span>${trustRow(d)}</span>
-          ${callBtn('round go')}<button class="round brand" id="chatBtn" aria-label="Message">${K.ic('msg')}</button></div>
-        <button class="link-report" data-report>Driver or plate doesn’t match?</button>
-        ${nightCard(t)}
-        <div class="bar" style="margin:14px 0 4px"><i id="etaBar" style="width:${pct}%"></i></div>
-        <div class="stops">
-          <div class="stop"><span class="s-ic"><span class="dot-pick"></span></span><span><small>From</small><b class="ellipsis">${K.esc(t.pickup.address)}</b></span></div>
-          ${stopRows(t)}
-          <div class="stop"><span class="s-ic"><span class="dot-drop"></span></span><span><small>To</small><b class="ellipsis">${K.esc(t.drop.address)}</b></span></div>
-        </div>
-        ${extrasHtml(t)}
-        <div class="fare-row"><span class="muted">Total fare</span><b>${fareHtml(t)}</b></div>
-        ${splitRow(t)}
-        <div class="sheet-foot"><div class="row trip-acts-row"><button class="btn fill" id="share">${K.ic('send', 'sm')} Send arrival time</button><button class="btn btn-danger-soft sos-btn" id="sos" style="margin-top:0">${K.ic('sos', 'sm')} SOS</button></div></div>`;
-      K.$('#share').onclick = shareEta;
-      K.$('#sos').onclick = sos;
-      const nw = K.$('#nsWa'); if (nw) nw.onclick = () => sendNightWhatsApp(t);
-    } else {
-      const arrived = t.status === 'arrived';
-      sheet.innerHTML = `
-        <div class="grabber"></div>
-        ${t.service === 'errand' ? `<h2 style="font-size:var(--fs-sub)">${K.esc(K.first(d.name))} ${t.errand && t.errand.goodsTotal != null ? 'bought your items' : arrived ? 'is shopping for you' : 'is going to the shop'}</h2>`
-          : arrived ? `<div class="arrive-hero" role="status"><small>${K.esc(K.first(d.name))} is here · look for</small><b class="arrive-plate">${K.esc(d.plate || '')}</b><span>${K.esc(d.vehicle || svcName(t.service))}</span></div>`
-          : `<h2 style="font-size:var(--fs-sub)">${K.esc(K.first(d.name))} is on the way</h2>`}
-        <div class="driver-card" style="margin-top:12px">${facePhoto(d)}
-          <span class="grow"><b style="display:block">${K.esc(d.name)}</b>${stars(d.rating, d.trips)}<span class="small muted" style="display:block">${K.esc(d.vehicle || svcName(t.service))}</span>${trustRow(d)}</span>
-          <span style="text-align:right"><span class="plate-chip">${K.esc(d.plate)}</span><span style="display:block;width:70px;height:44px;margin-top:4px">${K.artFor(t.service, d.vehicleType)}</span></span></div>
-        ${t.service === 'errand' ? '' : '<button class="link-report" data-report>Driver or plate doesn’t match?</button>'}
-        <div class="eta-line"><span id="etaTxt">${t.service === 'errand' ? (t.errand && t.errand.goodsTotal != null ? 'Items bought · on the way soon' : arrived ? 'Shopping now' : mins ? `At the shop in ${mins} min` : 'Going to the shop') : arrived ? `Meet ${K.esc(K.first(d.name))} now` : mins ? `Arriving in ${mins} min` : 'On the way'}</span><span class="small muted" style="font-weight:600">${t.service === 'parcel' ? 'Parcel pickup' : t.service === 'errand' ? 'Shop' : 'Pickup'}</span></div>
-        <div class="bar"><i id="etaBar" style="width:${pct}%"></i></div>
-        ${arrived && S.config.drivers && t.service !== 'errand' ? `<p class="wait-note">${K.ic('clock', 'sm')}<span>Your ${who(t)} waits up to ${S.config.drivers.freeWaitMin} min for free.${S.config.drivers.noShowFee ? ` After that they can leave, and a ${K.ugx(S.config.drivers.noShowFee)} no-show fee is taken from your wallet if it has enough.` : ' After that they can leave.'}</span></p>` : ''}
-        <div class="act-row">${callBtn('act')}<button class="act" id="chatBtn">${K.ic('msg')} Message</button></div>
-        ${canMovePickup(t) ? `<button class="act spot-act" id="spotBtn">${K.ic('pin')} Show ${K.esc(K.first(d.name))} your exact spot</button>` : ''}
-        ${t.service === 'errand' ? '' : `<div class="pin-box"><span><b>${t.passenger ? `${K.esc(K.first(t.passenger.name))}’s trip PIN` : 'Your trip PIN'}</b><br><span class="small muted">${t.passenger ? 'Send it to them below' : `Tell your ${who(t)} to start`}</span></span>${pinDigits(t.pin)}</div>`}
-        ${extrasHtml(t)}
-        ${t.notes ? `<p class="note-line">${K.ic('msg', 'sm')}<span><small>Your pickup note</small>${K.esc(t.notes)}</span></p>` : ''}
-        <div class="stops">
-          <div class="stop"><span class="s-ic"><span class="dot-pick"></span></span><span><small>${t.service === 'errand' ? 'Shop' : 'Pickup'}</small><b class="ellipsis">${K.esc(t.pickup.address)}</b></span></div>
-          ${stopRows(t)}
-          <div class="stop"><span class="s-ic"><span class="dot-drop"></span></span><span><small>${t.service === 'errand' ? 'Deliver to' : 'Drop-off'}</small><b class="ellipsis">${K.esc(t.drop.address)}</b></span></div>
-        </div>
+    const name = K.esc(K.first(d.name)), errand = t.service === 'errand', arrived = t.status === 'arrived', riding = t.status === 'in_progress';
+    const bought = errand && t.errand && t.errand.goodsTotal != null;
+    // First what's happening, then who: the driver, the plate and the PIN are together at the top.
+    const [title, sub] = riding ? [mins ? `Arriving in ${mins} min` : 'On trip', `<span>To</span> ${K.esc(shorten(t.drop.address, 40))}`]
+      : errand ? [bought ? 'Items bought · on the way soon' : arrived ? 'Shopping now' : mins ? `At the shop in ${mins} min` : 'Going to the shop', `${name} ${bought ? 'bought your items' : arrived ? 'is shopping for you' : 'is going to the shop'}`]
+      : arrived ? [`${name} is here`, t.service === 'parcel' ? `Meet ${name} now` : 'Check the plate before you get on.']
+      : [mins ? `Arriving in ${mins} min` : 'On the way', `${name} is on the way`];
+    const report = errand ? '' : '<button class="link-report" data-report>Driver or plate doesn’t match?</button>';
+    const act = (attrs, ic, label) => `<button class="act" ${attrs}>${K.ic(ic)}<span>${label}</span></button>`;
+    const stop = (dot, label, addr) => `<div class="stop"><span class="s-ic"><span class="${dot}"></span></span><span><small>${label}</small><b class="ellipsis">${K.esc(addr)}</b></span></div>`;
+    sheet.innerHTML = `
+      <div class="grabber"></div>
+      <div class="t-head" role="status"><h2 id="etaTxt">${title}</h2><p>${sub}</p></div>
+      ${arrived && !errand ? '' : `<div class="bar"><i id="etaBar" style="width:${pct}%"></i></div>`}
+      <div class="t-card${arrived && !errand ? ' here' : ''}">
+        <div class="driver-card">${facePhoto(d)}<span class="grow"><b>${K.esc(d.name)}</b>${stars(d.rating, d.trips)}<span class="small muted">${K.esc(d.vehicle || svcName(t.service))}</span>${trustRow(d)}</span><span class="plate-chip">${K.esc(d.plate)}</span></div>
+        ${errand || riding ? '' : `<div class="pin-box"><span><b>${t.passenger ? `${K.esc(K.first(t.passenger.name))}’s trip PIN` : 'Your trip PIN'}</b><span class="small muted">${t.passenger ? 'Send it to them below' : `Tell your ${who(t)} to start`}</span></span>${pinDigits(t.pin)}</div>`}
+      </div>
+      ${arrived ? report : ''}
+      <div class="t-acts">${act(`data-call aria-label="Call ${name}"`, 'phone', 'Call')}${act('id="chatBtn"', 'msg', 'Message')}${canMovePickup(t) && !riding ? act(`id="spotBtn" aria-label="Show ${name} your exact spot"`, 'pin', 'Exact spot') : ''}</div>
+      ${arrived && S.config.drivers && !errand ? `<p class="wait-note">${K.ic('clock', 'sm')}<span>Your ${who(t)} waits up to ${S.config.drivers.freeWaitMin} min for free.${S.config.drivers.noShowFee ? ` After that they can leave, and a ${K.ugx(S.config.drivers.noShowFee)} no-show fee is taken from your wallet if it has enough.` : ' After that they can leave.'}</span></p>` : ''}
+      ${riding ? nightCard(t) : ''}
+      ${extrasHtml(t)}
+      <div class="t-card">
+        <div class="stops">${stop('dot-pick', riding ? 'From' : errand ? 'Shop' : 'Pickup', t.pickup.address)}${stopRows(t)}${stop('dot-drop', riding ? 'To' : errand ? 'Deliver to' : 'Drop-off', t.drop.address)}</div>
+        ${t.notes && !riding ? `<p class="t-note"><small>Your pickup note</small>${K.esc(t.notes)}</p>` : ''}
         <div class="fare-row"><span class="row" style="gap:8px">${PAY[payOfTrip(t)].logo}<span class="muted">${PAY[payOfTrip(t)].name}</span></span><b>${fareHtml(t)}</b></div>
-        ${t.service === 'errand' && t.errand && t.errand.goodsTotal != null ? '' : `<button class="link-cancel" id="cancel">${t.service === 'errand' ? 'Cancel errand' : 'Cancel ride'}</button>`}`;
-      const cx = K.$('#cancel'); if (cx) cx.onclick = cancelTrip;
+      </div>
+      ${riding ? splitRow(t) : ''}
+      ${arrived ? '' : report}
+      ${riding ? `<div class="sheet-foot"><div class="row trip-acts-row"><button class="btn fill" id="share">${K.ic('send', 'sm')} Send arrival time</button><button class="btn btn-danger-soft sos-btn" id="sos" style="margin-top:0">${K.ic('sos', 'sm')} SOS</button></div></div>`
+        : bought ? '' : `<button class="link-cancel" id="cancel">${errand ? 'Cancel errand' : 'Cancel ride'}</button>`}`;
+    const on = (id, fn) => { const b = K.$(id); if (b) b.onclick = fn; };
+    // Before pickup the sheet rests under the call buttons, so the map shows the driver coming; the rest is a swipe up.
+    // Pulled up, it stays up when something changes. On the ride it's open, with SOS always in view.
+    if (!errand && !riding) {
+      const up = S.tripStop === t.id + t.status && sheet.snap && sheet.snap() === 'full';
+      sheet.snapPoints = () => {
+        const H = sheet.offsetHeight, end = (q, more) => { const e = K.$(q, sheet); return e ? Math.max(0, H - e.offsetTop - e.offsetHeight - more) : 0; };
+        return { full: 0, mid: end('.t-acts', 34 + (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--sab')) || 0)), peek: end('.driver-card', 8) };
+      };
+      sheet.restSnap = up ? 'full' : 'mid'; setTimeout(() => { if (sheet.snapPoints) sheet.restSnap = 'mid'; }, 0);
     }
+    S.tripStop = t.id + t.status;
+    on('#share', shareEta); on('#sos', sos); on('#nsWa', () => sendNightWhatsApp(t)); on('#cancel', cancelTrip);
     talk.bind(sheet);
     const sb = K.$('#spotBtn'); if (sb) sb.onclick = openPickupSpot;
     bindExtras(t);
@@ -1896,8 +1872,7 @@
     if (quiet || S.view !== 'trip') return;
     const t = S.trip, target = t.status === 'in_progress' ? t.drop : t.pickup;
     const mins = K.etaMin(p, target);
-    const et = K.$('#etaTxt'); if (et && t.status === 'accepted') et.textContent = `Arriving in ${mins} min`;
-    const bn = K.$('#bnTxt'); if (bn) bn.textContent = t.status === 'in_progress' ? `Arriving in ${mins} min` : t.status === 'accepted' ? (t.service === 'errand' ? `At the shop in ${mins} min` : `Here in ${mins} min`) : bn.textContent;
+    const et = K.$('#etaTxt'); if (et && t.status !== 'arrived' && !(t.errand && t.errand.goodsTotal != null && t.status === 'accepted')) et.textContent = t.service === 'errand' && t.status === 'accepted' ? `At the shop in ${mins} min` : `Arriving in ${mins} min`;
     const bar = K.$('#etaBar'); if (bar && phaseKm && t.status !== 'arrived') bar.style.width = Math.max(5, Math.min(100, 100 - (K.km(p, target) / phaseKm) * 100)) + '%';
   }
 
