@@ -152,8 +152,7 @@
   K.markSvg = (cls = '') => `<svg class="wm-k ${cls}" viewBox="0 0 76.82 145.05" aria-hidden="true"><path class="f1" d="${K.F_PATHS[0]}"/><path class="f2" d="${K.F_PATHS[1]}"/></svg>`;
   K.wordmark = (driver) => `<div class="wm" aria-label="Flytte${driver ? ' Driver' : ''}">
     <div class="wm-row">${K.markSvg()}<span class="wm-t">flytte</span></div>
-    ${driver ? '<div class="wm-sub">DRIVER</div>' : ''}
-    <div class="wm-tag">${(driver ? ['EARN', 'DRIVE', 'GROW'] : ['RIDE LIGHT', 'ARRIVE SURE']).join('<i>•</i>')}</div></div>`;
+    ${driver ? '<div class="wm-sub">Driver</div>' : '<div class="wm-tag">RIDE LIGHT<i>•</i>ARRIVE SURE</div>'}</div>`;
 
   K.skyline = function (seed = 7) {
     let x = seed; const rnd = () => ((x = (x * 9301 + 49297) % 233280) / 233280);
@@ -1189,10 +1188,10 @@
     let draft = {}, dir = 'fwd';
     K.ready();
     // Auth layout: photo header with the logo, white card that slides up with the form.
-    const shell = (inner, back) => {
+    const shell = (inner, back, tall) => {
       // The very first screen arrives from the launch photo, so it doesn't also slide in.
       const first = !!document.querySelector('#splash:not(.out)');
-      root.innerHTML = `<div class="auth2 ${first ? '' : dir === 'back' ? 'nav-back' : 'nav-fwd'}">
+      root.innerHTML = `<div class="auth2 ${tall ? 'tall ' : ''}${first ? '' : dir === 'back' ? 'nav-back' : 'nav-fwd'}">
         <div class="auth-hero"><img src="/img/launch.webp" srcset="/img/launch-960.webp 960w, /img/launch.webp 1440w" sizes="max(100vw, 56.25vh)" alt="" decoding="async"><div class="auth-shade"></div>
           ${back ? `<button class="glass-back" data-back aria-label="Back">${K.ic('back')}</button>` : ''}
           <div class="auth-logo">${K.wordmark(role === 'driver')}</div></div>
@@ -1277,7 +1276,7 @@
           ${[['receipt', 'The price before you book', 'And that’s the price you pay'], ['lock', 'A PIN starts every trip', 'Share your live trip, SOS if you need it'], ['wallet', 'Pay your way', 'Cash, Mobile Money, card or Flytte Wallet']]
             .map(([ic, t, sub]) => `<li><span class="aw-ic" aria-hidden="true">${K.ic(ic)}</span><span><b>${t}</b><small>${sub}</small></span></li>`).join('')}
         </ul>`}
-      </form>`, null);
+      </form>`, null, driver);
       const f = root.querySelector('#f');
       const live = K.live(f, { ph: K.rule.phone({ msg: 'Enter your mobile number.' }) });
       K.cfg().then((c) => { const t = root.querySelector('[data-fine]'); if (t && !c.smsLogin) t.textContent = `Existing accounts sign in with a password; new accounts are set up in a few steps.`; }).catch(() => {});
