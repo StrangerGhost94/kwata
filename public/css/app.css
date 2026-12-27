@@ -1031,7 +1031,6 @@ input, select, textarea { font-size: max(16px, 1em); }
 .btn[aria-disabled="true"], .btn:disabled { opacity: .55; cursor: not-allowed; box-shadow: none; }
 
 /* Location: finding, couldn't find, and a pickup the rider set */
-.loc-finding { display: flex; align-items: center; gap: 10px; margin: 0 2px 12px; font-size: var(--fs-mid); font-weight: 600; color: var(--ink-2); }
 .loc-card { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; align-items: start; background: #FFF4E5; border: 1px solid #F5C77A; border-radius: 18px; padding: 14px; margin: 0 0 12px; }
 .loc-card .ic { width: 36px; height: 36px; border-radius: 50%; background: #fff; display: grid; place-items: center; color: #8A5200; }
 .loc-card .grow b { display: block; font-size: var(--fs-body); }
@@ -2608,3 +2607,5 @@ html.theme-dark .er-goal button { color: var(--brand); }
 .cash-ask { margin-top: 12px; }
 .cash-ask .error:empty { display: none; }
 .map-label.flip { transform: translateX(calc(-100% - 28px)); }
+/* One clear ring on the box being typed in, not two. */
+.route-box input:focus-visible { outline: none; border-color: var(--brand); box-shadow: 0 0 0 2px var(--brand); }

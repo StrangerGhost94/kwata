@@ -183,7 +183,7 @@
     };
     if (!navigator.geolocation) return failed('unsupported');
     if (!S.pickup) { S.loc = 'finding'; patchHome('loc'); }
-    let settle; const mine = S.locating = new Promise((ok) => { settle = () => { if (S.locating === mine) S.locating = null; ok(); }; });
+    let settle; const mine = S.locating = new Promise((ok) => { settle = () => { if (S.locating === mine) S.locating = null; ok(); paintPick(); }; });
     const got = (p, refine) => {
       S.loc = 'ok';
       const was = S.gps;
@@ -225,9 +225,9 @@
       if (S.pickup && S.pickup.lat === lat) {
         S.pickup.address = addr;
         if (S.pickup.short === 'Current location') S.pickup.short = null;   // the map label and the sheet then say the same place
-        const el = K.$('#pickLabel'); if (el) el.textContent = addr;
       }
     }, 450);
+    paintPick();
     loadNearby();
   }
 
@@ -410,13 +410,15 @@
     sheet._keep = false;
   }
 
-  // Pickup status on the home sheet: finding you, couldn't find you, or the pickup you set yourself.
+  // On the home sheet only when it matters: we couldn't find you, or the pickup is one you set yourself.
+  // Anywhere else the pickup is where you are, and the search screen shows it as "Current location".
+  const pickText = () => (!S.pickup ? '' : S.pickup.manual ? S.pickup.short || S.pickup.address : 'Current location');
+  const paintPick = () => { const q = K.$('#qPick'); if (q && document.activeElement !== q) { q.value = pickText(); q.placeholder = !S.pickup && S.locating ? 'Finding your location…' : 'Set your pickup point'; } };
   function locHtml() {
     if (S.pickup && S.pickup.manual) {
       return `<div class="pick-set"><span class="dot-pick" aria-hidden="true"></span><span class="grow"><small>Pickup</small><b class="ellipsis">${K.esc(S.pickup.short || S.pickup.address)}</b></span>${S.gps ? `<button class="btn btn-sm btn-ghost" id="gpsPick" aria-label="Use my current location">${K.ic('locate')}</button>` : ''}<button class="btn btn-sm btn-ghost" id="chgPick">Change</button></div>`;
     }
-    if (S.pickup) return `<div class="pick-set"><span class="dot-pick" aria-hidden="true"></span><span class="grow"><small>Pickup at your location</small><b class="ellipsis" id="pickLabel">${K.esc(S.pickup.short || S.pickup.address)}</b></span><button class="btn btn-sm btn-ghost" id="chgPick">Change</button></div>`;
-    if (S.loc === 'finding' || S.loc === 'ok' || !S.loc) return `<p class="loc-finding" role="status"><span class="spin" aria-hidden="true"></span>Finding your location…</p>`;
+    if (S.pickup || S.loc === 'finding' || S.loc === 'ok' || !S.loc) return '';   // where you are: the pickup box in search says so
     return `<div class="loc-card" role="alert">
       <span class="ic" aria-hidden="true">${K.ic('locate')}</span>
       <span class="grow"><b>We couldn’t find your location</b><span>${LOC_MSG[S.loc] || LOC_MSG.unavailable}</span></span>
@@ -534,7 +536,7 @@
         <h2>${saveAs ? 'Set ' + K.esc(opts.label || saveAs) + ' address' : shop ? 'Where should we buy?' : addStop ? 'Add a stop' : pickFirst ? 'Set your pickup point' : S.service === 'parcel' ? 'Where should it go?' : S.service === 'errand' ? 'Where should we bring it?' : 'Where are you going?'}</h2></div>
       ${single ? '' : `<div class="route-box" style="margin-bottom:6px">
         <div class="rb-line" style="grid-row:span 2"><span class="rb-dot"></span><span class="rb-bar"></span><span class="rb-sq"></span></div>
-        <input id="qPick" placeholder="Set your pickup point" value="${K.esc(S.pickup && !opts.pickFirst ? (S.pickup.short || S.pickup.address) : '')}" autocomplete="off" aria-label="Pickup point">
+        <input id="qPick" placeholder="${!S.pickup && S.locating ? 'Finding your location…' : 'Set your pickup point'}" value="${K.esc(pickText())}" autocomplete="off" aria-label="Pickup point">
         <input id="qDrop" placeholder="Where to?" autocomplete="off" aria-label="Destination">
       </div>`}
       ${single ? `<input id="qDrop" placeholder="${shop ? 'Shop, market or pharmacy' : addStop ? 'Search for your stop' : 'Search for an address'}" autocomplete="off" aria-label="Search">` : ''}
@@ -548,7 +550,7 @@
     const close = () => K.pop(page);
     K.$('[data-x]', page).onclick = close;
 
-    const rows = (items, iconFn) => items.map((p, i) => `<button class="lrow" data-i="${i}"><span class="ic">${K.ic(iconFn ? iconFn(p) : 'pin')}</span><span class="grow"><span class="t ellipsis" style="display:block">${K.esc(p.name)}</span><span class="s ellipsis" style="display:block">${K.esc(p.address || '')}</span></span>${S.pickup && p.lat && !p._act ? `<span class="tiny faint">${K.km(S.pickup, p).toFixed(1)} km</span>` : ''}</button>`).join('');
+    const rows = (items, iconFn) => items.map((p, i) => `<button class="lrow" data-i="${i}"><span class="ic">${K.ic(iconFn ? iconFn(p) : 'pin')}</span><span class="grow"><span class="t ellipsis" style="display:block">${K.esc(p.name)}</span><span class="s ellipsis" style="display:block">${K.esc(p.address || '')}</span></span>${S.pickup && p.lat && !p._act && p._ic !== 'locate' ? `<span class="tiny faint">${K.km(S.pickup, p).toFixed(1)} km</span>` : ''}</button>`).join('');
     let current = [];
     const bind = () => res.querySelectorAll('[data-i]').forEach((b) => b.onclick = () => pick(current[+b.dataset.i]));
     const showDefault = () => {
@@ -600,7 +602,7 @@
       }, 250);
     };
     qDrop.oninput = () => onInput(qDrop);
-    qDrop.onfocus = () => { target = 'drop'; showDefault(); };
+    qDrop.onfocus = () => { target = 'drop'; if (qPick) paintPick(); showDefault(); };   // half-typed pickup: back to the real one
     if (qPick) { qPick.onfocus = () => { target = 'pick'; qPick.select(); showDefault(); }; qPick.oninput = () => onInput(qPick); }
 
     async function pick(p) {
@@ -626,8 +628,9 @@
       }
       sErr.textContent = '';
       if (target === 'pick') {
-        S.pickup = { lat: p.lat, lng: p.lng, address: p.name, short: p.name, manual: !(S.gps && p.lat === S.gps.lat && p.lng === S.gps.lng) };
-        qPick.value = p.name; loadNearby(); patchHome('loc');
+        if (S.gps && p.lat === S.gps.lat && p.lng === S.gps.lng) setPickup(p.lat, p.lng, 'Current location');   // the driver still gets the street
+        else { S.pickup = { lat: p.lat, lng: p.lng, address: p.name, short: p.name, manual: true }; loadNearby(); }
+        qPick.value = pickText(); patchHome('loc');
         if (pendingDrop) { close(); chooseDrop(pendingDrop); return; }
         if (opts.thenQuote && S.drop) { close(); prepareQuote(); return; }
         target = 'drop'; qDrop.focus(); return;

@@ -42,34 +42,39 @@ const until = async (f, ms = 10000) => { for (const t = Date.now(); Date.now() -
     return { p, c, errs, asked, lost, row: () => p.evaluate(() => (document.querySelector('.pick-set') || {}).innerText || ''), shot: (n) => process.env.SHOTS && sleep(700).then(() => p.screenshot({ path: `${process.env.SHOTS}/${n}.png` })) };
   };
   const done = async (x, m) => { ok(!x.errs.length, `${m}: no errors ${x.errs.slice(0, 2).join(' | ')}`); await x.c.close(); };
-  const choosePickup = async (p) => { await p.click('#chgPick'); await p.waitForSelector('#res .lrow'); await p.evaluate(() => [...document.querySelectorAll('#res .lrow')].find((r) => /Acacia Mall/.test(r.innerText)).click()); await sleep(200); await p.click('[data-x]'); await sleep(500); };
+  const openBox = async (p) => { await p.click('#whereBtn'); await p.waitForSelector('#res .lrow'); await sleep(900); };
+  const box = async (x) => { await openBox(x.p); const v = await x.p.evaluate(() => ({ pick: document.querySelector('#qPick').value, on: document.activeElement.id })); await x.p.click('.page [data-x]'); await sleep(500); return v; };
+  const choosePickup = async (p) => { await openBox(p); await p.click('#qPick'); await sleep(200); await p.evaluate(() => [...document.querySelectorAll('#res .lrow')].find((r) => /Acacia Mall/.test(r.innerText)).click()); await sleep(200); await p.click('.page [data-x]'); await sleep(500); };
 
   await Promise.all([(async () => {
     const x = await open();
-    ok(await until(async () => /your location/.test(await x.row()) && /Road 0\.314/.test(await x.row())), `Home shows the pickup is where you are (${(await x.row()).replace(/\n/g, ' / ')})`);
-    await sleep(2500); await x.shot('gps-home');
-    await choosePickup(x.p); ok(/Acacia Mall/.test(await x.row()) && !/your location/.test(await x.row()), 'choosing another pickup still works'); await x.shot('gps-manual');
-    await x.p.click('#gpsPick'); ok(await until(async () => /your location/.test(await x.row())), 'one tap goes back to where you are');
+    await until(async () => x.asked.includes(0.3136)); await sleep(2500); await x.shot('gps-home');
+    ok(await x.row() === '', 'Home has no pickup row while the pickup is where you are');
+    const b1 = await box(x); ok(b1.pick === 'Current location' && b1.on === 'qDrop', `the pickup box says Current location, and you type where you're going (${JSON.stringify(b1)})`);
+    await openBox(x.p); await x.shot('gps-search'); await x.p.click('#qPick'); await x.p.fill('#qPick', 'Kyam'); await x.p.click('#qDrop'); ok(await x.p.inputValue('#qPick') === 'Current location', 'half-typed and left: it goes back to Current location'); await x.p.click('.page [data-x]'); await sleep(500);
+    await choosePickup(x.p); ok(/Acacia Mall/.test(await x.row()) && (await box(x)).pick === 'Acacia Mall', 'a pickup you choose shows on Home and in the box'); await x.shot('gps-manual');
+    await openBox(x.p); await x.p.click('#qPick'); await sleep(200); await x.p.evaluate(() => [...document.querySelectorAll('#res .lrow')].find((r) => /Current location/.test(r.innerText)).click()); ok(await x.p.inputValue('#qPick') === 'Current location', 'Current location can be picked again from the list'); await x.p.click('.page [data-x]'); await sleep(500);
+    await choosePickup(x.p); await x.p.click('#gpsPick'); ok(await until(async () => await x.row() === '') && (await box(x)).pick === 'Current location', 'one tap on Home goes back to where you are');
     await choosePickup(x.p);
     await x.p.click('#whereBtn'); await x.p.waitForSelector('#res .lrow'); await x.p.evaluate(() => [...document.querySelectorAll('#res .lrow')].find((r) => /Makerere/.test(r.innerText)).click());
     await x.p.waitForSelector('#backBtn'); await until(() => x.p.evaluate(() => /Choose a ride/.test(document.querySelector('#sheet').innerText)));
-    await x.p.click('#backBtn'); ok(await until(async () => /your location/.test(await x.row())), 'backing out starts the next booking from where you are, not the last pickup');
+    await x.p.click('#backBtn'); ok(await until(async () => await x.row() === '') && (await box(x)).pick === 'Current location', 'backing out starts the next booking from where you are, not the last pickup');
     await done(x, 'changing pickup');
   })(), (async () => {
     const x = await open('G.acc = 900');
-    await until(async () => /your location/.test(await x.row())); ok(await until(() => x.p.evaluate(() => !!G.watch)), 'a rough position keeps listening for a better one');
-    await x.p.evaluate(() => G.watch(G.at(0.3166, 15))); ok(await until(async () => /Road 0\.317/.test(await x.row())), 'and the pickup moves to the better one');
+    ok(await until(() => x.p.evaluate(() => !!G.watch)), 'a rough position keeps listening for a better one');
+    await x.p.evaluate(() => G.watch(G.at(0.3166, 15))); ok(await until(async () => x.asked.includes(0.3166)), 'and the pickup moves to the better one');
     ok(await x.p.evaluate(() => !G.watch), 'then it stops, to save battery');
-    await x.p.evaluate(() => { G.lat = 0.35; G.acc = 10; return G.away(120000); }); ok(await until(async () => /Road 0\.350/.test(await x.row())) && x.asked.includes(0.35), 'back after two minutes somewhere else: the pickup is the new place');
+    await x.p.evaluate(() => { G.lat = 0.35; G.acc = 10; return G.away(120000); }); ok(await until(async () => x.asked.includes(0.35)), 'back after two minutes somewhere else: the pickup is the new place');
     await choosePickup(x.p); await x.p.evaluate(() => G.away(120000)); await sleep(800); ok(/Acacia Mall/.test(await x.row()), 'a pickup you chose survives a short time away');
-    await x.p.evaluate(() => G.away(900000)); ok(await until(async () => /your location/.test(await x.row())), 'but not fifteen minutes');
+    await x.p.evaluate(() => G.away(900000)); ok(await until(async () => await x.row() === ''), 'but not fifteen minutes');
     await done(x, 'moving around');
   })(), (async () => {
     const x = await open('const g = navigator.geolocation.getCurrentPosition; navigator.geolocation.getCurrentPosition = (good, bad, o) => { G.calls++; if (o.enableHighAccuracy) setTimeout(() => bad({ code: 3 }), 2500); else setTimeout(() => good(G.at(0.32, 30)), 1500); }', 320);
     await x.p.click('#whereBtn'); await x.p.waitForSelector('#res .lrow'); await x.p.evaluate(() => [...document.querySelectorAll('#res .lrow')].find((r) => /Acacia Mall/.test(r.innerText)).click());
     ok(await until(() => x.p.evaluate(() => /Choose a ride/.test(document.querySelector('#sheet').innerText))) && !(await x.p.$('#qPick')), 'a slow phone: the app waits for GPS and shows prices, without asking you to type a pickup');
     ok(x.asked.includes(0.32) || await until(async () => x.asked.includes(0.32)), 'indoors, the rough position is used when the exact one fails');
-    await x.p.click('#backBtn'); await until(async () => /your location/.test(await x.row())); ok(await x.p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'the pickup line fits a small phone'); await x.shot('gps-small');
+    await x.p.click('#backBtn'); await x.p.waitForSelector('#whereBtn'); ok(await x.p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Home fits a small phone'); await x.shot('gps-small');
     await done(x, 'slow phone');
   })(), (async () => {
     const x = await open('navigator.geolocation.getCurrentPosition = (good, bad) => { G.calls++; setTimeout(() => bad({ code: 1 }), 50); }');
