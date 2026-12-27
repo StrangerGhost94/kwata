@@ -52,13 +52,14 @@
       const shown = photo || (edit && edit.photo);
       page(root, 1, { back, dir }, `<form id="f" novalidate class="ap-form">
         <h1 tabindex="-1">Your profile</h1>
-        <div class="ap-face"><button type="button" id="face" aria-describedby="face-note">${shown ? `<img src="${shown}" alt="Your profile photo">` : K.ic('user')}<span class="cam-badge">${K.ic('camera')}</span><span class="sr-only">${shown ? 'Take a new photo' : 'Take your photo'}</span></button>
+        <div class="ap-card"><div class="ap-face"><button type="button" id="face" aria-describedby="face-note">${shown ? `<img src="${shown}" alt="Your profile photo">` : K.ic('user')}<span class="cam-badge">${K.ic('camera')}</span><span class="sr-only">${shown ? 'Take a new photo' : 'Take your photo'}</span></button>
           <div><b>Profile photo</b><small>Riders will see this</small></div></div>
-        <p class="fld-note" id="face-note" role="alert"></p>
-        <label for="nm">Full name</label><input id="nm" name="name" autocomplete="name" placeholder="As on your National ID" value="${K.esc(v.name)}" required>
+        <p class="fld-note" id="face-note" role="alert"></p></div>
+        <div class="ap-card"><label for="nm">Full name</label><input id="nm" name="name" autocomplete="name" placeholder="As on your National ID" value="${K.esc(v.name)}" required>
         <div class="phone-chip"><span class="flag" aria-hidden="true">${country.flag}</span><span class="num">+${country.cc} ${K.esc(K.prettyPhone(e164).replace(/^\+\d+ /, '').replace(/^0/, ''))}</span>${edit ? '' : '<button type="button" class="link-btn" data-chg>Change</button>'}</div>
         ${edit || draft.phoneToken ? '' : `<label for="pw">Password</label>${K.pwField('pw', 'new-password', 'At least 6 characters')}`}
-        <label class="check-row"><input type="checkbox" name="woman" value="1" ${v.woman ? 'checked' : ''}><span>Woman driver<small>For riders who ask for one</small></span></label>
+        </div>
+        <label class="ap-card ap-line"><span class="grow">Woman driver<small>For riders who ask for one</small></span><input type="checkbox" name="woman" value="1" ${v.woman ? 'checked' : ''}></label>
         <div class="onb-foot"><button class="btn btn-primary btn-block btn-lg" type="submit">Continue</button></div></form>`);
       const f = root.querySelector('#f'), note = f.querySelector('#face-note');
       if (f.pw) { f.pw.value = pw; K.bindEyes(f); }
@@ -81,12 +82,12 @@
     function vehicle(dir) {
       page(root, 2, { back: () => go(1, 'back'), go: (n) => go(n, 'back'), dir }, `<form id="f" novalidate class="ap-form">
         <h1 tabindex="-1">Your vehicle</h1>
-        <fieldset class="ap-veh"><legend>Vehicle type</legend>${[['boda', 'Boda boda'], ['car', 'Car']].map(([id, t]) => `<label><input type="radio" name="vehicleType" value="${id}" ${v.vehicleType === id ? 'checked' : ''}><span class="art" aria-hidden="true">${K.artFor(null, id)}</span><b>${t}</b></label>`).join('')}</fieldset>
-        <label for="pl">Number plate</label><input id="pl" name="plate" autocapitalize="characters" autocomplete="off" placeholder="UFA 123X" value="${K.esc(v.plate || '')}" required>
+        <h2 class="set-h" id="vt-h">Vehicle type</h2><fieldset class="ap-veh" aria-labelledby="vt-h">${[['boda', 'Boda boda'], ['car', 'Car']].map(([id, t]) => `<label><input type="radio" name="vehicleType" value="${id}" ${v.vehicleType === id ? 'checked' : ''}><span class="art" aria-hidden="true">${K.artFor(null, id)}</span><b>${t}</b></label>`).join('')}</fieldset>
+        <div class="ap-card"><label for="pl">Number plate</label><input id="pl" name="plate" autocapitalize="characters" autocomplete="off" placeholder="UFA 123X" value="${K.esc(v.plate || '')}" required>
         <label for="mk">Make and model</label><input id="mk" name="vehicleMake" autocomplete="off" value="${K.esc(v.vehicleMake || '')}" required><div data-makes></div>
-        <label for="co">Colour</label><input id="co" name="vehicleColor" autocomplete="off" value="${K.esc(v.vehicleColor || '')}" required>${K.picks(K.COLOURS, 'co', 'Common colours')}
-        <p class="payto" id="payTo">${K.momoNet(e164) ? K.momoTile(K.momoNet(e164)) : K.ic('wallet', 'sm')}<span>Payout number<b class="ap-num">${K.esc(K.prettyPhone(e164))}</b></span><button type="button" class="link-btn" id="mmToggle">Change</button></p>
-        <div id="mmWrap" hidden><label for="mm">Payout number</label><input id="mm" name="momoNumber" type="tel" inputmode="tel" placeholder="0772 123456" value="${K.esc(v.momoNumber || '')}"></div>
+        <label for="co">Colour</label><input id="co" name="vehicleColor" autocomplete="off" value="${K.esc(v.vehicleColor || '')}" required>${K.picks(K.COLOURS, 'co', 'Common colours')}</div>
+        <div class="ap-card"><p class="payto" id="payTo">${K.momoNet(e164) ? K.momoTile(K.momoNet(e164)) : K.ic('wallet', 'sm')}<span>Payout number<b class="ap-num">${K.esc(K.prettyPhone(e164))}</b></span><button type="button" class="link-btn" id="mmToggle">Change</button></p>
+        <div id="mmWrap" hidden><label for="mm">Payout number</label><input id="mm" name="momoNumber" type="tel" inputmode="tel" placeholder="0772 123456" value="${K.esc(v.momoNumber || '')}"></div></div>
         <p class="error" role="alert"></p>
         <div class="onb-foot"><button class="btn btn-primary btn-block btn-lg" type="submit">Continue</button></div></form>`);
       const f = root.querySelector('#f'), err = f.querySelector('.error'), btn = f.querySelector('[type=submit]');
@@ -146,10 +147,10 @@
     page(root, 3, { back, go: edit, dir }, `<h1 tabindex="-1">Documents</h1>
       <p class="lead">${kinds.length - left.length} of ${kinds.length} uploaded</p>
       <div class="ap-bar" aria-hidden="true"><i style="width:${Math.round((kinds.length - left.length) / kinds.length * 100)}%"></i></div>
-      <h2>Identification</h2>${papers.map(row).join('')}
-      <h2>Vehicle</h2>${veh.map(row).join('')}
+      <h2 class="set-h">Identification</h2><div class="ap-list">${papers.map(row).join('')}</div>
+      <h2 class="set-h">Vehicle</h2><div class="ap-list">${veh.map(row).join('')}</div>
       <p class="fine"><span data-help></span></p>
-      <p class="fine"><button type="button" class="link-btn" data-out>Log out</button></p>
+      <button type="button" class="ap-out" data-out>Log out</button>
       <div class="onb-foot"><p class="error" id="err" role="alert"></p><button class="btn btn-primary btn-block btn-lg" id="go">Submit application</button></div>`);
     const err = root.querySelector('#err');
     K.supportLink('Contact support', '').then((a) => { const h = root.querySelector('[data-help]'); if (h && a) h.innerHTML = 'Need help? ' + a; });
@@ -207,14 +208,14 @@
     const open = () => docs(root, { onDone, back: () => sent(root, { user, driver: d, supportPhone, onDone }) });
     page(root, 4, {}, `<div class="ap-sent"><span class="art" aria-hidden="true">${K.artFor(null, d.vehicleType)}</span>
       <h1 tabindex="-1">Application submitted</h1><p class="lead">You can start driving once you’re approved.</p></div>
-      <div class="kv"><span>Name</span><b>${K.esc(user.name)}</b></div>
+      <div class="ap-card ap-kv"><div class="kv"><span>Name</span><b>${K.esc(user.name)}</b></div>
       <div class="kv"><span>Vehicle</span><b>${K.esc([d.vehicleColor, d.vehicleMake].filter(Boolean).join(' ') || (d.vehicleType === 'car' ? 'Car' : 'Boda boda'))}</b></div>
       <div class="kv"><span>Number plate</span><b>${K.esc(d.plate)}</b></div>
-      <div class="kv"><span>Status</span><b><span class="badge warn">Under review</span></b></div>
-      <div class="onb-foot"><button class="btn btn-primary btn-block btn-lg" id="check">Refresh</button>
-      ${supportPhone ? `<a class="btn btn-outline btn-block btn-lg" style="margin-top:8px" href="tel:${K.esc(supportPhone.replace(/\s/g, ''))}">Call driver support</a>` : ''}
-      <button class="btn btn-link btn-block" id="docs">Edit application</button>
-      <button class="btn btn-link btn-block" id="out" style="color:var(--stop)">Log out</button></div>`);
+      <div class="kv"><span>Status</span><b><span class="badge warn">Under review</span></b></div></div>
+      <div class="ap-list"><button type="button" class="ap-row" id="docs"><span class="ic">${K.ic('edit')}</span><span class="grow">Edit application</span>${K.ic('chev', 'sm')}</button>
+      ${supportPhone ? `<a class="ap-row" href="tel:${K.esc(supportPhone.replace(/\s/g, ''))}"><span class="ic">${K.ic('phone')}</span><span class="grow">Call driver support</span>${K.ic('chev', 'sm')}</a>` : ''}</div>
+      <button type="button" class="ap-out" id="out">Log out</button>
+      <div class="onb-foot"><button class="btn btn-primary btn-block btn-lg" id="check">Refresh</button></div>`);
     root.querySelector('#check').onclick = () => location.reload();
     // The team's answer shows by itself, while the page is open or as soon as the driver is back on it.
     const here = root.firstElementChild, look = async () => {
