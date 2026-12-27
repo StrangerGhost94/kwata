@@ -1532,7 +1532,7 @@ tr.faded td { opacity: .55; }
 @media (max-width: 760px) { .doc-thumbs.four { grid-template-columns: 1fr 1fr; } }
 .modal .lrow .grow { display: flex; flex-direction: column; text-align: left; }
 /* After the shot: the face is shown round, exactly as riders will see it */
-.cam.taken .cam-guide { display: none; }
+.cam.taken .cam-guide, .cam-guide:has(+ .cam-msg:not([hidden])) { display: none; }
 .cam-round { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 14px; background: #111; }
 .cam-round[hidden] { display: none; }
 .cam-round img { position: static; width: min(64vw, 260px); height: min(64vw, 260px); border-radius: 50%; object-fit: cover; box-shadow: 0 0 0 4px #fff; }
@@ -1570,6 +1570,7 @@ html.top-dark .sb-scrim { opacity: 0; }
 .phone-chip .flag { font-size: var(--fs-sub); line-height: 1; }
 .phone-chip .num { flex: 1; font-variant-numeric: tabular-nums; letter-spacing: .01em; }
 .phone-chip .link-btn { font-weight: 600; }
+@media (max-width: 340px) { .phone-chip { gap: 8px; padding: 12px 10px; } .phone-chip .num { white-space: nowrap; letter-spacing: 0; } }
 
 /* SMS code: one real input (so iPhone/Android autofill the code) drawn as six boxes */
 .otp-wrap { position: relative; margin: 18px 0 4px; }
@@ -2684,6 +2685,8 @@ body:has(.ap) { background: var(--ios-grouped); }
 .ap .doc + .doc::before, .ap-row + .ap-row::before { content: ''; position: absolute; left: 62px; right: 0; top: 0; height: .5px; background: var(--ios-sep); }
 .ap .doc:active, .ap-row:active { background: var(--ios-grouped); } .ap .doc:focus-visible, .ap-row:focus-visible { outline: 2.5px solid var(--ink); outline-offset: -3px; border-radius: var(--ios-radius); }
 .ap-out { width: 100%; min-height: 52px; margin: 8px 0 14px; border: 0; border-radius: var(--ios-radius); background: var(--ios-cell); color: var(--stop); font: inherit; font-size: var(--fs-body); cursor: pointer; }
+.ap .doc .st .swap { color: #0E6E73; } html.theme-dark .ap .doc .st .swap { color: var(--brand); }
+.ap-why b { color: var(--stop); } .ap-why p { margin: 4px 0 6px; font-size: var(--fs-body); overflow-wrap: anywhere; } .ap-why small { color: var(--ios-label2); font-size: var(--fs-small); }
 .ap-kv { padding: 2px 16px; } .ap-kv .kv b { font-weight: 600; }
 .ap-steps i { background: var(--ios-cell); } .ap-steps li + li::before { background: var(--ios-sep); }
 html.theme-dark .ap { --ios-label2: #AEAEB2; } html.theme-dark .ap .doc .ic, html.theme-dark .ap-row .ic { color: var(--brand); }
@@ -2759,8 +2762,19 @@ html.theme-dark .page.grouped [data-body] > .btn-block:not(.btn-primary) { color
 html.launch-dark [data-app="driver"] .sp-photo, [data-app="driver"] .auth-hero { background: #0A4550; }
 html [data-app="driver"] .sp-photo img, html [data-app="driver"] .auth-hero img { filter: none; }
 @media (max-width: 759px) and (pointer: coarse) { [data-app="driver"] .auth2.tall:has(.phone-first:focus-within) .auth-hero img { object-position: 50% 44%; } }
-@media (max-width: 759px) and (max-height: 720px) { [data-app="driver"] .auth2.tall:not(:has(.phone-first:focus-within)) .auth-hero img { object-position: 50% 48%; } }
-@media (max-width: 759px) and (max-height: 600px) { [data-app="driver"] .auth2.tall:not(:has(.phone-first:focus-within)) .auth-hero img { object-position: 50% 34%; } }
+/* Nothing sits on the driver: --clear is the space kept for the logo, and the helmet (64.5% of the photo's width
+   down) never starts above it, however short the screen. A shorter screen loses some wheel instead.
+   The top fades into the colour iPhones put behind the clock, so there is no line between them. */
+@media (max-width: 759px) {
+  [data-app="driver"] .auth2.intro, [data-app="driver"] .auth2.settle { background: #0A4550; }
+  [data-app="driver"] .auth2 { --clear: calc(env(safe-area-inset-top) + 110px); }
+  [data-app="driver"] .auth-logo { font-size: 34px; top: calc(env(safe-area-inset-top) + 10px); }
+  html.launch-dark [data-app="driver"] .sp-mark { font-size: 34px; }   /* drawn exactly like the logo it hands over to */
+  html.launch-dark [data-app="driver"] .sp-mark, [data-app="driver"] .auth2.intro .auth-logo { top: 26%; transform: translateY(-50%) scale(1.647); }
+  [data-app="driver"] .auth2.tall:not(:has(.phone-first:focus-within)) .auth-hero img { object-position: 50% max(calc(var(--clear) - 64.5vw), 100%); animation: none; transform: none; }
+  [data-app="driver"] .auth2.tall:not(.intro) .auth-shade { background: linear-gradient(180deg, #07343A 0, rgba(7,52,58,0) 130px); }
+}
+@media (max-width: 759px) and (max-height: 720px) { html.launch-dark [data-app="driver"] .sp-mark, [data-app="driver"] .auth2.intro .auth-logo { top: 21%; } }
 /* On a computer: the photo on the left, the form on the right. */
 @media (min-width: 760px) {
   [data-app="driver"] .auth2 { flex-direction: row; align-items: center; }

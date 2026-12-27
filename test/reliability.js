@@ -58,7 +58,7 @@ const api = async (...a) => { const r = await call(...a); if (r.status >= 400) t
     const admin = await api('/auth/login', { phone: '0700000000', password: 'admin123', code: require('./_staff').code() });
     let n = 0;
     const rider = (name) => api('/auth/register', { name, phone: '07720000' + String(10 + n++), password: 'secret1' });
-    const driver = async (name) => { const phone = '07520000' + String(10 + n++); await api('/admin/drivers', { name, phone, password: 'secret1', vehicleType: 'boda', plate: 'UFR 1' + n + 'R', licenseNo: 'DL9', vehicleMake: 'Bajaj', vehicleColor: 'Red' }, admin.token); return api('/auth/login', { phone, password: 'secret1' }); };
+    const driver = async (name) => { const phone = '07520000' + String(10 + n++); await api('/admin/drivers', { name, phone, password: 'secret1', vehicleType: 'boda', plate: `UFB ${100 + n}R`, licenseNo: 'DL9', vehicleMake: 'Bajaj', vehicleColor: 'Red' }, admin.token); return api('/auth/login', { phone, password: 'secret1' }); };
     const book = (who, method = 'cash') => call('/trips', { service: 'boda', paymentMethod: method, pickup: { lat: 0.3136, lng: 32.5811, address: 'Kampala Road' }, drop: { lat: 0.3326, lng: 32.5686, address: 'Wandegeya' }, distanceKm: 3.2, durationMin: 12 }, who.token);
     const status = async (who, id) => ((await api('/trips/history', null, who.token)).find((t) => t.id === id) || {}).status;
     const [a, b] = [await rider('Aisha Rider'), await rider('Brian Rider')];

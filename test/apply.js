@@ -7,9 +7,10 @@ const EXE = process.env.CHROME || ['/opt/google/chrome/chrome', '/opt/pw-browser
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms)); let n0 = Date.now() % 1e7; const num = () => String(++n0 % 1e7).padStart(7, '0');
 let failed = 0; const ok = (c, m) => { console.log(`${c ? '✓' : '✗'} ${m}`); if (!c) failed++; };
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'), img = 'data:image/png;base64,' + PNG.toString('base64');
+const texts = [], log = console.log; console.log = (...a) => { const t = String(a[0]); if (t.startsWith('[sms demo]')) texts.push(t); log(...a); };   // what drivers are texted
 (async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'flytte-apply-')), root = path.join(__dirname, '..');
-  Object.assign(process.env, { PORT: String(PORT), DATABASE_URL: '', NODE_ENV: '' });
+  Object.assign(process.env, { PORT: String(PORT), COMPANY_PHONE: '+256700000401', DATABASE_URL: '', NODE_ENV: '' });
   process.chdir(dir); process.on('exit', () => { process.chdir(root); fs.rmSync(dir, { recursive: true, force: true }); });
   require(path.join(root, 'server.js')); const db = require(path.join(root, 'src/db.js'));
   for (let i = 0; i < 120; i++) { try { await fetch(BASE + '/health'); break; } catch { await sleep(250); } } await sleep(500);
@@ -32,6 +33,22 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   await send('vehicle_back'); ok((await call(`/admin/drivers/${a.user.id}/status`, { status: 'approved' }, admin.token)).status === 200, 'with every photo in, the driver is approved');
   ok((await call('/driver/application', { name: 'Someone Else', vehicleType: 'boda', plate: 'UFX 999X' }, a.token)).status === 409 && (await driverOf(a.user.id)).plate === 'UBB 202B', 'after that the details can’t be changed this way');
   ok((await send('vehicle_back')).status === 400, 'nor the vehicle photos');
+
+  // ---- the answer: texted, with a reason, and a second chance
+  const sent = (id) => db.one('SELECT phone FROM users WHERE id = $1', [id]).then((u) => texts.filter((t) => t.includes(u.phone.slice(1)))), set = (id, body) => call(`/admin/drivers/${id}/status`, body, admin.token);
+  let got = await sent(a.user.id); ok(got.length === 1 && /you are approved/.test(got[0]), 'the approved driver is texted');
+  await set(a.user.id, { status: 'approved' }); await set(a.user.id, { status: 'suspended' }); await set(a.user.id, { status: 'approved' }); ok((await sent(a.user.id)).length === 1, 'once: not on a second tap, nor after a pause');
+  const x = await api('/auth/register', { role: 'driver', name: 'Second Chance', phone: '075' + num(), password: 'secret1', vehicleType: 'car', plate: 'UBB202B' }), xs = (kind, more) => call('/driver/documents', { kind, image: img, ...more }, x.token);
+  for (const k of kinds) await xs(k, k === 'license' ? { licenseNo: 'DL-9', expiresOn: day(300) } : {});
+  ok((await set(x.user.id, { status: 'rejected' })).status === 400, 'an application can’t be turned down without a reason');
+  r = await set(x.user.id, { status: 'rejected', note: 'The National ID photo isn’t clear.' }); ok(r.body.texted === true && (await sent(x.user.id)).length === 1 && /to see why/.test((await sent(x.user.id))[0]), 'with one, the driver is texted');
+  const mine = (await api('/me', null, x.token)).driver; ok(mine.rejectNote === 'The National ID photo isn’t clear.' && mine.canFix === true, 'and sees the reason');
+  ok((await xs('national_id')).status === 200 && (await call('/driver/application/again', {}, x.token)).status === 200 && (await driverOf(x.user.id)).status === 'pending', 'they can replace the photo and send it again');
+  await set(a.user.id, { status: 'rejected', note: 'No longer driving' }); ok((await call('/driver/application/again', {}, a.token)).status === 200 && (await driverOf(a.user.id)).status === 'rejected', 'a driver who was already approved once can’t put themselves back'); await set(a.user.id, { status: 'approved' });
+  const row = (await api('/admin/drivers', null, admin.token)).find((d) => d.id === x.user.id); ok(row.samePlate && row.samePlate[0].name === 'Rule Tester', 'the team sees that another driver has the same plate, however it was typed');
+  r = await set(x.user.id, { status: 'approved' }); ok(r.status === 409 && r.body.code === 'SAME_PLATE' && (await driverOf(x.user.id)).status === 'pending', 'and is asked before approving'); ok((await set(x.user.id, { status: 'approved', samePlateOk: true })).status === 200, 'two people can share one vehicle');
+  ok((await call('/auth/register', { role: 'driver', name: 'Half Plate', phone: '075' + num(), password: 'secret1', vehicleType: 'boda', plate: 'UFA 12' })).status === 400, 'half a plate is refused');
+  ok((await api('/config')).supportPhone === '+256 700 000 401', 'with no support line set, the company number is shown');
 
   // ---- the screens
   const b = await chromium.launch({ executablePath: EXE, args: ['--no-sandbox', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] }), errors = [];
@@ -74,7 +91,20 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   await p.click('#docs'); await p.waitForSelector('[data-go="2"]'); await p.click('[data-go="2"]'); await p.waitForSelector('#pl'); ok(await p.inputValue('#pl') === 'UFA 123X', 'an earlier step can be opened again from the top');
   await p.fill('#pl', 'UFA 124X'); await p.click('#f [type=submit]'); await p.waitForSelector('[data-doc]'); const d = await driverOf(u.id);
   ok(d.plate === 'UFA 124X' && d.license_no === 'DL-778899' && d.vehicle_make === 'Bajaj Boxer' && d.momo_number === (await db.one('SELECT phone FROM users WHERE id = $1', [u.id])).phone, 'and corrected, with everything else as it was');
-  await p.click('#go'); await p.waitForSelector('#check'); await api(`/admin/drivers/${u.id}/status`, { status: 'approved' }, admin.token);
+  await p.click('#go'); await p.waitForSelector('#check'); ok(await p.isVisible('a[href^="tel:"]'), 'there is a number to call while waiting');
+  // Turned down by the team, in the staff console, with a reason; fixed and sent again from the phone.
+  const ac = await b.newContext({ viewport: { width: 1280, height: 900 }, serviceWorkers: 'block' }), ad = await ac.newPage(); ad.setDefaultTimeout(15000); ad.on('pageerror', (e) => errors.push(e.message));
+  const adShot = async (n) => { if (process.env.SHOTS) { await sleep(500); await ad.screenshot({ path: `${process.env.SHOTS}/${n}.png` }); } };
+  await db.query("UPDATE drivers SET plate = 'UFA 124X' WHERE user_id = $1", [a.user.id]);   // someone else on the same boda
+  await ad.addInitScript((s) => localStorage.setItem('flytte_admin', s), JSON.stringify(admin)); await ad.goto(BASE + '/admin#drivers');
+  if (!(await ad.waitForSelector(`[data-docs="${u.id}"]`, { timeout: 4000 }).catch(() => null))) { await ad.click('text=Drivers >> nth=0'); await ad.waitForSelector(`[data-docs="${u.id}"]`); }
+  await adShot('5-list'); await ad.click(`[data-docs="${u.id}"]`); await ad.waitForSelector('#acts'); ok(/Rule Tester/.test(await ad.innerText('.review-note')), 'the check page says who else has the plate');
+  await adShot('5-check'); await ad.click('[data-st=rejected]'); await ad.click('#why [type=submit]'); ok(/reason/.test(await ad.innerText('#why .error')), 'the team has to say why'); await ad.click('#why [data-pick] >> nth=1'); ok(!(await ad.innerText('#why .error')) && !(await ad.isVisible('[data-st]')), 'one Reject button at a time'); await adShot('5-why'); await ad.click('#why [type=submit]'); await ad.waitForSelector('#why', { state: 'detached' });
+  await p.reload(); await p.waitForSelector('.ap-why'); ok(/National ID photo/.test(await text('.ap-why')) && /Send again/.test(await text('#go')), 'the driver opens the app to the reason, with everything still there'); await shot('5-fix');
+  await p.click('[data-doc=national_id]'); await p.waitForSelector('#pf'); await p.setInputFiles('#src-lib', { name: 'id2.png', mimeType: 'image/png', buffer: PNG }); await p.waitForSelector('#view img'); await p.click('#pf [type=submit]'); await p.waitForSelector('.overlay', { state: 'detached' });
+  await p.click('#go'); await p.waitForSelector('.ap-sent'); ok((await driverOf(u.id)).status === 'pending', 'and sends it again');
+  await ad.reload(); if (!(await ad.waitForSelector(`[data-docs="${u.id}"]`, { timeout: 4000 }).catch(() => null))) await ad.click('text=Drivers >> nth=0'); await ad.click(`[data-docs="${u.id}"]`); await ad.waitForSelector('#acts'); ok(/sent again/.test(await ad.innerText('.modal, .sheet, .overlay')), 'the team sees it was turned down before'); await adShot('5-again');
+  ad.once('dialog', (d) => d.accept()); await ad.click('[data-st=approved]'); await ad.waitForSelector('#acts', { state: 'detached' }); ok((await driverOf(u.id)).status === 'approved', 'and approves it, knowing the plate is shared');
   await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); ok(await p.waitForSelector('#tabs', { timeout: 20000 }).then(() => true, () => false), 'once approved, the driver app opens by itself');
   // The first page as installed on an iPhone: the card reaches the bottom, and typing keeps the button in reach.
   const c2 = await b.newContext({ viewport: { width: 393, height: 805 }, isMobile: true, hasTouch: true, serviceWorkers: 'block' }), q = await c2.newPage(); q.on('pageerror', (e) => errors.push(e.message));

@@ -201,7 +201,7 @@
         ${can('drivers.manage') ? `<button class="btn btn-primary" id="addDriver" style="flex:none">${K.ic('plus')} Add driver</button>` : ''}</div>
       <div class="table-wrap" style="margin-top:16px"><table><thead><tr><th>Driver</th><th>Vehicle</th><th>Permit</th><th>Trips</th><th>Rating</th><th title="Last 30 days: requests accepted · trips cancelled by the driver">Accept · cancel</th><th>Balance</th><th>Status</th><th></th></tr></thead><tbody>
       ${list.map((d) => `<tr><td><button class="link-btn" data-person="${d.id}"><b>${K.esc(d.name)}</b></button><br><span class="small muted">${K.esc(K.prettyPhone(d.phone))}</span></td>
-        <td>${K.vehicleEmoji(d.vehicleType)} <span class="plate-tag">${K.esc(d.plate)}</span><br><span class="small muted">${K.esc(d.vehicle)}</span></td>
+        <td>${K.vehicleEmoji(d.vehicleType)} <span class="plate-tag">${K.esc(d.plate)}</span><br><span class="small muted">${K.esc(d.vehicle)}</span>${d.samePlate ? `<br><span class="badge warn" title="${K.esc(who(d.samePlate))}">Plate used twice</span>` : ''}</td>
         <td>${K.esc(d.licenseNo)}${expiryTag(d.nextExpiry)}</td><td>${d.trips}</td><td>${d.rating ? '★ ' + d.rating : '—'}</td>
         <td>${d.acceptanceRate == null ? '<span class="muted">—</span>' : `${d.acceptanceRate}% / ${d.cancellationRate ?? 0}%`}</td>
         <td>${d.balance < 0 ? `<span style="color:var(--stop)">${K.ugx(d.balance)}</span><br><span class="tiny muted">owes commission</span>` : K.ugx(d.balance)}</td><td>${badge(d.status)}</td>
@@ -210,14 +210,26 @@
         ${can('users.password') ? `<button class="btn btn-ghost btn-sm" data-pw="${d.id}" data-name="${K.esc(d.name)}">Reset password</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="8" class="muted">No drivers yet. Click “Add driver” after you’ve met and checked them.</td></tr>'}
       </tbody></table></div>`;
     main.querySelectorAll('[data-s]').forEach((b) => b.onclick = async () => {
-      try { await K.api(`/admin/drivers/${b.dataset.id}/status`, { status: b.dataset.s }); }
-      catch (e) { K.toast(e.message, 6000); return; }
-      K.toast(`Driver ${b.dataset.s}`); await refreshCounts(); show();
+      const out = await decide(b.dataset.id, { status: b.dataset.s }); if (!out) return;
+      K.toast(`Driver ${b.dataset.s}${told(out)}`); await refreshCounts(); show();
     });
     bindReset(main); bindPeople(main);
     if (K.$('#addDriver')) K.$('#addDriver').onclick = addDriver;
-    main.querySelectorAll('[data-docs]').forEach((b) => b.onclick = () => showDocs(b.dataset.docs, b.dataset.name, b.dataset.status, { plate: b.dataset.plate, vehicle: b.dataset.veh, woman: !!b.dataset.woman, school: !!b.dataset.school }));
+    main.querySelectorAll('[data-docs]').forEach((b) => b.onclick = () => showDocs(b.dataset.docs, b.dataset.name, b.dataset.status, { plate: b.dataset.plate, vehicle: b.dataset.veh, woman: !!b.dataset.woman, school: !!b.dataset.school, ...(({ samePlate, rejectNote }) => ({ samePlate, rejectNote }))(list.find((x) => String(x.id) === b.dataset.docs) || {}) }));
   }
+
+  const who = (list) => list.map((x) => `${x.name} (${x.status === 'pending' ? 'waiting for approval' : x.status})`).join(', ');
+  const told = (out) => (out.texted === undefined ? '' : out.texted ? '. They’ve been sent an SMS.' : '. The SMS didn’t go through, so please call them.');
+  // Approve, reject or pause. If another driver has the same plate, the team decides whether they share the vehicle.
+  async function decide(id, body) {
+    try { return await K.api(`/admin/drivers/${id}/status`, body); }
+    catch (e) {
+      if (e.code === 'SAME_PLATE' && confirm(`${e.message} Approve only if they share this vehicle. Approve?`)) return decide(id, { ...body, samePlateOk: true });
+      if (e.code !== 'SAME_PLATE') K.toast(e.message, 6000);
+      return null;
+    }
+  }
+  const REASONS = ['Your face isn’t clear in the profile photo.', 'The National ID photo isn’t clear.', 'The driving permit photo isn’t clear.', 'The vehicle photos aren’t clear.', 'The number plate doesn’t match the vehicle photo.'];
 
   function expiryTag(day) {
     if (!day) return '';
@@ -243,7 +255,7 @@
                <p class="small muted">Approve only if the new photo is clearly the same person as on the ID and permit.</p>`
             : `<div class="veh-compare"><div><span class="small muted">Now</span><br>${veh(c.current)}</div><div class="arrow">→</div><div><span class="small muted">Asked for</span><br>${veh(c.requested)}</div></div>
                <div class="doc-thumbs">${img(c.current.photo, 'Current vehicle photo')}${img(c.requested.photo, 'New vehicle photo (live)')}</div>
-               <p class="small muted">Approve only if the plate in the new photo is readable and matches what they typed. Check the registration if anything looks off.</p>`}
+               <p class="small muted">Approve only if the plate in the new photo is readable and matches what they typed. Check the registration if anything looks off.</p>${c.samePlate ? `<p class="review-note pending"><span><b>Plate used twice</b>${K.esc(who(c.samePlate))}. Approve only if they share this vehicle.</span></p>` : ''}`}
           <div class="row" style="gap:8px;flex-wrap:wrap"><input class="fill" data-note placeholder="Reason, if you reject (the driver sees this)" maxlength="200" style="min-width:220px">
             <button class="btn btn-danger-soft" data-dec="reject">Reject</button><button class="btn btn-primary" data-dec="approve">Approve</button></div>
         </div>`).join('') : '<div class="card muted">Nothing waiting.</div>'}
@@ -338,12 +350,17 @@
         <h3 style="margin:14px 0 6px">Does the plate match?</h3>
         <div class="veh-compare"><div><span class="small muted">Typed at sign-up</span><br><b class="plate-tag">${K.esc(veh.plate || '—')}</b><br><span class="small muted">${K.esc(veh.vehicle || '')}</span></div>
           <div class="doc-thumbs" style="flex:1;max-width:520px">${fig(by('vehicle'), 'Vehicle front')}${fig(by('vehicle_back'), 'Vehicle back')}</div></div>
+        ${veh.samePlate ? `<p class="review-note pending"><span><b>Plate used twice</b>${K.esc(who(veh.samePlate))}. Approve only if they share this vehicle.</span></p>` : ''}
+        ${veh.rejectNote && status !== 'approved' ? `<p class="small"><b>${status === 'rejected' ? 'Rejected' : 'Rejected before, now sent again'}:</b> ${K.esc(veh.rejectNote)}</p>` : ''}
         <p class="small muted">${status !== 'approved' ? 'Approve only if the photo is clearly the person on the ID and permit, and the plate in the vehicle photo is the one typed. Approving the driver approves their photo and plate.' : 'This driver is approved. Photo and plate changes come to Photo & plate checks.'}</p>
         <label class="row" style="gap:8px;align-items:flex-start;margin-top:12px;font-weight:600"><input type="checkbox" id="wd" ${veh.woman ? 'checked' : ''} style="width:auto;margin-top:3px">
           <span>Woman driver<br><span class="small muted" style="font-weight:400">Gets requests from riders who ask for a woman driver. Tick only when the ID confirms it.</span></span></label>
         <label class="row" style="gap:8px;align-items:flex-start;margin-top:10px;font-weight:600"><input type="checkbox" id="sd" ${veh.school ? 'checked' : ''} style="width:auto;margin-top:3px">
           <span>Vetted for school runs<br><span class="small muted" style="font-weight:400">Can carry children on school runs. Tick only after a police check, two references and a meeting with the driver.</span></span></label>
-        <div class="row" style="margin-top:14px">
+        <form id="why" hidden style="margin-top:14px"><label for="rn">What should they fix? The driver sees this.</label>
+          <input id="rn" maxlength="200" autocomplete="off">${K.picks(REASONS, 'rn', 'Common reasons')}
+          <p class="error" role="alert"></p><button class="btn btn-danger-soft btn-block" type="submit">Reject and tell the driver</button><button class="btn btn-block" type="button" data-back style="margin-top:8px">Cancel</button></form>
+        <div class="row" style="margin-top:14px" id="acts">
           ${status !== 'approved' ? `<button class="btn btn-danger-soft fill" data-st="rejected">Reject</button><button class="btn btn-primary fill" data-st="approved">Approve driver</button>` : '<button class="btn fill" data-close>Close</button>'}
         </div>`;
       K.$('#wd', m.el).onchange = async (e) => {
@@ -355,9 +372,19 @@
         catch (err) { e.target.checked = !e.target.checked; K.toast(err.message); }
       };
       m.el.querySelectorAll('[data-st]').forEach((b) => b.onclick = async () => {
-        try { await K.api(`/admin/drivers/${id}/status`, { status: b.dataset.st }); } catch (e) { K.toast(e.message, 6000); return; }
-        m.close(); K.toast(b.dataset.st === 'approved' ? 'Driver approved, with their photo and plate.' : 'Driver rejected'); await refreshCounts(); show();
+        if (b.dataset.st === 'rejected') { why.hidden = false; K.$('#acts', m.el).classList.add('hidden'); why.rn.focus(); return; }
+        const out = await decide(id, { status: 'approved' }); if (!out) return;
+        m.close(); K.toast(`Driver approved${told(out)}`, 5000); await refreshCounts(); show();
       });
+      const why = K.$('#why', m.el); K.bindPicks(why);
+      why.oninput = () => { why.querySelector('.error').textContent = ''; };
+      why.querySelector('[data-back]').onclick = () => { why.hidden = true; K.$('#acts', m.el).classList.remove('hidden'); };
+      why.onsubmit = async (e) => {
+        e.preventDefault(); const note = why.rn.value.trim();
+        if (!note) { why.querySelector('.error').textContent = 'Write the reason, so the driver can fix it.'; why.rn.focus(); return; }
+        const out = await decide(id, { status: 'rejected', note }); if (!out) return;
+        m.close(); K.toast(`Driver rejected${told(out)}`, 5000); await refreshCounts(); show();
+      };
     } catch (e) { m.el.innerHTML = `<p class="error">${K.esc(e.message)}</p>`; }
   }
 
@@ -381,7 +408,7 @@
     f.onsubmit = async (e) => {
       e.preventDefault();
       const data = Object.fromEntries(new FormData(f).entries());
-      try { await K.api('/admin/drivers', data); m.close(); K.toast(`${data.name} added. They can sign in to the Driver app now.`); await refreshCounts(); show(); }
+      try { const out = await K.api('/admin/drivers', data); m.close(); K.toast(`${data.name} added. They can sign in to the Driver app now.${out.samePlate ? ` The same plate is used by ${who(out.samePlate)}.` : ''}`, out.samePlate ? 8000 : undefined); await refreshCounts(); show(); }
       catch (ex) { K.$('#err', m.el).textContent = ex.message; }
     };
   }
@@ -462,7 +489,7 @@
         <div><label for="ppm">Flytte Pass most off one ride (UGX)</label><input id="ppm" type="number" min="0" step="500" value="${(s.pass || {}).maxDiscount ?? 3000}"></div>
         <div><label for="ppe">Sell Flytte Pass</label><select id="ppe"><option value="1" ${(s.pass || {}).enabled !== false ? 'selected' : ''}>Yes</option><option value="0" ${(s.pass || {}).enabled === false ? 'selected' : ''}>No</option></select></div>
         <div><label for="bcl">Credit for new business accounts (UGX, 0 = prepaid)</label><input id="bcl" type="number" min="0" step="10000" value="${(s.business || {}).creditLimit ?? 0}"></div>
-        <div><label for="sp">Support phone</label><input id="sp" type="tel" value="${K.esc(s.supportPhone || '')}" placeholder="Not set: hidden in the apps"></div>
+        <div><label for="sp">Support phone</label><input id="sp" type="tel" value="${K.esc(s.supportPhone || '')}" placeholder="Not set: the company number is used"></div>
       </div>
       <h2 style="margin-top:26px">Dynamic pricing</h2>
       <p class="muted" style="max-width:720px">Like Bolt and Uber, fares rise automatically when an area has more ride requests than free drivers, or when it rains. Increases are gentle, smoothed and capped, and riders always pay the upfront price they accepted. “Fixed boost” above is a manual minimum on top of this.</p>

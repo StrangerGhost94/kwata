@@ -388,7 +388,7 @@
       tidy: (v, el) => (el.dataset.cc ? v : K.prettyPhone(K.e164(v, ccOf(el, o)))),
     }),
     money: ({ min = 0, max = Infinity, msg, optional } = {}) => ({ optional, test: (v) => { const n = K.amount(v); return !Number.isFinite(n) ? (msg || 'Enter an amount, for example 50,000.') : n < min ? `The minimum is ${K.ugx(min)}.` : n > max ? `The maximum is ${K.ugx(max)}.` : ''; } }),
-    plate: { test: (v) => { const p = K.plate(v); return p.length >= 4 && /[A-Z]/.test(p) && /\d/.test(p) ? '' : 'Enter the number plate as it appears on the vehicle, for example UFA 123X.'; }, tidy: K.plate },
+    plate: { test: (v) => { const p = K.plate(v); return p.replace(/[^A-Z]/g, '').length >= 2 && p.replace(/\D/g, '').length >= 3 ? '' : 'Enter the number plate as it appears on the vehicle, for example UFA 123X.'; }, tidy: K.plate },
     password: { test: (v) => (v.length >= 6 ? '' : `Use at least 6 characters${v.length ? ` (${6 - v.length} more)` : ''}.`) },
     email: { test: (v) => (/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v.trim()) ? '' : 'Enter a full email address, for example name@gmail.com.'), tidy: (v) => v.trim() },
   };

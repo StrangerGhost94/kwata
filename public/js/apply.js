@@ -136,22 +136,24 @@
       root.querySelector('#again').onclick = () => docs(root, { onDone, back }); return;
     }
     const d = me.driver, A = about(d.vehicleType === 'car'), kinds = Object.keys(info.kinds), has = (k) => !!info.uploaded[k];
+    const redo = d.status === 'rejected';   // turned down with a reason: fix it and send it again
     const left = kinds.filter((k) => !has(k)), again = (dir2 = 'none') => docs(root, { onDone, back, dir: dir2 });
     const row = (k) => { const a = A[k] || { ic: 'camera', hint: '' }; return `<button type="button" class="doc ${has(k) ? 'done' : ''}" data-doc="${k}"><span class="ic">${taken[k] ? `<img src="${taken[k]}" alt="">` : K.ic(a.ic)}</span>
-        <span class="grow"><span>${K.esc(info.kinds[k])}</span>${has(k) ? '' : `<small>${a.hint}</small>`}</span><span class="st">${has(k) ? `${K.ic('check', 'sm')}<span>Uploaded</span>` : '<span>Upload</span>'}</span></button>`; };
-    const veh = kinds.filter((k) => /^vehicle/.test(k)), papers = kinds.filter((k) => !veh.includes(k) && (k !== 'photo' || !has(k)));
+        <span class="grow"><span>${K.esc(info.kinds[k])}</span>${has(k) ? '' : `<small>${a.hint}</small>`}</span><span class="st">${has(k) && redo && !taken[k] ? '<span class="swap">Replace</span>' : has(k) ? `${K.ic('check', 'sm')}<span>Uploaded</span>` : '<span>Upload</span>'}</span></button>`; };
+    const veh = kinds.filter((k) => /^vehicle/.test(k)), papers = kinds.filter((k) => !veh.includes(k) && (k !== 'photo' || !has(k) || redo));
     const edit = async (n) => {
       const pic = await K.api('/driver/photo').catch(() => ({}));
       form(root, { edit: { user: me.user, driver: d, photo: pic.url }, step: n, back: () => again('back'), onDone });
     };
     page(root, 3, { back, go: edit, dir }, `<h1 tabindex="-1">Documents</h1>
-      <p class="lead">${kinds.length - left.length} of ${kinds.length} uploaded</p>
-      <div class="ap-bar" aria-hidden="true"><i style="width:${Math.round((kinds.length - left.length) / kinds.length * 100)}%"></i></div>
+      ${redo ? `<div class="ap-card ap-why" role="status"><b>Not approved yet</b><p>${K.esc(d.rejectNote || '')}</p><small>Fix this, then send your application again.</small></div>` : ''}
+      ${redo && !left.length ? '' : `<p class="lead">${kinds.length - left.length} of ${kinds.length} uploaded</p>
+      <div class="ap-bar" aria-hidden="true"><i style="width:${Math.round((kinds.length - left.length) / kinds.length * 100)}%"></i></div>`}
       <h2 class="set-h">Identification</h2><div class="ap-list">${papers.map(row).join('')}</div>
       <h2 class="set-h">Vehicle</h2><div class="ap-list">${veh.map(row).join('')}</div>
       <p class="fine"><span data-help></span></p>
       <button type="button" class="ap-out" data-out>Log out</button>
-      <div class="onb-foot"><p class="error" id="err" role="alert"></p><button class="btn btn-primary btn-block btn-lg" id="go">Submit application</button></div>`);
+      <div class="onb-foot"><p class="error" id="err" role="alert"></p><button class="btn btn-primary btn-block btn-lg" id="go">${redo ? 'Send again' : 'Submit application'}</button></div>`);
     const err = root.querySelector('#err');
     K.supportLink('Contact support', '').then((a) => { const h = root.querySelector('[data-help]'); if (h && a) h.innerHTML = 'Need help? ' + a; });
     root.querySelector('[data-out]').onclick = () => K.logout();
@@ -163,8 +165,12 @@
       try { await sendPhoto(k, img); if (b.isConnected) again(); }
       catch (ex) { err.textContent = ex.message; b.disabled = false; st.innerHTML = '<span>Try again</span>'; }
     }; });
-    root.querySelector('#go').onclick = () => {
-      if (!left.length) { onDone(); return; }
+    const send = root.querySelector('#go');
+    send.onclick = async () => {
+      if (!left.length) {
+        if (redo) { loading(send, 'Sending…'); try { await K.api('/driver/application/again', {}); } catch (ex) { err.textContent = ex.message; send.disabled = false; send.textContent = 'Send again'; return; } }
+        onDone(); return;
+      }
       err.textContent = 'Upload the missing photos.';
       left.forEach((k) => root.querySelector(`[data-doc="${k}"]`).classList.add('need'));
       const first = root.querySelector('.doc.need'); first.scrollIntoView({ block: 'center', behavior: K.reduced() ? 'auto' : 'smooth' }); first.focus({ preventScroll: true });
