@@ -1267,22 +1267,20 @@
       const driver = role === 'driver';
       shell(`<form id="f" novalidate class="auth-body phone-first">
         <h1>${driver ? 'Drive with Flytte' : 'Welcome to Flytte'}</h1>
-        <p class="lead">${driver ? 'Sign in, or apply to drive, with your mobile number.' : 'Sign in or create an account with your mobile number.'}</p>
+        <p class="lead">${driver ? 'Enter your number to sign in or sign up.' : 'Sign in or create an account with your mobile number.'}</p>
         <label for="ph" class="sr-only">Mobile number</label>${phoneField('ph', draft.phone)}
         <p class="error" role="alert"></p>
         <button class="btn btn-primary btn-block btn-lg" type="submit" data-label="Continue">Continue</button>
-        <p class="fine" data-fine>We’ll send a one-time code to verify your number.${driver ? ' New drivers are reviewed before their first trip.' : ''}</p>
+        ${driver ? '' : '<p class="fine" data-fine>We’ll send a one-time code to verify your number.</p>'}
         <p class="fine legal">By continuing, you agree to Flytte’s <a href="${K.url('/terms')}" target="_blank" rel="noopener">Terms of Service</a> and <a href="${K.url('/privacy')}" target="_blank" rel="noopener">Privacy Policy</a>.</p>
-        <ul class="auth-why" aria-label="${driver ? 'Why drive with Flytte' : 'Why ride with Flytte'}">
-          ${(driver ? [['cash', 'Keep <span data-keep>most</span> of every fare', 'Cash out to Mobile Money whenever you like'], ['power', 'Drive when you want', 'Go online and offline with one tap'], ['shield', 'Know before you accept', 'See the pickup, the trip and what you’ll earn']]
-            : [['receipt', 'The price before you book', 'And that’s the price you pay'], ['lock', 'A PIN starts every trip', 'Share your live trip, SOS if you need it'], ['wallet', 'Pay your way', 'Cash, Mobile Money, card or Flytte Wallet']])
+        ${driver ? '' : `<ul class="auth-why" aria-label="Why ride with Flytte">
+          ${[['receipt', 'The price before you book', 'And that’s the price you pay'], ['lock', 'A PIN starts every trip', 'Share your live trip, SOS if you need it'], ['wallet', 'Pay your way', 'Cash, Mobile Money, card or Flytte Wallet']]
             .map(([ic, t, sub]) => `<li><span class="aw-ic" aria-hidden="true">${K.ic(ic)}</span><span><b>${t}</b><small>${sub}</small></span></li>`).join('')}
-        </ul>
+        </ul>`}
       </form>`, null);
       const f = root.querySelector('#f');
       const live = K.live(f, { ph: K.rule.phone({ msg: 'Enter your mobile number.' }) });
-      if (driver) K.cfg().then((c) => { const k = root.querySelector('[data-keep]'); if (k && typeof c.commissionPct === 'number') k.textContent = `${100 - c.commissionPct}%`; }).catch(() => {});
-      K.cfg().then((c) => { const t = root.querySelector('[data-fine]'); if (t && !c.smsLogin) t.textContent = `Existing accounts sign in with a password; new accounts are set up in a few steps.${driver ? ' New drivers are reviewed before their first trip.' : ''}`; }).catch(() => {});
+      K.cfg().then((c) => { const t = root.querySelector('[data-fine]'); if (t && !c.smsLogin) t.textContent = `Existing accounts sign in with a password; new accounts are set up in a few steps.`; }).catch(() => {});
       f.onsubmit = async (e) => {
         e.preventDefault();
         const err = f.querySelector('.error'); err.textContent = '';
@@ -1311,15 +1309,15 @@
     const TGI = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M20.7 4.3 3.4 11a.9.9 0 0 0 0 1.7l4.3 1.4 1.7 5.2c.2.6.9.8 1.4.4l2.4-2 4.3 3.2c.5.4 1.3.1 1.4-.5l3-14.1c.2-.8-.5-1.4-1.2-1Zm-3.2 3.4-7.6 6.8-.3 3.1-1.3-4.1 8.6-5.5c.4-.3.8.1.6-.3Z"/></svg>';
     // Where codes can go, in the order they're offered.
     const CH = {
-      whatsapp: { name: 'WhatsApp', on: 'on WhatsApp', icon: WA, cls: 'ch-wa', sub: 'Works on Wi-Fi or mobile data' },
-      telegram: { name: 'Telegram', on: 'in Telegram', icon: TGI, cls: 'ch-tg', sub: 'Delivered in the Telegram app' },
-      sms: { name: 'SMS', on: 'by SMS', icon: SMSI, cls: 'ch-sms', sub: 'Standard text message' },
+      whatsapp: { name: 'WhatsApp', on: 'on WhatsApp', icon: WA, cls: 'ch-wa' },
+      telegram: { name: 'Telegram', on: 'in Telegram', icon: TGI, cls: 'ch-tg' },
+      sms: { name: 'SMS', on: 'by SMS', icon: SMSI, cls: 'ch-sms' },
     };
     const pickChannel = (chans) => new Promise((resolve) => {
       let done = false;
-      const m = K.modal(`<div class="ch-sheet"><h2>Verify your number</h2>
-        <p class="muted">Choose how to receive your 6-digit code for <b>${K.esc(K.prettyPhone(draft.e164))}</b></p>
-        ${Object.keys(CH).filter((k) => chans.includes(k)).map((k) => `<button class="ch-opt ${CH[k].cls}" data-ch="${k}"><span class="ch-ic">${CH[k].icon}</span><span class="grow"><b>${CH[k].name}</b><small>${CH[k].sub}</small></span>${K.ic('chev')}</button>`).join('')}</div>`,
+      const m = K.modal(`<div class="ch-sheet"><h2>Get your code</h2>
+        <p class="muted">${K.esc(K.prettyPhone(draft.e164))}</p>
+        ${Object.keys(CH).filter((k) => chans.includes(k)).map((k) => `<button class="ch-opt ${CH[k].cls}" data-ch="${k}"><span class="ch-ic">${CH[k].icon}</span><span class="grow"><b>${CH[k].name}</b></span>${K.ic('chev')}</button>`).join('')}</div>`,
         { onClose: () => { if (!done) resolve(null); } });
       m.el.querySelectorAll('[data-ch]').forEach((b) => b.onclick = () => { done = true; K.haptic(); m.close(); resolve(b.dataset.ch); });
     });

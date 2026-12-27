@@ -41,7 +41,7 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
     await p.evaluate(() => { document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: '/css/dark.css', id: 'dk' })); document.documentElement.classList.add('theme-dark'); }); await sleep(400); await p.screenshot({ path: `${process.env.SHOTS}/${n}-dark.png` }); await p.evaluate(() => { document.getElementById('dk').remove(); document.documentElement.classList.remove('theme-dark'); }); };
   const text = (s) => p.innerText(s), snap = async (sel, n) => { await p.click(sel); await p.waitForSelector('.cam-shot:not([disabled])'); if (n) ok(!(await p.isVisible('[data-use]')), 'the camera only offers “Use photo” after one is taken'); if (n) await shot(n); await p.click('.cam-shot'); await p.click('[data-use]'); await p.waitForSelector('.cam', { state: 'detached' }); };
   const phone = '075' + num(), signIn = async () => {
-    await p.goto(BASE + '/driver'); await p.waitForSelector('#ph'); await p.waitForSelector('#splash', { state: 'detached' });
+    await p.goto(BASE + '/driver'); await p.waitForSelector('#ph'); await p.waitForSelector('#splash', { state: 'detached' }); await shot('0-first');
     const got = p.waitForResponse((x) => x.url().includes('/auth/otp/send')); await p.fill('#ph', phone); await p.click('#f [type=submit]');
     const ch = await p.waitForSelector('[data-ch="sms"]', { timeout: 3000 }).catch(() => null); if (ch) await ch.click();
     const code = (await (await got).json()).demoCode; await p.waitForSelector('#otp'); await p.fill('#otp', code);
@@ -60,7 +60,7 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   await p.click('#f [type=submit]'); await p.waitForSelector('[data-doc]'); await shot('3-documents');
   const u = await db.one("SELECT id FROM users WHERE name = 'Sarah Nakato'"), have = async () => (await db.query("SELECT kind FROM driver_docs WHERE user_id = $1 UNION SELECT kind FROM driver_changes WHERE driver_id = $1", [u.id])).rows.map((x) => x.kind).sort().join();
   ok(await have() === 'photo' && /1 of 5 uploaded/.test(await text('.lead')), 'the account is made, with the photo from step 1 already in');
-  await p.click('#go'); ok(/Upload the marked/.test(await text('#err')) && (await p.$$('.doc.need')).length === 4, 'it can’t be sent yet: the four left are marked'); await shot('3-missing');
+  await p.click('#go'); ok(/Upload the missing/.test(await text('#err')) && (await p.$$('.doc.need')).length === 4, 'it can’t be sent yet: the four left are marked'); await shot('3-missing');
   await p.click('[data-doc=license]'); await p.waitForSelector('#pf'); await p.click('#pf [type=submit]'); ok(/Add a photo of/.test(await text('#pf .error')) && /permit number/.test(await text('#lc-note')) && /expiry/.test(await text('#ex-note')), 'the permit asks for a photo, the number and the date');
   await p.setInputFiles('#src-lib', { name: 'permit.png', mimeType: 'image/png', buffer: PNG }); await p.waitForSelector('#view img'); await p.fill('#lc', 'DL-778899'); await p.fill('#ex', day(-30)); await p.click('#pf [type=submit]'); ok(/expired/.test(await text('#ex-note')), 'an expired permit is caught before it is sent');
   await p.fill('#ex', day(500)); await shot('3-permit'); await p.click('#pf [type=submit]'); await p.waitForSelector('[data-doc=license].done'); await p.waitForSelector('.overlay', { state: 'detached' });

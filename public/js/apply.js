@@ -3,7 +3,7 @@
   const K = window.K;
   const STEPS = ['Profile', 'Vehicle', 'Documents'];
   const DRAFT = 'flytte_driver_form', KEEP = ['name', 'vehicleType', 'plate', 'vehicleColor', 'vehicleMake', 'momoNumber', 'woman'];
-  const FACE = { guide: 'face', upload: true, title: 'Profile photo', hint: 'Look straight at the camera. No helmet, cap or sunglasses.' };
+  const FACE = { guide: 'face', upload: true, title: 'Profile photo', hint: 'No helmet, cap or sunglasses.' };
   const taken = {};   // photos sent since the app opened, to show next to their name
   const sendPhoto = (kind, image, more) => K.upload('/driver/documents', { kind, image, ...more }).then(() => { taken[kind] = image; });
   const loading = (b, text) => { b.disabled = true; b.innerHTML = `<span class="spin" aria-hidden="true"></span>${text}`; };
@@ -53,12 +53,12 @@
       page(root, 1, { back, dir }, `<form id="f" novalidate class="ap-form">
         <h1 tabindex="-1">Your profile</h1>
         <div class="ap-face"><button type="button" id="face" aria-describedby="face-note">${shown ? `<img src="${shown}" alt="Your profile photo">` : K.ic('user')}<span class="cam-badge">${K.ic('camera')}</span><span class="sr-only">${shown ? 'Take a new photo' : 'Take your photo'}</span></button>
-          <div><b>Profile photo</b><small>Shown to riders on every trip</small></div></div>
+          <div><b>Profile photo</b><small>Riders will see this</small></div></div>
         <p class="fld-note" id="face-note" role="alert"></p>
         <label for="nm">Full name</label><input id="nm" name="name" autocomplete="name" placeholder="As on your National ID" value="${K.esc(v.name)}" required>
         <div class="phone-chip"><span class="flag" aria-hidden="true">${country.flag}</span><span class="num">+${country.cc} ${K.esc(K.prettyPhone(e164).replace(/^\+\d+ /, '').replace(/^0/, ''))}</span>${edit ? '' : '<button type="button" class="link-btn" data-chg>Change</button>'}</div>
         ${edit || draft.phoneToken ? '' : `<label for="pw">Password</label>${K.pwField('pw', 'new-password', 'At least 6 characters')}`}
-        <label class="check-row"><input type="checkbox" name="woman" value="1" ${v.woman ? 'checked' : ''}><span>Woman driver<small>Matches you with riders who request one</small></span></label>
+        <label class="check-row"><input type="checkbox" name="woman" value="1" ${v.woman ? 'checked' : ''}><span>Woman driver<small>For riders who ask for one</small></span></label>
         <div class="onb-foot"><button class="btn btn-primary btn-block btn-lg" type="submit">Continue</button></div></form>`);
       const f = root.querySelector('#f'), note = f.querySelector('#face-note');
       if (f.pw) { f.pw.value = pw; K.bindEyes(f); }
@@ -120,11 +120,11 @@
 
   // ---------- step 3 ----------
   const about = (car) => ({
-    photo: { ic: 'user', hint: 'Your face, unobstructed', cam: FACE },
-    license: { ic: 'card', hint: 'Number, expiry date and photo', sheet: 'Front side, all four corners in frame, text in focus.' },
-    national_id: { ic: 'idcard', hint: 'Front side', sheet: 'Front side, all four corners in frame, text in focus.' },
-    vehicle: { ic: 'camera', hint: 'Full vehicle in frame', cam: { guide: 'plate', upload: true, title: 'Vehicle front', hint: car ? 'Full vehicle in frame, number plate in focus.' : 'Full vehicle in frame.' } },
-    vehicle_back: { ic: 'camera', hint: 'Number plate in focus', cam: { guide: 'plate', upload: true, title: 'Vehicle back', hint: 'Full vehicle in frame, number plate in focus.' } },
+    photo: { ic: 'user', hint: 'Your face', cam: FACE },
+    license: { ic: 'card', hint: 'Number, expiry date and photo', sheet: 'Show the whole front side.' },
+    national_id: { ic: 'idcard', hint: 'Front side', sheet: 'Show the whole front side.' },
+    vehicle: { ic: 'camera', hint: 'Whole vehicle', cam: { guide: 'plate', upload: true, title: 'Vehicle front', hint: car ? 'Show the whole vehicle and number plate.' : 'Show the whole vehicle.' } },
+    vehicle_back: { ic: 'camera', hint: 'With number plate', cam: { guide: 'plate', upload: true, title: 'Vehicle back', hint: 'Show the whole vehicle and number plate.' } },
   });
 
   async function docs(root, { onDone, back, dir = 'fwd' }) {
@@ -148,7 +148,7 @@
       <div class="ap-bar" aria-hidden="true"><i style="width:${Math.round((kinds.length - left.length) / kinds.length * 100)}%"></i></div>
       <h2>Identification</h2>${papers.map(row).join('')}
       <h2>Vehicle</h2>${veh.map(row).join('')}
-      <p class="fine">Progress saves automatically. <span data-help></span></p>
+      <p class="fine"><span data-help></span></p>
       <p class="fine"><button type="button" class="link-btn" data-out>Log out</button></p>
       <div class="onb-foot"><p class="error" id="err" role="alert"></p><button class="btn btn-primary btn-block btn-lg" id="go">Submit application</button></div>`);
     const err = root.querySelector('#err');
@@ -164,7 +164,7 @@
     }; });
     root.querySelector('#go').onclick = () => {
       if (!left.length) { onDone(); return; }
-      err.textContent = 'Upload the marked documents to submit.';
+      err.textContent = 'Upload the missing photos.';
       left.forEach((k) => root.querySelector(`[data-doc="${k}"]`).classList.add('need'));
       const first = root.querySelector('.doc.need'); first.scrollIntoView({ block: 'center', behavior: K.reduced() ? 'auto' : 'smooth' }); first.focus({ preventScroll: true });
     };
@@ -206,12 +206,12 @@
   function sent(root, { user, driver: d, supportPhone, onDone }) {
     const open = () => docs(root, { onDone, back: () => sent(root, { user, driver: d, supportPhone, onDone }) });
     page(root, 4, {}, `<div class="ap-sent"><span class="art" aria-hidden="true">${K.artFor(null, d.vehicleType)}</span>
-      <h1 tabindex="-1">Application submitted</h1><p class="lead">We’re verifying your documents. You can go online once you’re approved.</p></div>
+      <h1 tabindex="-1">Application submitted</h1><p class="lead">You can start driving once you’re approved.</p></div>
       <div class="kv"><span>Name</span><b>${K.esc(user.name)}</b></div>
       <div class="kv"><span>Vehicle</span><b>${K.esc([d.vehicleColor, d.vehicleMake].filter(Boolean).join(' ') || (d.vehicleType === 'car' ? 'Car' : 'Boda boda'))}</b></div>
       <div class="kv"><span>Number plate</span><b>${K.esc(d.plate)}</b></div>
       <div class="kv"><span>Status</span><b><span class="badge warn">Under review</span></b></div>
-      <div class="onb-foot"><button class="btn btn-primary btn-block btn-lg" id="check">Refresh status</button>
+      <div class="onb-foot"><button class="btn btn-primary btn-block btn-lg" id="check">Refresh</button>
       ${supportPhone ? `<a class="btn btn-outline btn-block btn-lg" style="margin-top:8px" href="tel:${K.esc(supportPhone.replace(/\s/g, ''))}">Call driver support</a>` : ''}
       <button class="btn btn-link btn-block" id="docs">Edit application</button>
       <button class="btn btn-link btn-block" id="out" style="color:var(--stop)">Log out</button></div>`);
