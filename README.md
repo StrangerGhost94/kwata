@@ -193,7 +193,7 @@ test/e2e.js          full ride simulation
 
 ## Pricing (how fares work)
 
-Fares are upfront and calibrated to Kampala (about 8–10% below Bolt's published route prices):
+Fares are upfront and calibrated to Kampala. Cars sit about 8–10% below Bolt's published route prices. Bodas are UGX 670 a km (raised from 570 in December 2026), below Faras on the trips compared:
 
 `fare = max(minimum, base + per km × road km + per minute × minutes in traffic) × surge`
 
