@@ -76,6 +76,14 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   ok(d.plate === 'UFA 124X' && d.license_no === 'DL-778899' && d.vehicle_make === 'Bajaj Boxer' && d.momo_number === (await db.one('SELECT phone FROM users WHERE id = $1', [u.id])).phone, 'and corrected, with everything else as it was');
   await p.click('#go'); await p.waitForSelector('#check'); await api(`/admin/drivers/${u.id}/status`, { status: 'approved' }, admin.token);
   await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); ok(await p.waitForSelector('#tabs', { timeout: 20000 }).then(() => true, () => false), 'once approved, the driver app opens by itself');
+  // The first page as installed on an iPhone: the card reaches the bottom, and typing keeps the button in reach.
+  const c2 = await b.newContext({ viewport: { width: 393, height: 805 }, isMobile: true, hasTouch: true, serviceWorkers: 'block' }), q = await c2.newPage(); q.on('pageerror', (e) => errors.push(e.message));
+  await q.addInitScript(() => Object.defineProperty(navigator, 'standalone', { get: () => true }));
+  await q.goto(BASE + '/driver'); await q.waitForSelector('#ph'); await q.waitForSelector('#splash', { state: 'detached' }); await sleep(1500);
+  const at = (s) => q.$eval(s, (e) => e.getBoundingClientRect().bottom);
+  ok(Math.abs(await at('.auth-card') - 805) <= 1 && await at('.legal') < 805 && await at('.auth-hero') > 450, 'installed, the first page fills the screen: tall photo, form at the bottom');
+  await q.tap('#ph'); await sleep(300); ok(await at('.btn-lg') < 440, 'while typing, Continue stays above the keyboard');
+  await q.fill('#ph', '075' + num()); await q.tap('.btn-lg'); ok(await q.waitForSelector('[data-ch], #otp', { timeout: 8000 }).then(() => true, () => false), 'and one tap on it is enough');
   ok(!errors.length, `no page errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
   await b.close(); console.log(failed ? `\n${failed} failed` : '\nAll passed'); process.exit(failed ? 1 : 0);
 })().catch((e) => { console.error('✗', e.message); process.exit(1); });

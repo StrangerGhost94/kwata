@@ -2687,3 +2687,20 @@ body:has(.ap) { background: var(--ios-grouped); }
 .ap-kv { padding: 2px 16px; } .ap-kv .kv b { font-weight: 600; }
 .ap-steps i { background: var(--ios-cell); } .ap-steps li + li::before { background: var(--ios-sep); }
 html.theme-dark .ap { --ios-label2: #AEAEB2; } html.theme-dark .ap .doc .ic, html.theme-dark .ap-row .ic { color: var(--brand); }
+
+/* Installed on a phone, a percentage min-height had nothing to measure against, so the sign-in card stopped halfway. */
+html.standalone #root:has(> .auth2) { display: grid; grid-template-columns: minmax(0, 1fr); }
+.wm-sub, html.launch-dark .sp-mark .wm-sub { color: #fff; font-weight: 600; letter-spacing: .01em; font-size: .4em; margin: .55em 0 0; }
+/* The driver's first page: the whole boda in the photo, the number at the bottom where the thumb is. */
+.auth2.tall .auth-body .error:empty { display: none; }
+.auth2.tall .phone-first .phone-field { margin-top: 4px; }
+@media (max-width: 759px) {
+  .auth2.tall:not(.intro) .auth-hero { height: calc(100vh - 260px - var(--sab)); height: calc(100dvh - 260px - var(--sab)); min-height: 200px; max-height: none; }
+  .auth2.tall .auth-hero img { object-position: 50% 100%; }
+  .auth2.tall .auth-shade { background: linear-gradient(180deg, rgba(4,24,28,.5) 0%, rgba(4,24,28,.12) 45%, rgba(4,24,28,0) 100%); }
+  /* Typing: the photo steps back so the number and the button stay above the keyboard. */
+  @media (pointer: coarse) { .auth2.tall:has(.phone-first:focus-within) .auth-hero { height: 24vh; min-height: 160px; } .auth2.tall:has(.phone-first:focus-within) .auth-hero img { object-position: 50% 48%; } .auth2.tall:has(.phone-first:focus-within) .auth-logo { opacity: 0; } }
+  .auth2.tall:not(.settle) .auth-logo { transition: opacity .15s; }
+}
+@media (max-width: 759px) and (max-height: 720px) { .auth2.tall .auth-hero img { object-position: 50% 74%; } }
+@media (max-width: 759px) and (max-height: 600px) { .auth2.tall .auth-hero img { object-position: 50% 58%; } }
