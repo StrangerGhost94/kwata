@@ -918,7 +918,7 @@
       <p class="small" style="margin:12px 0 6px;font-weight:600">How many people, including you?</p>
       <div class="row" style="gap:8px">${[2, 3, 4].map((n) => `<button class="btn fill ${cur && cur.people === n ? 'btn-primary' : ''}" data-people="${n}" ${n < min ? 'disabled' : ''}>${n}</button>`).join('')}</div>
       <p class="small muted" id="splitInfo" style="margin:10px 0 0">${cur ? `${K.ugx(cur.share)} each · ${cur.paid} of ${cur.people - 1} paid` : ''}</p>
-      <button class="btn btn-primary btn-block btn-lg" id="splitSend" style="margin-top:12px" ${cur ? '' : 'disabled'}>Send the link on WhatsApp</button>
+      <button class="btn btn-primary btn-block btn-lg" id="splitSend" style="margin-top:12px" ${cur ? '' : 'disabled'}>${WA_IC} Send the link on WhatsApp</button>
       <button class="btn btn-block" style="margin-top:8px" id="splitCopy" ${cur ? '' : 'disabled'}>Copy link</button>`);
     let link = cur ? `${K.SITE}/split/${cur.token}` : null, share = cur ? cur.share : 0;
     const text = () => `Let’s split our Flytte ride. Your share is ${K.ugx(share)}. Pay it by Mobile Money here: ${link}`;
@@ -1420,7 +1420,7 @@
 
   // Night-time sharing on the trip screen. Texted by SMS: a quiet line. Not texted (SMS not set up or it
   // failed): "Send your trip to <contact>" with a one-tap WhatsApp send of the same message and live link.
-  const WA_IC = '<svg viewBox="0 0 24 24" aria-hidden="true" width="18" height="18"><path fill="currentColor" d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm0 18.2a8.2 8.2 0 0 1-4.2-1.1l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2Zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.3-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.3.8 3.2.7.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.1-1.2l-.4-.2Z"/></svg>';
+  const WA_IC = K.brandMark('whatsapp');
   function nightCard(t) {
     const n = t.nightShare;
     if (!n) return '';
@@ -2358,7 +2358,7 @@
         <h3 class="set-h">Deliveries today</h3>
         ${live.length ? `<div class="set-card list">${live.map((t) => deliveryRow(t)).join('')}</div>` : '<div class="set-card"><p class="small muted" style="margin:0">No deliveries yet today. Book one above, or share your order link with customers.</p></div>'}
         ${d && d.link ? `<h3 class="set-h">Your order link</h3><div class="set-card"><p class="small" style="margin:0 0 4px"><b>${K.esc(d.link.replace(/^https?:\/\//, ''))}</b></p><p class="tiny muted" style="margin:0 0 10px">Customers open it, say what they ordered and where to bring it. You get the request here.</p>
-            <div class="row" style="gap:8px"><a class="btn btn-sm fill" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(`Order from ${d.name} and get it delivered by Flytte: ${d.link}`)}">${K.ic('msg', 'sm')} WhatsApp</a><button class="btn btn-sm fill" id="copy">Copy link</button></div></div>` : ''}` : '';
+            <div class="row" style="gap:8px"><a class="btn btn-sm fill" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(`Order from ${d.name} and get it delivered by Flytte: ${d.link}`)}">${WA_IC} WhatsApp</a><button class="btn btn-sm fill" id="copy">Copy link</button></div></div>` : ''}` : '';
       if (!d) {
         sp.body.innerHTML = `${merchant ? shopBits : ''}<div class="set-card" style="margin-top:14px"><p style="margin:0"><b>${K.esc(c0.name)}</b></p><p class="small muted" style="margin:4px 0 0">${merchant ? 'You can send deliveries for this shop.' : budgetText(c0)}</p>${!merchant && c0.allowedServices ? `<p class="small muted" style="margin:4px 0 0">Allowed: ${c0.allowedServices.map((x) => svcName(x)).join(', ')}</p>` : ''}${c0.funded === false ? '<p class="small error" style="margin:6px 0 0">The company wallet is empty. Ask your admin to top it up.</p>' : ''}</div>
           ${merchant ? '' : '<p class="small muted" style="margin:14px 2px">To ride on this account, choose it as your payment method when you book.</p><button class="btn btn-primary btn-block" id="usePay">Use for my next ride</button>'}`;
@@ -2483,7 +2483,7 @@
         m.close(); after();
         if (!out.invited) { K.toast(`${K.first(out.name)} added`); return; }
         const inv = K.modal(`<h2>Invite sent to the account</h2><p class="muted">${K.esc(K.prettyPhone(out.phone))} isn’t on Flytte yet. They’ll join ${K.esc(d.name)} as soon as they sign up with this number.</p>
-          <a class="btn btn-primary btn-block btn-lg" target="_blank" rel="noopener" href="${waLink(out.phone, out.text)}">${K.ic('msg', 'sm')} Send the invitation on WhatsApp</a><button class="btn btn-block" style="margin-top:8px" data-close>Done</button>`);
+          <a class="btn btn-primary btn-block btn-lg" target="_blank" rel="noopener" href="${waLink(out.phone, out.text)}">${WA_IC} Send the invitation on WhatsApp</a><button class="btn btn-block" style="margin-top:8px" data-close>Done</button>`);
         inv.el.querySelector('a').addEventListener('click', () => setTimeout(inv.close, 300));
       } catch (e) { K.$('#err', m.el).textContent = e.message; }
     };
@@ -2648,7 +2648,7 @@
         const p = await K.api('/school/plans', { child: K.$('#ch', m.el).value, home, school: sch, days: [...days], morning: K.$('#mo', m.el).value || null, afternoon: K.$('#af', m.el).value || null, contactName: K.$('#cn', m.el).value, contactPhone: K.$('#cp', m.el).value || undefined, payment: pay });
         m.close(); done(p);
         const ok = K.modal(`<div style="text-align:center"><div class="done-ic" aria-hidden="true">${K.ic('check')}</div><h2>${K.esc(p.child)}’s school run is set</h2><p class="muted">Give the school this handover code. The driver must get it from them at the gate.</p><p class="biz-pin big">${K.esc(p.handoverCode)}</p></div>
-          <a class="btn btn-primary btn-block btn-lg" target="_blank" rel="noopener" href="${p.contact && p.contact.phone ? waLink(p.contact.phone, schoolMsg(p)) : 'https://wa.me/?text=' + encodeURIComponent(schoolMsg(p))}">${K.ic('msg', 'sm')} Send it to the school on WhatsApp</a><button class="btn btn-block" style="margin-top:8px" data-close>Done</button>`);
+          <a class="btn btn-primary btn-block btn-lg" target="_blank" rel="noopener" href="${p.contact && p.contact.phone ? waLink(p.contact.phone, schoolMsg(p)) : 'https://wa.me/?text=' + encodeURIComponent(schoolMsg(p))}">${WA_IC} Send it to the school on WhatsApp</a><button class="btn btn-block" style="margin-top:8px" data-close>Done</button>`);
         ok.el.querySelector('a').addEventListener('click', () => setTimeout(ok.close, 300));
       } catch (e) { K.$('#err', m.el).textContent = e.message; btn.disabled = false; }
     };
@@ -3023,7 +3023,7 @@
       <h3 class="set-h">Contact us</h3><div class="set-card list">
         ${row('trip', 'receipt', 'Problem with a trip', 'Open the trip in Activity and tap Get help')}
         ${row('msg', 'msg', 'Write to us', 'Anything else: your account, payments, an idea')}
-        ${S.config.supportPhone ? `<a class="set-row" href="https://wa.me/${K.esc(S.config.supportPhone.replace(/\D/g, ''))}" target="_blank" rel="noopener"><span class="row-ic">${K.ic('msg', 'sm')}</span><span class="grow"><b>WhatsApp us</b><small>${K.esc(S.config.supportPhone)}</small></span>${K.ic('chev', 'sm')}</a>
+        ${S.config.supportPhone ? `<a class="set-row" href="https://wa.me/${K.esc(S.config.supportPhone.replace(/\D/g, ''))}" target="_blank" rel="noopener"><span class="row-ic">${WA_IC}</span><span class="grow"><b>WhatsApp us</b><small>${K.esc(S.config.supportPhone)}</small></span>${K.ic('chev', 'sm')}</a>
         <a class="set-row" href="tel:${K.esc(S.config.supportPhone.replace(/\s/g, ''))}"><span class="row-ic">${K.ic('phone', 'sm')}</span><span class="grow"><b>Call support</b><small>${K.esc(S.config.supportPhone)}</small></span>${K.ic('chev', 'sm')}</a>` : ''}
       </div>`;
     K.$('[data-a="trip"]', sp.body).onclick = () => { sp.close(); openTab('activity'); };

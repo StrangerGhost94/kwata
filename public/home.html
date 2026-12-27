@@ -295,7 +295,8 @@ footer a:not(.logo):hover { text-decoration: underline; text-underline-offset: 5
   addEventListener('appinstalled', function () { hide(365); });
   $('getYes').onclick = function () { if (!ask) return; var e = ask; hide(); e.prompt(); e.userChoice.then(function (r) { hide(r.outcome === 'accepted' ? 365 : 7); }); };
 })();
-// The rider app picks the destination up from here (flytte_q).
+// The rider app picks the destination up from here (flytte_q), and skips its own welcome page.
+try { sessionStorage.setItem('flytte_front', '1'); } catch (x) {}
 document.getElementById('where').onsubmit = function (e) {
   e.preventDefault();
   var q = document.getElementById('dest').value.trim();

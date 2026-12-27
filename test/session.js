@@ -47,7 +47,7 @@ const ok = (c, m) => { console.log(c ? '✓' : '✗', m); if (!c) failed++; };
   const b = await chromium.launch({ executablePath: EXE, args: ['--no-sandbox'] });
   const c = await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, geolocation: { latitude: 0.3136, longitude: 32.5811 }, permissions: ['geolocation'] });
   const p = await c.newPage(); const errs = []; p.on('pageerror', (e) => errs.push(e.message));
-  await p.addInitScript(() => { localStorage.setItem('flytte_install_dismissed_rider', '1'); localStorage.setItem('flytte_opened', String(Date.now())); localStorage.setItem('flytte_alerts_asked', '1'); localStorage.setItem('flytte_onboarded', '1'); });
+  await p.addInitScript(() => { localStorage.setItem('flytte_install_dismissed_rider', '1'); localStorage.setItem('flytte_opened', String(Date.now())); localStorage.setItem('flytte_alerts_asked', '1'); localStorage.setItem('flytte_onboarded', '1'); localStorage.setItem('flytte_welcomed', '1'); });
   await p.goto(BASE + '/rider');
   // sign in through the page so the browser gets the cookie
   await p.evaluate(async (a) => { const r = await K.api('/auth/login', a); K.session.set(r); }, { phone, password: 'secret12' });

@@ -1595,10 +1595,6 @@ html.top-dark .sb-scrim { opacity: 0; }
 .ch-opt .grow { flex: 1; display: flex; flex-direction: column; gap: 2px; }
 .ch-opt b { font-size: var(--fs-body); } .ch-opt small { color: var(--ink-2); font-size: var(--fs-small); }
 .ch-opt > .i { width: 18px; height: 18px; color: var(--ink-2); }
-.ch-ic { flex: none; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; }
-.ch-ic svg { width: 24px; height: 24px; }
-.ch-wa .ch-ic { background: #25D366; color: #fff; }
-.ch-sms .ch-ic { background: #F2F2F5; color: var(--ink); }
 
 /* ---------- Signed-out launch: the photo splash that settles into the sign-in page ----------
    The launch screen shows the sign-in photo full screen with the wordmark in its open sky. When the
@@ -1625,17 +1621,17 @@ html.launch-dark .splash.out { transform: none; filter: none; transition: opacit
 .auth2.intro .auth-logo { top: 26%; transform: translateY(-50%) scale(1.217); }
 .auth2.intro .auth-card { margin-top: 0; }
 .auth2.settle .auth-card { transition: margin-top .7s cubic-bezier(.65,0,.35,1); }
-.auth2.intro .auth-body > *, .auth2.intro .glass-back { opacity: 0; transform: translateY(16px); }
+.auth2.intro .auth-body > *, .auth2.intro .glass-back, .auth2.intro .lang-pick { opacity: 0; transform: translateY(16px); }
 .auth2.settle .auth-hero { transition: height .7s cubic-bezier(.65,0,.35,1), max-height .7s cubic-bezier(.65,0,.35,1); will-change: height; }
 .auth2.settle .auth-shade { transition: background .7s ease; }
 .auth2.settle .auth-logo { transition: top .7s cubic-bezier(.65,0,.35,1), transform .7s cubic-bezier(.65,0,.35,1); will-change: top, transform; }
 
-.auth2.settle .auth-body > *, .auth2.settle .glass-back { transition: opacity .35s ease, transform .5s cubic-bezier(.22,1,.36,1); transition-delay: calc(.26s + var(--i, 0) * .035s); }
+.auth2.settle .auth-body > *, .auth2.settle .glass-back, .auth2.settle .lang-pick { transition: opacity .35s ease, transform .5s cubic-bezier(.22,1,.36,1); transition-delay: calc(.26s + var(--i, 0) * .035s); }
 @media (max-height: 720px) { html.launch-dark .sp-photo img, .auth-hero img { object-position: 50% 48%; } .auth2.intro .auth-logo { transform: translateY(-50%) scale(1.474); } }
 @media (prefers-reduced-motion: reduce) {
   html.launch-dark .sp-photo img, html.launch-dark .sp-mark .wm { animation: none; }
   .auth2.settle .auth-hero, .auth2.settle .auth-logo, .auth2.settle .auth-card, .auth2.settle .auth-shade { transition: none; }
-  .auth2.settle .auth-body > *, .auth2.settle .glass-back { transition: opacity .25s ease; transition-delay: 0s; transform: none; }
+  .auth2.settle .auth-body > *, .auth2.settle .glass-back, .auth2.settle .lang-pick { transition: opacity .25s ease; transition-delay: 0s; transform: none; }
 }
 /* the splash wordmark looks exactly like the sign-in one (white on the photo) and simply fades in */
 html.launch-dark .sp-mark .wm { color: #fff; }
@@ -1646,7 +1642,6 @@ html.launch-dark .sp-mark .wm-tag { color: #E9E9EE; }
 html.launch-dark .sp-mark .wm-k { filter: none; }
 html.launch-dark .sp-mark .wm *, html.launch-dark .sp-mark .wm-k * { animation: none !important; }
 
-.ch-tg .ch-ic { background: #2AABEE; color: #fff; }
 .ch-switch { line-height: 1.6; }
 .ch-switch .link-btn { white-space: nowrap; }
 
@@ -2307,13 +2302,6 @@ html.launch-dark .sp-mark .wm { --mark-1: #F2B544; --mark-2: #F2B544; }
 
 /* Sign-in: three short promises under the form, so the first screen says why Flytte.
    Hidden when the screen is short (small phones, or the keyboard is up). */
-.auth-why { list-style: none; margin: 22px 0 0; padding: 16px 0 0; border-top: 1px solid var(--line); display: grid; gap: 14px; }
-.auth-why li { display: flex; align-items: center; gap: 12px; margin: 0; }
-.auth-why .aw-ic { flex: none; width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: var(--brand-soft); color: var(--accent-ink); }
-.auth-why .aw-ic .i { width: 20px; height: 20px; }
-.auth-why b { display: block; font-size: var(--fs-body); font-weight: 700; color: var(--ink); line-height: 1.25; }
-.auth-why small { display: block; font-size: var(--fs-small); color: var(--ink-2); line-height: 1.3; }
-@media (max-height: 700px) { .auth-why { display: none; } }
 
 /* Brand type: the wordmark's Plus Jakarta Sans also sets screen titles and the big figures
    (prices, balances, earnings), so every screen reads as Flytte. Body text stays Inter. */
@@ -2695,7 +2683,7 @@ html.standalone #root:has(> .auth2) { display: grid; grid-template-columns: minm
 .auth2.tall .auth-body .error:empty { display: none; }
 .auth2.tall .phone-first .phone-field { margin-top: 4px; }
 @media (max-width: 759px) {
-  .auth2.tall:not(.intro) .auth-hero { height: calc(100vh - 260px - var(--sab)); height: calc(100dvh - 260px - var(--sab)); min-height: 200px; max-height: none; }
+  .auth2.tall:not(.intro) .auth-hero { height: calc(100vh - 260px * var(--dt, 1) - var(--sab)); height: calc(100dvh - 260px * var(--dt, 1) - var(--sab)); min-height: 200px; max-height: none; }
   .auth2.tall .auth-hero img { object-position: 50% 100%; }
   .auth2.tall .auth-shade { background: linear-gradient(180deg, rgba(4,24,28,.5) 0%, rgba(4,24,28,.12) 45%, rgba(4,24,28,0) 100%); }
   /* Typing: the photo steps back so the number and the button stay above the keyboard. */
@@ -2776,3 +2764,40 @@ html [data-app="driver"] .sp-photo img, html [data-app="driver"] .auth-hero img 
   html.launch-dark [data-app="driver"] .sp-photo img { object-position: 50% 78%; }
   html.launch-dark [data-app="driver"] .sp-mark, [data-app="driver"] .auth2.intro .auth-logo { top: calc(env(safe-area-inset-top) + 22px); transform: none; font-size: 46px; }
 }
+
+/* ---------- Welcome page and sign-in ---------- */
+.auth2, .onb.loc { --fs-big: calc(26px * var(--dt, 1)); --fs-sub: calc(19px * var(--dt, 1)); --fs-body: calc(16px * var(--dt, 1)); --fs-mid: calc(14px * var(--dt, 1)); --fs-small: calc(13px * var(--dt, 1)); }
+.auth2.welcome .auth-card { flex: none; }
+.auth2.welcome .auth-body h1 { font-size: calc(30px * var(--dt, 1)); line-height: 1.12; margin: 0; }
+.points { list-style: none; margin: 20px 0 24px; padding: 0; display: grid; gap: 18px; }
+.points li { display: flex; align-items: center; gap: 16px; margin: 0; }
+.points li > .i { flex: none; width: 30px; height: 30px; color: var(--accent-ink); stroke-width: 1.7; }
+.points b { display: block; font-size: var(--fs-body); font-weight: 650; line-height: 1.3; }
+.points small { display: block; font-size: var(--fs-mid); color: var(--ink-2); line-height: 1.35; }
+.welcome .go { position: sticky; bottom: 0; background: var(--bg); padding: 4px 0 calc(18px + var(--sab)); margin-bottom: calc(-18px - var(--sab)); }
+.welcome .go .btn, .phone-first > .btn, .onb.loc .btn { min-height: 54px; height: auto; font-size: var(--fs-body); }
+@media (max-width: 759px) {
+  .auth2.welcome:not(.intro) .auth-hero { height: calc(100vh - var(--card, 380px) + 28px); height: calc(100dvh - var(--card, 380px) + 28px); min-height: 190px; max-height: none; }
+  .auth2.welcome .auth-hero img { object-position: 50% 62%; }
+  /* Little room for the photo: keep the helmets below the logo. */
+  .auth2.welcome.snug .auth-hero img { object-position: 50% 50%; } .auth2.welcome.tight .auth-hero img { object-position: 50% 38%; }
+  [data-app="driver"] .auth2.welcome.snug .auth-hero img { object-position: 50% 32%; } [data-app="driver"] .auth2.welcome.tight .auth-hero img { object-position: 50% 14%; }
+}
+.lang-pick { position: absolute; z-index: 2; right: 12px; top: calc(env(safe-area-inset-top) + 10px); height: 44px; min-width: 44px; padding: 0 8px; margin: 0; display: flex; align-items: center; justify-content: center; gap: 6px; color: #fff; font-size: var(--fs-mid); font-weight: 600; cursor: pointer; text-shadow: 0 1px 6px rgba(0,0,0,.45); }
+.lang-pick .i { width: 22px; height: 22px; }
+.lang-pick select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; border: 0; padding: 0; font-size: var(--fs-body); cursor: pointer; -webkit-appearance: none; appearance: none; }
+.lang-pick select option { color: #111; }
+.lang-pick:focus-within { outline: 2px solid #fff; outline-offset: -4px; border-radius: 14px; }
+@media (max-width: 759px) { .lang-pick span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
+.onb.loc { text-align: center; }
+.onb.loc .loc-ic { margin: 18vh auto 22px; color: var(--accent-ink); } .onb.loc .loc-ic .i { width: 64px; height: 64px; stroke-width: 1.5; }
+.onb.loc h1 { text-wrap: balance; font-size: calc(28px * var(--dt, 1)); line-height: 1.15; margin-bottom: 10px; } .onb.loc .lead { max-width: 32ch; margin: 0 auto; }
+/* Other companies' icons, as they look on a phone's home screen. */
+.brand-ic { flex: none; width: 44px; height: 44px; border-radius: 11px; display: grid; place-items: center; color: #fff; }
+.brand-ic svg { width: 27px; height: 27px; fill: currentColor; }
+.brand-ic.b-whatsapp { background: #25D366; } .brand-ic.b-telegram { background: linear-gradient(180deg, #37AEE2, #1E96C8); } .brand-ic.b-sms { background: linear-gradient(180deg, #5BF675, #0CBD2A); }
+.brand-ic.b-telegram svg { width: 48px; height: 48px; }
+.i.brand-mark { fill: currentColor; stroke: none; width: 18px; height: 18px; }
+@media (min-width: 760px) { .welcome .go { position: static; padding-bottom: 0; margin-bottom: 0; } }
+.auth2 .phone-first .phone-field input, .auth2 .phone-first .phone-field .cc { font-size: calc(19px * min(var(--dt, 1), 1.2)); }
+@media (max-width: 759px) { html.big-text .auth2.tall:not(:focus-within) .auth-hero img { object-position: 50% 50%; } html.big-text [data-app="driver"] .auth2.tall:not(:focus-within):not(:has(.phone-first:focus-within)) .auth-hero img { object-position: 50% 20%; } }

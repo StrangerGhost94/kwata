@@ -20,7 +20,7 @@ const api = async (p, body, token) => { const r = await fetch(BASE + '/api' + p,
   const open = async (url, sess) => {
     const c = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: process.env.SHOTS ? 2 : 1, permissions: ['camera', 'geolocation', 'clipboard-read', 'clipboard-write'], geolocation: { latitude: 0.3136, longitude: 32.5811 }, serviceWorkers: 'block' }), p = await c.newPage();
     p.setDefaultTimeout(10000); p.on('pageerror', (e) => errors.push(e.message));
-    await p.addInitScript((s) => { localStorage.setItem('flytte_opened', String(Date.now())); for (const k of ['onboarded', 'loc_asked', 'alerts_asked', 'install_dismissed', 'install_dismissed_rider', 'install_dismissed_driver']) localStorage.setItem('flytte_' + k, '1'); if (s) localStorage.setItem('flytte_rider', s); }, sess ? JSON.stringify(sess) : null);
+    await p.addInitScript((s) => { localStorage.setItem('flytte_opened', String(Date.now())); for (const k of ['welcomed', 'onboarded', 'loc_asked', 'alerts_asked', 'install_dismissed', 'install_dismissed_rider', 'install_dismissed_driver']) localStorage.setItem('flytte_' + k, '1'); if (s) localStorage.setItem('flytte_rider', s); }, sess ? JSON.stringify(sess) : null);
     await p.goto(BASE + url); return p;
   };
   const shot = async (p, n) => {

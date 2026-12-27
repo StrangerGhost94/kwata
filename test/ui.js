@@ -25,7 +25,7 @@ const api = async (path, body, token) => {
   const p = await c.newPage();
   p.on('pageerror', (e) => errors.push(e.message));
   await p.addInitScript((s) => {
-    localStorage.setItem('flytte_rider', s); localStorage.setItem('flytte_onboarded', '1'); localStorage.setItem('flytte_loc_asked', '1'); localStorage.setItem('flytte_install_dismissed', '1');
+    localStorage.setItem('flytte_rider', s); localStorage.setItem('flytte_onboarded', '1'); localStorage.setItem('flytte_welcomed', '1'); localStorage.setItem('flytte_loc_asked', '1'); localStorage.setItem('flytte_install_dismissed', '1');
     // Simulate "permission denied" the way phones report it.
     navigator.geolocation.getCurrentPosition = (ok, fail) => setTimeout(() => fail({ code: 1, message: 'denied' }), 50);
   }, JSON.stringify(user));
@@ -88,8 +88,8 @@ const api = async (path, body, token) => {
   // ---- 5. Sign-in: phone number first, no Google button
   const c2 = await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const p2 = await c2.newPage(); p2.on('pageerror', (e) => errors.push(e.message));
-  await p2.goto(BASE + '/rider'); await p2.waitForSelector('.phone-first #ph', { timeout: 15000 });
-  ok(!(await p2.$('.onboard, #go, #li')) && /Continue/.test(await p2.textContent('.phone-first button[type=submit]')), 'a first-time rider opens straight on the phone screen (no Get Started / Log In page)');
+  await p2.goto(BASE + '/rider'); await p2.waitForSelector('#splash', { state: 'detached', timeout: 15000 }); await p2.click('#hello'); await p2.waitForSelector('.phone-first #ph', { timeout: 15000 });
+  ok(!(await p2.$('.onboard, #go, #li')) && /Continue/.test(await p2.textContent('.phone-first button[type=submit]')), 'after the welcome page, a first-time rider gets the phone screen (no Get Started / Log In choice)');
   ok(!(await p2.$('[data-google]')) && !(await p2.$('.phone-first #pw')), 'sign-in starts with just the phone number (no Google, no password yet)');
   await p2.fill('#ph', '12345'); await p2.click('button[type=submit]');
   ok(/too short/.test(await p2.textContent('#ph-note')), 'phone step checks the number before sending');
@@ -112,7 +112,7 @@ const api = async (path, body, token) => {
   // new number: code, then name only
   const c2b = await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const p2b = await c2b.newPage(); p2b.on('pageerror', (e) => errors.push(e.message));
-  await p2b.addInitScript(() => { localStorage.setItem('flytte_onboarded', '1'); });
+  await p2b.addInitScript(() => { localStorage.setItem('flytte_onboarded', '1'); localStorage.setItem('flytte_welcomed', '1'); });
   let code2 = null; p2b.on('response', async (r) => { if (r.url().endsWith('/api/auth/otp/send')) { try { code2 = (await r.json()).demoCode; } catch {} } });
   await p2b.goto(BASE + '/rider'); await p2b.waitForSelector('.phone-first #ph', { timeout: 15000 });
   await p2b.fill('#ph', '0759' + String(Date.now()).slice(-6)); await p2b.click('button[type=submit]');
@@ -128,7 +128,7 @@ const api = async (path, body, token) => {
   // country picker
   const c2c = await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const p2c = await c2c.newPage(); p2c.on('pageerror', (e) => errors.push(e.message));
-  await p2c.addInitScript(() => { localStorage.setItem('flytte_onboarded', '1'); });
+  await p2c.addInitScript(() => { localStorage.setItem('flytte_onboarded', '1'); localStorage.setItem('flytte_welcomed', '1'); });
   await p2c.goto(BASE + '/rider'); await p2c.waitForSelector('.phone-first #ph', { timeout: 15000 });
   ok((await p2c.$$eval('.cc-pick option', (o) => o.map((x) => x.value))).join() === 'UG,KE,TZ,RW', 'country picker offers Uganda, Kenya, Tanzania and Rwanda');
   await p2c.selectOption('.cc-pick', 'KE');
@@ -148,7 +148,7 @@ const api = async (path, body, token) => {
   // ---- 6. Second open is served from the phone; offline reopen still shows the app
   const c3 = await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, serviceWorkers: 'allow' });
   const p3 = await c3.newPage(); p3.on('pageerror', (e) => errors.push(e.message));
-  await p3.addInitScript((s) => { localStorage.setItem('flytte_rider', s); localStorage.setItem('flytte_onboarded', '1'); localStorage.setItem('flytte_loc_asked', '1');
+  await p3.addInitScript((s) => { localStorage.setItem('flytte_rider', s); localStorage.setItem('flytte_onboarded', '1'); localStorage.setItem('flytte_welcomed', '1'); localStorage.setItem('flytte_loc_asked', '1');
     navigator.geolocation.getCurrentPosition = (ok, fail) => setTimeout(() => fail({ code: 1 }), 50); }, JSON.stringify(user));
   await p3.goto(BASE + '/rider'); await p3.waitForSelector('#whereBtn', { timeout: 20000 });
   await p3.evaluate(() => navigator.serviceWorker.ready); await p3.waitForTimeout(800);

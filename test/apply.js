@@ -36,7 +36,7 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   // ---- the screens
   const b = await chromium.launch({ executablePath: EXE, args: ['--no-sandbox', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] }), errors = [];
   const c = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, serviceWorkers: 'block', permissions: ['camera'] }), p = await c.newPage(); p.setDefaultTimeout(15000); p.on('pageerror', (e) => errors.push(e.message));
-  await p.addInitScript(() => { localStorage.setItem('flytte_opened', String(Date.now())); for (const k of ['onboarded', 'install_dismissed', 'install_dismissed_driver']) localStorage.setItem('flytte_' + k, '1'); });
+  await p.addInitScript(() => { localStorage.setItem('flytte_opened', String(Date.now())); for (const k of ['welcomed', 'onboarded', 'install_dismissed', 'install_dismissed_driver']) localStorage.setItem('flytte_' + k, '1'); });
   const shot = async (n) => { if (!process.env.SHOTS) return; await sleep(600); await p.screenshot({ path: `${process.env.SHOTS}/${n}.png` });
     await p.evaluate(() => { document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: '/css/dark.css', id: 'dk' })); document.documentElement.classList.add('theme-dark'); }); await sleep(400); await p.screenshot({ path: `${process.env.SHOTS}/${n}-dark.png` }); await p.evaluate(() => { document.getElementById('dk').remove(); document.documentElement.classList.remove('theme-dark'); }); };
   const text = (s) => p.innerText(s), snap = async (sel, n) => { await p.click(sel); await p.waitForSelector('.cam-shot:not([disabled])'); if (n) ok(!(await p.isVisible('[data-use]')), 'the camera only offers “Use photo” after one is taken'); if (n) await shot(n); await p.click('.cam-shot'); await p.click('[data-use]'); await p.waitForSelector('.cam', { state: 'detached' }); };
@@ -78,7 +78,7 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); ok(await p.waitForSelector('#tabs', { timeout: 20000 }).then(() => true, () => false), 'once approved, the driver app opens by itself');
   // The first page as installed on an iPhone: the card reaches the bottom, and typing keeps the button in reach.
   const c2 = await b.newContext({ viewport: { width: 393, height: 805 }, isMobile: true, hasTouch: true, serviceWorkers: 'block' }), q = await c2.newPage(); q.on('pageerror', (e) => errors.push(e.message));
-  await q.addInitScript(() => Object.defineProperty(navigator, 'standalone', { get: () => true }));
+  await q.addInitScript(() => localStorage.setItem('flytte_welcomed', '1')); await q.addInitScript(() => Object.defineProperty(navigator, 'standalone', { get: () => true }));
   await q.goto(BASE + '/driver'); await q.waitForSelector('#ph'); await q.waitForSelector('#splash', { state: 'detached' }); await sleep(1500);
   const at = (s) => q.$eval(s, (e) => e.getBoundingClientRect().bottom);
   ok(Math.abs(await at('.auth-card') - 805) <= 1 && await at('.legal') < 805 && await at('.auth-hero') > 450, 'installed, the first page fills the screen: tall photo, form at the bottom');

@@ -84,7 +84,7 @@ const VALUES = { tel: '0772 123 456', number: '5000', email: 'someone@example.co
     p.on('response', (r) => { if (r.url().startsWith(BASE) && r.status() >= 500 && r.status() !== 503) say(`${r.status()} from ${r.request().method()} ${r.url().slice(BASE.length)}`); if (r.status() === 404 && r.url().startsWith(BASE)) say(`404 from ${r.request().method()} ${r.url().slice(BASE.length)}`); });
     p.on('dialog', (d) => d.accept(d.type() === 'prompt' ? 'Testing the console' : undefined).catch(() => {}));
     c.on('page', (n) => { if (n !== p) n.close().catch(() => {}); });
-    if (sess) await p.addInitScript(([s, a]) => { localStorage.setItem('flytte_opened', String(Date.now())); for (const k of ['onboarded', 'loc_asked', 'install_dismissed', 'install_dismissed_' + a]) localStorage.setItem('flytte_' + k, '1'); if (!localStorage.getItem('flytte_' + a)) { localStorage.setItem('flytte_' + a, s); } sessionStorage.setItem('flytte_' + a, s); }, [JSON.stringify(sess), key]);
+    if (sess) await p.addInitScript(([s, a]) => { localStorage.setItem('flytte_opened', String(Date.now())); for (const k of ['welcomed', 'onboarded', 'loc_asked', 'install_dismissed', 'install_dismissed_' + a]) localStorage.setItem('flytte_' + k, '1'); if (!localStorage.getItem('flytte_' + a)) { localStorage.setItem('flytte_' + a, s); } sessionStorage.setItem('flytte_' + a, s); }, [JSON.stringify(sess), key]);
     await p.goto(BASE + start); await sleep(3500);
     let stuck = 0, traps = 0;
     for (let n = 0; n < steps; n++) {
@@ -123,7 +123,7 @@ const VALUES = { tel: '0772 123 456', number: '5000', email: 'someone@example.co
   {
     const c = await b.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block', permissions: ['geolocation'], geolocation: { latitude: A.lat, longitude: A.lng } }), p = await c.newPage(), bad = [];
     await c.route((u) => u.origin !== BASE, (r) => r.abort()); p.on('pageerror', (e) => bad.push(e.message));
-    await p.addInitScript((s) => { localStorage.setItem('flytte_opened', String(Date.now())); for (const k of ['onboarded', 'loc_asked', 'install_dismissed', 'install_dismissed_rider']) localStorage.setItem('flytte_' + k, '1'); localStorage.setItem('flytte_rider', s); }, JSON.stringify(busy));
+    await p.addInitScript((s) => { localStorage.setItem('flytte_opened', String(Date.now())); for (const k of ['welcomed', 'onboarded', 'loc_asked', 'install_dismissed', 'install_dismissed_rider']) localStorage.setItem('flytte_' + k, '1'); localStorage.setItem('flytte_rider', s); }, JSON.stringify(busy));
     await p.goto(BASE + '/rider'); await p.waitForSelector('#spotBtn', { timeout: 20000 }); await sleep(1500);
     await p.evaluate(() => { const go = () => document.querySelector('#spotBtn').click(), shut = () => [...document.querySelectorAll('#spotPage [data-x]')].pop().click(); go(); go(); shut(); go(); });
     await sleep(1500);

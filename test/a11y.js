@@ -21,7 +21,7 @@ const call = async (p, b) => (await fetch(BASE + '/api' + p, { method: b ? 'POST
   const scan = async (name, url, sess, app, after) => {
     await Promise.all(['light', 'dark'].map(async (theme) => {   // side by side: most of the time is waiting for pages to settle
       const c = await b.newContext({ viewport: { width: 390, height: 844 }, geolocation: { latitude: 0.3136, longitude: 32.5811 }, permissions: ['geolocation'] });
-      await c.addInitScript(([s, app, theme]) => { localStorage.setItem('flytte_opened', String(Date.now())); localStorage.setItem('flytte_onboarded', '1'); localStorage.setItem('flytte_loc_asked', '1'); localStorage.setItem('flytte_theme', theme); localStorage.setItem('flytte_install_dismissed', '1'); localStorage.setItem('flytte_install_dismissed_' + app, '1'); if (s) localStorage.setItem('flytte_' + app, s); }, [sess ? JSON.stringify(sess) : null, app, theme]);
+      await c.addInitScript(([s, app, theme]) => { localStorage.setItem('flytte_opened', String(Date.now())); localStorage.setItem('flytte_onboarded', '1'); localStorage.setItem('flytte_welcomed', '1'); localStorage.setItem('flytte_loc_asked', '1'); localStorage.setItem('flytte_theme', theme); localStorage.setItem('flytte_install_dismissed', '1'); localStorage.setItem('flytte_install_dismissed_' + app, '1'); if (s) localStorage.setItem('flytte_' + app, s); }, [sess ? JSON.stringify(sess) : null, app, theme]);
       const p = await c.newPage();
       await p.goto(BASE + url); await sleep(4500);
       if (after) { try { await after(p); } catch (e) { console.log('✗ could not open', name, e.message); failed++; } await sleep(1500); }

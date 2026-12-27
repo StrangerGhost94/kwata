@@ -72,6 +72,7 @@
 
   // ---------- icons ----------
   const P = {
+    globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.6 3.8 5.6 3.8 9s-1.2 6.4-3.8 9c-2.6-2.6-3.8-5.6-3.8-9S9.400 5.600 12 3Z"/>',
     search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
     back: '<path d="m15 5-7 7 7 7"/>',
     ret: '<path d="M19 12H5M12 19l-7-7 7-7"/>',
@@ -131,6 +132,24 @@
   };
   K.ic = (name, cls = '') => `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true">${name === 'star' && cls.includes('fill') ? P.star : P[name] || ''}</svg>`;
   K.starSvg = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2.5 2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4l-5.9 3.1 1.2-6.5L2.5 9.4l6.6-.9z"/></svg>';
+
+  // Other companies' own marks (WhatsApp, Telegram), and the green speech bubble people know as text messages.
+  // K.brandMark is the bare mark, in the text colour; K.brandIcon is the coloured icon, as on a phone's home screen.
+  const MARK = {
+    whatsapp: '<path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413Z"/>',
+    telegram: '<path d="M16.906 7.224c.1-.002.321.023.465.14a.506.506 0 0 1 .171.325c.016.093.036.306.02.472-.18 1.898-.962 6.502-1.36 8.627-.168.9-.499 1.201-.82 1.23-.696.065-1.225-.46-1.9-.902-1.056-.693-1.653-1.124-2.678-1.8-1.185-.78-.417-1.21.258-1.91.177-.184 3.247-2.977 3.307-3.23.007-.032.014-.15-.056-.212s-.174-.041-.249-.024c-.106.024-1.793 1.14-5.061 3.345-.48.33-.913.49-1.302.48-.428-.008-1.252-.241-1.865-.44-.752-.245-1.349-.374-1.297-.789.027-.216.325-.437.893-.663 3.498-1.524 5.83-2.529 6.998-3.014 3.332-1.386 4.025-1.627 4.476-1.635z"/>',
+    sms: '<path d="M12 3.6c5.4 0 9.8 3.5 9.8 7.9s-4.4 7.9-9.8 7.9c-1 0-1.9-.1-2.8-.3-1.1.9-2.6 1.5-4.3 1.6.9-.8 1.5-1.8 1.7-2.8-2.7-1.4-4.4-3.7-4.4-6.4 0-4.4 4.4-7.9 9.8-7.9Z"/>',
+  };
+  // The sign-in pages follow the iPhone's text size setting (17px is Apple's standard body size).
+  try {
+    if (window.CSS && CSS.supports('font', '-apple-system-body')) {
+      const t = document.createElement('span'); t.style.cssText = 'font:-apple-system-body;position:absolute;visibility:hidden'; document.documentElement.appendChild(t);
+      const k = parseFloat(getComputedStyle(t).fontSize) / 17; t.remove();
+      if (k > 1.02) { document.documentElement.style.setProperty('--dt', Math.min(k, 1.6).toFixed(2)); document.documentElement.classList.toggle('big-text', k > 1.25); }
+    }
+  } catch {}
+  K.brandMark = (name) => `<svg class="i brand-mark" viewBox="0 0 24 24" aria-hidden="true">${MARK[name]}</svg>`;
+  K.brandIcon = (name) => `<span class="brand-ic b-${name}" aria-hidden="true"><svg viewBox="0 0 24 24">${MARK[name]}</svg></span>`;
 
   // ---------- vehicle art ----------
   // Flytte's own vehicle illustrations: one side-on style, graphite/silver with a single gold accent.
@@ -1190,16 +1209,20 @@
     K.ready();
     // Auth layout: photo header with the logo, white card that slides up with the form.
     const pic = role === 'driver' ? 'driver' : 'launch';   // drivers have their own photo
-    const shell = (inner, back, tall) => {
+    // Language, before anyone has an account: the phone's own picker, behind a small button on the photo.
+    const langPick = () => `<label class="lang-pick" data-no-tr>${K.ic('globe')}<span aria-hidden="true">${{ en: 'English', lg: 'Luganda', sw: 'Kiswahili' }[K.lang()]}</span>
+      <select data-lang-pick aria-label="Language">${[['en', 'English'], ['lg', 'Luganda'], ['sw', 'Kiswahili']].map(([k, n]) => `<option value="${k}"${K.lang() === k ? ' selected' : ''}>${n}</option>`).join('')}</select></label>`;
+    const shell = (inner, back, cls = '', lang = false) => {
       // The very first screen arrives from the launch photo, so it doesn't also slide in.
       const first = !!document.querySelector('#splash:not(.out)');
-      root.innerHTML = `<div class="auth2 ${tall ? 'tall ' : ''}${first ? '' : dir === 'back' ? 'nav-back' : 'nav-fwd'}">
+      root.innerHTML = `<div class="auth2 ${cls ? cls + ' ' : ''}${first ? '' : dir === 'back' ? 'nav-back' : 'nav-fwd'}">
         <div class="auth-hero"><img src="/img/${pic}.webp" srcset="/img/${pic}-960.webp 960w, /img/${pic}.webp 1440w" sizes="max(100vw, 56.25vh)" alt="" decoding="async"><div class="auth-shade"></div>
-          ${back ? `<button class="glass-back" data-back aria-label="Back">${K.ic('back')}</button>` : ''}
+          ${back ? `<button class="glass-back" data-back aria-label="Back">${K.ic('back')}</button>` : ''}${lang ? langPick() : ''}
           <div class="auth-logo">${K.wordmark(role === 'driver')}</div></div>
         <div class="auth-card">${inner}</div></div>`;
       dir = 'fwd';
       const b = root.querySelector('[data-back]'); if (b) b.onclick = () => { dir = 'back'; back(); };
+      const lp = root.querySelector('[data-lang-pick]'); if (lp) lp.onchange = () => K.setLang(lp.value);
       K.bindEyes(root);
       fillKeep(root);
       // Only jump into the first box on computers. On phones it opened the keyboard and
@@ -1262,26 +1285,41 @@
     // New drivers: the steps live in apply.js, fetched when needed.
     const driverForm = async () => { await K.loadApply(); K.apply.form(root, { draft, back: () => { dir = 'back'; phoneStep(); }, onDone: () => onDone() }); };
 
-    // The first screen for riders and drivers: just the mobile number, then a one-time code
-    // (on WhatsApp or by SMS). Existing numbers sign straight in; new numbers set up an account.
+    // The very first time: what Flytte is, in three points, and one button. People who have been here before,
+    // or who come from the front page of flytte.co, start at their number instead.
+    const SEEN = 'flytte_welcomed';
+    const isNew = () => { try { return !(localStorage.getItem(SEEN) || localStorage.getItem(KEY + '_out') || sessionStorage.getItem('flytte_front')); } catch { return false; } };
+    let welcomed = false;   // seen just now, so the number page can go back to it
+    function welcomeStep() {
+      welcomed = true;
+      const points = role === 'driver'
+        ? [['wallet', '<b data-keep="Keep">You keep most of every fare</b>', 'See what you’ll earn before you accept'], ['momo', '<b>Cash out to Mobile Money</b>', 'Straight to your phone number'], ['receipt', '<b>What you’ll need</b>', 'Driving permit, National ID and photos of your vehicle']]
+        : [['receipt', '<b>The price before you book</b>', 'And that’s the price you pay'], ['lock', '<b>A PIN starts every trip</b>', 'Share your live trip, SOS if you need it'], ['wallet', '<b>Pay your way</b>', 'Cash, Mobile Money, card or Flytte Wallet']];
+      shell(`<div class="auth-body">
+        <h1>${role === 'driver' ? 'Drive with Flytte' : 'Welcome to Flytte'}</h1>
+        <ul class="points">${points.map(([ic, t, sub]) => `<li>${K.ic(ic)}<span>${t}<small>${sub}</small></span></li>`).join('')}</ul>
+        <div class="go"><button class="btn btn-primary btn-block btn-lg" id="hello">Continue</button></div></div>`, null, 'welcome', true);
+      // The photo takes whatever room the words leave, on any phone and at any text size.
+      const page = root.querySelector('.auth2'), card = root.querySelector('.auth-card');
+      const fit = () => { const room = innerHeight - card.offsetHeight; page.style.setProperty('--card', card.offsetHeight + 'px'); page.classList.toggle('snug', room < 370); page.classList.toggle('tight', room < 270); };
+      fit(); if ('ResizeObserver' in window) new ResizeObserver(fit).observe(card);
+      root.querySelector('#hello').onclick = () => { try { localStorage.setItem(SEEN, '1'); } catch {} K.haptic(); phoneStep(); const i = root.querySelector('#ph'); if (i) i.focus({ preventScroll: true }); };
+    }
+
+    // Just the mobile number, then a one-time code (on WhatsApp, Telegram or by SMS).
+    // Existing numbers sign straight in; new numbers set up an account.
     function phoneStep() {
       const driver = role === 'driver';
       shell(`<form id="f" novalidate class="auth-body phone-first">
-        <h1>${driver ? 'Drive with Flytte' : 'Welcome to Flytte'}</h1>
-        <p class="lead">${driver ? 'Enter your number to sign in or sign up.' : 'Sign in or create an account with your mobile number.'}</p>
+        <h1>Your mobile number</h1>
+        <p class="lead">Enter your number to sign in or sign up.</p>
         <label for="ph" class="sr-only">Mobile number</label>${phoneField('ph', draft.phone)}
         <p class="error" role="alert"></p>
         <button class="btn btn-primary btn-block btn-lg" type="submit" data-label="Continue">Continue</button>
-        ${driver ? '' : '<p class="fine" data-fine>We’ll send a one-time code to verify your number.</p>'}
         <p class="fine legal">By continuing, you agree to Flytte’s <a href="${K.url('/terms')}" target="_blank" rel="noopener">Terms of Service</a> and <a href="${K.url('/privacy')}" target="_blank" rel="noopener">Privacy Policy</a>.</p>
-        ${driver ? '' : `<ul class="auth-why" aria-label="Why ride with Flytte">
-          ${[['receipt', 'The price before you book', 'And that’s the price you pay'], ['lock', 'A PIN starts every trip', 'Share your live trip, SOS if you need it'], ['wallet', 'Pay your way', 'Cash, Mobile Money, card or Flytte Wallet']]
-            .map(([ic, t, sub]) => `<li><span class="aw-ic" aria-hidden="true">${K.ic(ic)}</span><span><b>${t}</b><small>${sub}</small></span></li>`).join('')}
-        </ul>`}
-      </form>`, null, driver);
+      </form>`, welcomed ? welcomeStep : null, 'tall', true);
       const f = root.querySelector('#f');
       const live = K.live(f, { ph: K.rule.phone({ msg: 'Enter your mobile number.' }) });
-      K.cfg().then((c) => { const t = root.querySelector('[data-fine]'); if (t && !c.smsLogin) t.textContent = `Existing accounts sign in with a password; new accounts are set up in a few steps.`; }).catch(() => {});
       f.onsubmit = async (e) => {
         e.preventDefault();
         const err = f.querySelector('.error'); err.textContent = '';
@@ -1305,20 +1343,17 @@
     }
 
     // Where should the code go? WhatsApp or SMS, asked each time (like Faras / Bolt).
-    const WA = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm0 18.2a8.2 8.2 0 0 1-4.2-1.1l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2Zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.3-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.3.8 3.2.7.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.1-1.2l-.4-.2Z"/></svg>';
-    const SMSI = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M4 5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9l-4 3v-3H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Z"/><path stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M8 11h.01M12 11h.01M16 11h.01"/></svg>';
-    const TGI = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M20.7 4.3 3.4 11a.9.9 0 0 0 0 1.7l4.3 1.4 1.7 5.2c.2.6.9.8 1.4.4l2.4-2 4.3 3.2c.5.4 1.3.1 1.4-.5l3-14.1c.2-.8-.5-1.4-1.2-1Zm-3.2 3.4-7.6 6.8-.3 3.1-1.3-4.1 8.6-5.5c.4-.3.8.1.6-.3Z"/></svg>';
     // Where codes can go, in the order they're offered.
     const CH = {
-      whatsapp: { name: 'WhatsApp', on: 'on WhatsApp', icon: WA, cls: 'ch-wa' },
-      telegram: { name: 'Telegram', on: 'in Telegram', icon: TGI, cls: 'ch-tg' },
-      sms: { name: 'SMS', on: 'by SMS', icon: SMSI, cls: 'ch-sms' },
+      whatsapp: { name: 'WhatsApp', on: 'on WhatsApp' },
+      telegram: { name: 'Telegram', on: 'in Telegram' },
+      sms: { name: 'SMS', on: 'by SMS' },
     };
     const pickChannel = (chans) => new Promise((resolve) => {
       let done = false;
       const m = K.modal(`<div class="ch-sheet"><h2>Get your code</h2>
         <p class="muted">${K.esc(K.prettyPhone(draft.e164))}</p>
-        ${Object.keys(CH).filter((k) => chans.includes(k)).map((k) => `<button class="ch-opt ${CH[k].cls}" data-ch="${k}"><span class="ch-ic">${CH[k].icon}</span><span class="grow"><b>${CH[k].name}</b></span>${K.ic('chev')}</button>`).join('')}</div>`,
+        ${Object.keys(CH).filter((k) => chans.includes(k)).map((k) => `<button class="ch-opt" data-ch="${k}">${K.brandIcon(k)}<span class="grow"><b>${CH[k].name}</b></span>${K.ic('chev')}</button>`).join('')}</div>`,
         { onClose: () => { if (!done) resolve(null); } });
       m.el.querySelectorAll('[data-ch]').forEach((b) => b.onclick = () => { done = true; K.haptic(); m.close(); resolve(b.dataset.ch); });
     });
@@ -1457,11 +1492,10 @@
       };
     }
 
-    // Riders and drivers open straight on the sign-in screen (no welcome slides first),
-    // or back on "Enter your code" if they left to fetch it and the page was closed meanwhile.
+    // New people see the welcome page, everyone else their number; or they're back on "Enter your code" if they left to fetch it and the page was closed meanwhile.
     const pending = (role === 'driver' || role === 'rider') && readPending();
     if (pending) { draft = { phone: pending.phone, e164: pending.e164, name: pending.name }; channel = pending.channel || 'sms'; resendAt = pending.resendAt || 0; codeStep(); }
-    else if (role === 'driver' || role === 'rider') phoneStep();
+    else if (role === 'driver' || role === 'rider') { if (isNew()) welcomeStep(); else phoneStep(); }
     else logIn();
   };
 
@@ -1471,16 +1505,18 @@
     try { state = (await navigator.permissions.query({ name: 'geolocation' })).state; } catch {}
     let asked = false; try { asked = !!localStorage.getItem('flytte_loc_asked'); } catch {}
     if (state !== 'prompt' || asked || !navigator.geolocation) return resolve();
-    root.innerHTML = `<div class="onb nav-fwd" style="text-align:center">
-      <div class="illu">${K.ic('pin').replace('class="i "', 'class="i" style="width:64px;height:64px;stroke-width:1.6"')}</div>
-      <h1>Allow location access</h1>
-      <p class="lead" style="max-width:30ch;margin:0 auto">Flytte uses your location to set your pickup and find nearby drivers.</p>
+    // In the iPhone app the phone's own question always follows (Apple's rule), and "Don't Allow" is the way to say no.
+    const later = !(K.native && K.platform === 'ios');
+    root.innerHTML = `<div class="onb loc nav-fwd">
+      <div class="loc-ic">${K.ic('pin')}</div>
+      <h1>Where should we pick you up?</h1>
+      <p class="lead">Share your location so your driver comes to the right place. You can always type your pickup instead.</p>
       <div class="spacer"></div>
-      <button class="btn btn-primary btn-block btn-lg" id="al">Allow Location</button>
-      <button class="btn btn-link btn-block" id="nn">Not Now</button></div>`;
+      <button class="btn btn-primary btn-block btn-lg" id="al">Continue</button>
+      ${later ? '<button class="btn btn-link btn-block" id="nn">Not Now</button>' : ''}</div>`;
     const done = () => { try { localStorage.setItem('flytte_loc_asked', '1'); } catch {} resolve(); };
     root.querySelector('#al').onclick = () => navigator.geolocation.getCurrentPosition(done, done, { timeout: 15000 });
-    root.querySelector('#nn').onclick = done;
+    if (later) root.querySelector('#nn').onclick = done;
   });
 
   // Applying to drive (apply.js).

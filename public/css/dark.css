@@ -49,7 +49,6 @@ html.theme-dark .otp-boxes i { background: var(--fill, #000000); }
 html.theme-dark .code-step .link-btn[disabled] { color: var(--ink-3, #AEAEB2); }
 html.theme-dark .ch-opt { border: 1px solid #3A3A3C; background: #1C1C1E; }
 html.theme-dark .ch-opt:active { background: #2C2C2E; }
-html.theme-dark .ch-sms .ch-ic { background: #2C2C2E; }
 html.theme-dark .auth-body .fine.legal { color: var(--ink-3, #AEAEB2); }
 html.theme-dark .rw-hero::after { background: rgba(28,28,30,.06); }
 html.theme-dark .rw-pill { background: rgba(28,28,30,.16); }

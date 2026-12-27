@@ -30,7 +30,7 @@ async function askCode(p, phone) {
   const fresh = async (path, init, arg) => {
     const c = await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, permissions: ['camera'] });
     const p = await c.newPage(); p.on('pageerror', (e) => errors.push(e.message));
-    await p.addInitScript(() => { localStorage.setItem('flytte_onboarded', '1'); localStorage.setItem('flytte_loc_asked', '1'); });
+    await p.addInitScript(() => { localStorage.setItem('flytte_onboarded', '1'); localStorage.setItem('flytte_welcomed', '1'); localStorage.setItem('flytte_loc_asked', '1'); });
     if (init) await p.addInitScript(init, arg);
     await p.goto(BASE + path);
     return { c, p };

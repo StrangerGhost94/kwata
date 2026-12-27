@@ -48,11 +48,11 @@ const between = http.createServer(async (req, res) => {
   // ---- the first time, signed out, with a server that is slow to say whether there is a sign-in to get back
   const out = await ctx(null);
   slow = (u) => (u.startsWith('/api/auth/resume') ? 6000 : 0); seen = [];
-  let o = await open(out, '/rider', '.auth2 input');
+  let o = await open(out, '/rider', '.auth2 #hello');
   ok(o.ms < 5000, `sign-in shows without waiting for a slow answer (${o.ms} ms)`);
   ok(!seen.some((u) => /maplibre|i18n|vendor\/socket.io\/socket.io.js/.test(u)), 'sign-in doesn’t download the street map or translations');
   ok(seen.filter((u) => /launch/.test(u)).length === 1, 'one copy of the launch photo');
-  seen = []; const od = await open(out, '/driver', '.auth2 input');
+  seen = []; const od = await open(out, '/driver', '.auth2 #hello');
   ok(seen.filter((u) => /img\/driver/.test(u)).length === 1 && !seen.some((u) => /img\/launch/.test(u)), 'drivers get their own photo, once, and not the riders’ one'); await od.p.close();
   slow = null; await o.p.close(); await out.close();
 
