@@ -153,7 +153,7 @@ const mock = http.createServer((req, res) => {
     ok(sec.alerts.some((a) => /asked to withdraw/.test(a.text)) && sec.alerts.some((a) => /froze/.test(a.text)), 'alerts are kept');
     await call(`/admin/security/sessions/${sec.sessions.find((s) => s.name === 'Fiona Finance').id}/end`, {}, boss);
     ok((await call('/admin/stats', null, ftok)).status === 401, 'signing a device out works at once');
-    const home = (await call('/admin/home', null, boss)).body; ok(home.need && home.now && home.was, 'Home has what needs you and today');
+    const home = (await call('/admin/home', null, boss)).body; const nums = (await call('/admin/home/numbers?span=week', null, boss)).body; ok(home.need && home.now && nums.span === 'week' && nums.series.length === 7 && nums.before, 'Home has what needs you and its numbers'); ok((await call('/admin/home/numbers')).status === 401, 'and only for staff');
     const sys = (await call('/admin/system', null, boss)).body; ok(sys.checks.find((c) => c.id === 'relworx').state === 'on' && sys.checks.find((c) => c.id === 'db').state === 'on', 'System shows what’s working');
     await new Promise((r) => setTimeout(r, 300));
     const good = (await call('/admin/security/log', null, boss)).body; ok(good.ok && good.lines > 20, `the audit log is whole (${good.lines} lines)`);

@@ -27,6 +27,14 @@ const mock = http.createServer((req, res) => {
   const drv = (await db.one("INSERT INTO users(name, phone, password_hash, role) VALUES ('Ivan Kato','+256752000111','x','driver') RETURNING id")).id;
   await db.query("INSERT INTO drivers(user_id, vehicle_type, services, plate, momo_number, status, earnings_balance) VALUES ($1,'boda','boda','UAA 1A','0772123456','pending',150000)", [drv]);
   await db.query("INSERT INTO payments(tx_ref, user_id, purpose, amount, status, created_at) VALUES ('T1',$1,'topup',10000,'pending', NOW() - INTERVAL '1 hour')", [rider]);
+  // Seven weeks of finished trips, so Home has something to show.
+  const boda = (await db.one("INSERT INTO users(name, phone, password_hash, role, created_at) VALUES ('Moses Okello','+256752000222','x','driver', NOW() - INTERVAL '50 days') RETURNING id")).id;
+  await db.query("INSERT INTO drivers(user_id, vehicle_type, services, plate, status) VALUES ($1,'boda','boda','UFA 2B','approved')", [boda]);
+  await db.query("UPDATE users SET created_at = NOW() - INTERVAL '50 days' WHERE id = $1", [rider]);
+  await db.query(`INSERT INTO users(name, phone, password_hash, role, created_at) SELECT 'Rider ' || i, '+25677100' || (1000 + i), 'x', 'rider', NOW() - (i * 17 || ' hours')::interval FROM generate_series(1, 60) i`);
+  await db.query(`INSERT INTO trips(rider_id, driver_id, service, status, pickup_lat, pickup_lng, pickup_address, drop_lat, drop_lng, drop_address, distance_km, duration_min, fare, commission, discount, payment_method, payment_status, pin, share_token, created_at, accepted_at, arrived_at, completed_at, driver_rating)
+    SELECT $1, $2, CASE WHEN i % 9 = 0 THEN 'parcel' WHEN i % 5 = 0 THEN 'car' ELSE 'boda' END, 'completed', 0.31, 32.58, 'Kampala Road', 0.33, 32.59, 'Kololo', 4, 12, f, ROUND(f * 0.08), CASE WHEN i % 6 = 0 THEN 1000 ELSE 0 END, 'cash', 'paid', '1234', 'seed' || i, done - INTERVAL '20 minutes', done - INTERVAL '19 minutes', done - INTERVAL '15 minutes', done, 5
+    FROM (SELECT i, 3000 + (i * 37 % 9) * 900 f, NOW() - ((i * i / 60.0) || ' hours')::interval - INTERVAL '5 minutes' AS done FROM generate_series(1, 260) i) x`, [rider, boda]);
   if (SNAP) {   // a real trip and some staff, so the pictures aren't empty
     const post = async (u, b, t) => (await fetch(BASE + '/api' + u, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(t ? { Authorization: 'Bearer ' + t } : {}) }, body: JSON.stringify(b) })).json();
     const g = await post('/auth/register', { name: 'Grace Nalubega', phone: '0772000222', password: 'secret1' });
@@ -51,6 +59,13 @@ const mock = http.createServer((req, res) => {
     const gone = () => p.waitForFunction(() => !document.querySelector('.overlay'), null, { timeout: 8000 }).then(() => true).catch(() => false);
     const snap = async (n) => { if (SNAP) { await sleep(500); await p.screenshot({ path: `${SNAP}/${n}.png` }); } };
     ok(/driver to approve/.test(await text()) && /payment not confirmed/.test(await text()), 'Home starts with what needs you');
+
+    const tile = async (k) => p.innerText(`[data-show="${k}"] b`), span = async (id) => { await p.click(`[data-span="${id}"]`); await p.waitForFunction((t) => { const n = document.querySelector('#hmNums'); return !n.classList.contains('wait') && document.querySelector(`[data-span="${t}"]`).getAttribute('aria-checked') === 'true'; }, id); };
+    const seen = {}; for (const id of ['day', 'week', 'month', 'all']) { await span(id); seen[id] = Number((await tile('trips')).replace(/\D/g, '')); await snap('h-' + id); }
+    ok(seen.day < seen.week && seen.week < seen.month && seen.month < seen.all && seen.all === 260, `Home’s numbers follow Today, 7 days, 30 days and All (${Object.values(seen).join(', ')})`);
+    await p.click('[data-show="fares"]'); ok(/Highest|highest is UGX/.test(await p.getAttribute('.cols-plot', 'aria-label')) && await p.getAttribute('[data-show="fares"]', 'aria-pressed') === 'true', 'pressing a number puts it on the chart');
+    await p.hover('.cols-hit >> nth=2'); ok(/UGX/.test(await p.innerText('.cols-tip')), 'and pointing at a bar says what it is'); await snap('h-tip');
+    await p.focus('[data-span="all"]'); await p.keyboard.press('ArrowRight'); await p.waitForFunction(() => document.querySelector('[data-span="day"]').getAttribute('aria-checked') === 'true'); ok(true, 'the arrow keys change the period');
 
     await tab('company');
     ok(/UGX \d{3},\d{3}/.test(await p.innerText('.take strong')) && await p.isDisabled('#cmTake') && /Add a passkey first/.test(await text()), 'Company money shows what Flytte can take, and asks for a passkey first');
@@ -96,9 +111,10 @@ const mock = http.createServer((req, res) => {
       ok(!bad.length, `all ${ids.length} pages open and fit at ${w} wide, ${theme}${bad.length ? ': ' + bad.join(', ') : ''}`); await q.context().close();
     };
     await Promise.all([look(1280, 900, 'light'), look(1280, 900, 'dark'), look(390, 844, 'light'), look(375, 667, 'dark')]);
-    const q = await open(390, 844); await q.click('[data-mt="more"]'); await sleep(500); if (SNAP) await q.screenshot({ path: `${SNAP}/s-more.png` });
+    const q = await open(390, 844); for (const id of ['month', 'week']) { await q.click(`[data-span="${id}"]`); await q.waitForSelector('.cols-plot'); await sleep(400); ok(await q.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `on a phone the ${id} chart fits`); if (SNAP) { await q.evaluate(() => document.querySelector('.hm').scrollIntoView()); await q.screenshot({ path: `${SNAP}/h-phone-${id}.png` }); } }
+    await q.click('[data-mt="more"]'); await sleep(500); if (SNAP) await q.screenshot({ path: `${SNAP}/s-more.png` });
     await q.click('[data-go="security"]'); await q.waitForFunction(() => /Security/.test((document.querySelector('main h1') || {}).textContent)); ok(true, 'on a phone, More opens the rest');
     ok(!errors.length, `no errors on any page${errors.length ? ': ' + [...new Set(errors)].join(' | ') : ''}`);
   } catch (e) { ok(false, e.stack); }
   await browser.close(); console.log(failed ? `${failed} FAILED` : 'all super admin screens passed'); process.exit(failed ? 1 : 0);
-})();
+})().catch((e) => { console.error('✗', e); process.exit(1); });

@@ -28,8 +28,8 @@
     MTABS = [...mob.map((id) => { const t = ALL_TABS.find(([x]) => x === id); return [id, SHORT[id] || t[1], t[3]]; }), ['more', 'More', 'menu']];
     MORE = TABS.filter(([id]) => !mob.includes(id)).map(([id]) => id);
     codesLeft = meOut.backupLeft;
-    extra = FlytteAdmin({ can, me, form, go: (id) => { tab = id; location.hash = id; show(); }, tidy: { busy: busyBtn, codes: newCodes }, counts: refreshCounts, night: nightShareBlock,
-      live: { stats: () => stats, start: startLive } });
+    extra = FlytteAdmin({ can, me, form, go: (id) => { tab = id; location.hash = id; show(); }, tidy: { busy: busyBtn, codes: newCodes }, counts: refreshCounts,
+      live: { stats: () => stats, start: startLive, columns } });
     if (!TABS.some(([id]) => id === tab)) tab = 'overview';
     watchIdle();
     root.innerHTML = `<div class="shell"><nav class="side" aria-label="Admin sections">
@@ -604,7 +604,7 @@
         <td>${a.lat ? `<a target="_blank" rel="noopener" href="https://www.google.com/maps?q=${a.lat},${a.lng}">Open map</a>` : '—'}</td>
         <td>${a.emergency_contact ? `<a href="tel:${K.esc(a.emergency_contact)}">${K.esc(a.emergency_contact)}</a>` : '—'}</td>
         <td>${a.resolved ? badge('resolved') : `<button class="btn btn-sm btn-primary" data-id="${a.id}">Mark resolved</button>`}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">No alerts. Good.</td></tr>'}
-      </tbody></table></div>`;
+      </tbody></table></div>${nightShareBlock(stats.nightShare)}`;
     main.querySelectorAll('[data-id]').forEach((b) => extra.press(b, async () => { await K.api(`/admin/sos/${b.dataset.id}/resolve`, {}); await refreshCounts(); show(); }));
   }
 
@@ -1023,24 +1023,24 @@
 
   // A plain column chart: one series, one axis. Hover, tap or arrow keys show each value; the same
   // numbers are in the table underneath.
-  function columns(el, rows, unit, heads) {
+  function columns(el, rows, unit, heads, { show = (v) => v.toLocaleString(), short = show, slots = 0 } = {}) {   // slots: room for this many, so today's hours keep their places
     const max = Math.max(...rows.map((x) => x.value));
-    const step = [1, 2, 5].flatMap((m) => [0, 1, 2, 3, 4, 5].map((p) => m * 10 ** p)).sort((a, b) => a - b).find((s) => s * 4 >= max) || 1;
+    const step = [1, 2, 5].flatMap((m) => [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((p) => m * 10 ** p)).sort((a, b) => a - b).find((s) => s * 4 >= max) || 1;
     const top = Math.max(step, Math.ceil(max / step) * step), ticks = []; for (let v = 0; v <= top; v += step) ticks.push(v);
-    const every = Math.ceil(rows.length / 6), best = rows.findIndex((x) => x.value === max);
+    const all = Math.max(rows.length, slots), every = Math.ceil(all / 6), best = rows.findIndex((x) => x.value === max);
     el.className = 'cols';
-    el.innerHTML = `<div class="cols-plot" tabindex="0" role="img" aria-label="Column chart. The highest is ${max} ${unit}, ${K.esc(rows[best].tip || rows[best].label)}. Use the arrow keys to read each value.">
-        ${ticks.map((v) => `<i class="cols-grid" style="bottom:${(100 * v) / top}%"><span>${v.toLocaleString()}</span></i>`).join('')}
-        <div class="cols-bars">${rows.map((x, i) => `<div class="cols-hit" data-i="${i}"><b style="height:${(100 * x.value) / top}%">${max && i === best ? `<em>${x.value.toLocaleString()}</em>` : ''}</b></div>`).join('')}</div><div class="cols-tip hidden" role="status"></div></div>
-      <div class="cols-x">${rows.map((x, i) => `<span>${i % every === 0 ? K.esc(x.label) : ''}</span>`).join('')}</div>
-      <details class="no-print"><summary class="small">Show as a table</summary><table><thead><tr><th>${heads[0]}</th><th>${heads[1]}</th><th></th></tr></thead><tbody>${rows.map((x) => `<tr><td>${K.esc(x.tip || x.label)}</td><td>${x.value.toLocaleString()}</td><td class="small muted">${K.esc(x.more)}</td></tr>`).join('')}</tbody></table></details>`;
+    el.innerHTML = `<div class="cols-plot" tabindex="0" role="img" aria-label="Column chart. The highest is ${show(max)} ${unit}, ${K.esc(rows[best].tip || rows[best].label)}. Use the arrow keys to read each value.">
+        ${ticks.map((v) => `<i class="cols-grid" style="bottom:${(100 * v) / top}%"><span>${short(v)}</span></i>`).join('')}
+        <div class="cols-bars">${rows.map((x, i) => `<div class="cols-hit" data-i="${i}"><b style="height:${(100 * x.value) / top}%">${max && i === best ? `<em>${short(x.value)}</em>` : ''}</b></div>`).join('')}${'<div class="cols-gap"></div>'.repeat(all - rows.length)}</div><div class="cols-tip hidden" role="status"></div></div>
+      <div class="cols-x">${rows.map((x, i) => `<span>${i % every === 0 && (all < 12 || all - i > every / 2) ? K.esc(x.label) : ''}</span>`).join('')}${'<span></span>'.repeat(all - rows.length)}</div>
+      <details class="no-print"><summary class="small">Show as a table</summary><table><thead><tr><th>${heads[0]}</th><th>${heads[1]}</th><th></th></tr></thead><tbody>${rows.map((x) => `<tr><td>${K.esc(x.tip || x.label)}</td><td>${show(x.value)}</td><td class="small muted">${K.esc(x.more)}</td></tr>`).join('')}</tbody></table></details>`;
     const plot = K.$('.cols-plot', el), tip = K.$('.cols-tip', el), hits = [...el.querySelectorAll('.cols-hit')];
     let at = -1;
     const pick = (i) => {
       hits.forEach((h, j) => h.classList.toggle('on', j === i)); at = i;
       tip.classList.toggle('hidden', i < 0); if (i < 0) return;
       const x = rows[i]; tip.innerHTML = '<b></b><span></span><span></span>';
-      tip.children[0].textContent = `${x.value.toLocaleString()} ${unit === 'trips' && x.value === 1 ? 'trip' : unit}`; tip.children[1].textContent = x.tip || x.label; tip.children[2].textContent = x.more;
+      tip.children[0].textContent = `${show(x.value)} ${x.value === 1 ? unit.replace(/s$/, '') : unit}`; tip.children[1].textContent = x.tip || x.label; tip.children[2].textContent = x.more;
       const w = plot.clientWidth, c = hits[i].offsetLeft + hits[i].offsetWidth / 2 + hits[i].parentElement.offsetLeft;
       tip.style.left = Math.min(Math.max(0, c - tip.offsetWidth / 2), w - tip.offsetWidth) + 'px';
     };

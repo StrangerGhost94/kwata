@@ -103,4 +103,42 @@ async function report(days, now = Date.now()) {
   };
 }
 
-module.exports = { report, PLAN, PLAN_TOLERANCE };
+// The numbers on the console's Home, for one span: today, the last 7 or 30 days (today included), or everything.
+// The same figures as Performance. Compared with the same stretch before, up to the same time of day.
+const KAMPALA = 3 * 3600e3, dayOf = (ms) => new Date(ms + KAMPALA).toISOString().slice(0, 10);
+async function home(span, now = Date.now()) {
+  const midnight = Date.parse(dayOf(now) + 'T00:00:00+03:00'), demo = demoIds();
+  const back = { day: 1, week: 7, month: 30 }[span];
+  let from = midnight - ((back || 1) - 1) * DAY;
+  if (!back) {
+    const first = await db.one(`SELECT LEAST((SELECT MIN(completed_at) FROM trips WHERE status = 'completed' AND NOT (rider_id = ANY($1::int[]))),
+      (SELECT MIN(created_at) FROM users WHERE role = 'rider' AND NOT (id = ANY($1::int[])))) at`, [demo]);
+    from = Date.parse(dayOf(first && first.at ? new Date(first.at).getTime() : now) + 'T00:00:00+03:00');
+  }
+  const to = new Date(now), start = new Date(from), p = [start, to, demo];
+  const slot = (col) => `to_char(${col} ${KLA}, '${span === 'day' ? 'HH24' : 'YYYY-MM-DD'}')`;
+  const joined = (a, b) => db.one(`SELECT COUNT(*) FILTER (WHERE u.role = 'rider')::int riders, COUNT(*) FILTER (WHERE u.role = 'driver')::int drivers
+    FROM users u WHERE u.created_at >= $1 AND u.created_at < $2 AND NOT (u.id = ANY($3::int[]))`, [a, b, demo]);
+  const before = back ? [new Date(from - back * DAY), new Date(now - back * DAY)] : null;
+  const [cur, was, services, trips, signups, join, joinWas] = await Promise.all([
+    windowStats(start, to), before ? windowStats(...before) : null,
+    db.query(`SELECT service, COUNT(*)::int trips FROM trips WHERE status = 'completed' AND completed_at >= $1 AND completed_at < $2 AND NOT (rider_id = ANY($3::int[])) GROUP BY 1 ORDER BY 2 DESC, 1`, p),
+    db.query(`SELECT ${slot('completed_at')} k, COUNT(*)::int trips, SUM(fare)::float8 fares, SUM(commission)::float8 commission FROM trips
+      WHERE status = 'completed' AND completed_at >= $1 AND completed_at < $2 AND NOT (rider_id = ANY($3::int[])) GROUP BY 1`, p),
+    db.query(`SELECT ${slot('created_at')} k, COUNT(*)::int n FROM users WHERE role = 'rider' AND created_at >= $1 AND created_at < $2 AND NOT (id = ANY($3::int[])) GROUP BY 1`, p),
+    joined(start, to), before ? joined(...before) : null,
+  ]);
+  // Hours for today, days for up to six weeks, then weeks, then months.
+  const days = Math.round((midnight - from) / DAY) + 1, by = span === 'day' ? 'hour' : days <= 45 ? 'day' : days <= 200 ? 'week' : 'month';
+  const keys = by === 'hour' ? Array.from({ length: new Date(now + KAMPALA).getUTCHours() + 1 }, (_, h) => String(h).padStart(2, '0')) : Array.from({ length: days }, (_, i) => dayOf(from + i * DAY));
+  const T = new Map(trips.rows.map((r) => [r.k, r])), N = new Map(signups.rows.map((r) => [r.k, r.n])), series = [];
+  for (const k of keys) {
+    const at = by === 'week' ? dayOf(Date.parse(k) - KAMPALA - ((new Date(k).getUTCDay() + 6) % 7) * DAY) : by === 'month' ? k.slice(0, 7) + '-01' : k;
+    let x = series[series.length - 1]; if (!x || x.at !== at) series.push(x = { at, trips: 0, fares: 0, commission: 0, joined: 0 });
+    const t = T.get(k); if (t) { x.trips += t.trips; x.fares += t.fares; x.commission += t.commission; } x.joined += N.get(k) || 0;
+  }
+  const pack = (w, j) => w && { ...w, joined: j.riders, newDrivers: j.drivers };
+  return { span, from: start, to, by, now: pack(cur, join), before: pack(was, joinWas), services: services.rows, series };
+}
+
+module.exports = { report, home, PLAN, PLAN_TOLERANCE };

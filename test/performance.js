@@ -7,7 +7,7 @@ const ok = (c, m) => { console.log(`${c ? '✓' : '✗'} ${m}`); if (!c) failed+
 (async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'flytte-perf-')); process.chdir(tmp);
   const db = require(path.join(ROOT, 'src/db')); await db.connect();
-  const { report } = require(path.join(ROOT, 'src/performance'));
+  const { report, home } = require(path.join(ROOT, 'src/performance'));
   const empty = await report(30);
   ok(empty.now.trips === 0 && empty.now.servedPct === null && empty.plan.rows.every((r) => r.ok === null), 'a brand-new Flytte with no trips shows blanks, not errors');
   const user = async (name, role, n) => (await db.one("INSERT INTO users(name, phone, password_hash, role) VALUES ($1,$2,'x',$3) RETURNING id", [name, '+25670000000' + n, role])).id;
@@ -34,6 +34,17 @@ const ok = (c, m) => { console.log(`${c ? '✓' : '✗'} ${m}`); if (!c) failed+
   ok(p.owed.total === 2000 && p.owed.drivers === 1 && p.unpaid.trips === 1 && p.unpaid.total === 4000, 'commission drivers owe, and trips not paid yet');
   const row = (k) => p.plan.rows.find((x) => x.key === k);
   ok(row('fareBoda').ok && row('fareCar').ok && row('tripsBoda').ok === false && row('tripsBoda').off === -85 && row('discountPct').ok === false, 'each plan line says whether it’s within 20%');
+  // Home: the same trips for today, 7 days, 30 days and everything, looked at from half past three this afternoon.
+  const now = +at(0, 15) + 30 * 60e3, sum = (d, k) => d.series.reduce((a, x) => a + x[k], 0);
+  await db.query("UPDATE users SET created_at = $1 WHERE role = 'rider'", [at(50)]); await db.query('UPDATE users SET created_at = $1 WHERE id = $2', [at(0, 8), r2]);
+  await trip(r2, boda, at(0, 7)); await trip(r2, boda, at(0, 13), { fare: 6000 }); await trip(r1, boda, at(1, 9)); await trip(r1, boda, at(1, 20), { fare: 50000 });
+  const [d, w, m, a] = await Promise.all(['day', 'week', 'month', 'all'].map((s) => home(s, now)));
+  ok(d.now.trips === 2 && d.now.fares === 10000 && d.now.joined === 1 && d.by === 'hour' && d.series.length === 16 && d.series[7].trips === 1 && d.series[13].fares === 6000, 'Home, today: hour by hour up to now');
+  ok(d.before.trips === 1 && d.before.fares === 4000, 'compared with yesterday up to the same time, so tonight’s big fare isn’t held against today');
+  ok(w.series.length === 7 && w.now.trips === 8 && w.before.trips === 0 && m.series.length === 30 && m.now.trips === 8 && m.before.trips === 1, '7 and 30 days count today and compare with the days before');
+  ok(a.now.trips === 9 && a.before === null && a.by === 'week' && a.now.joined === 2 && +a.from === +at(50, 0), 'All starts at the first day and has nothing to compare with');
+  ok([d, w, m, a].every((x) => ['trips', 'fares', 'commission', 'joined'].every((k) => sum(x, k) === x.now[k]) && x.services.reduce((t, y) => t + y.trips, 0) === x.now.trips), 'every chart adds up to the number above it, and so do the trip types');
+  const later = await home('all', now + 300 * 86400e3); ok(later.by === 'month' && later.series.length >= 11 && later.series.length <= 13 && sum(later, 'trips') === 9, 'and after a year it’s month by month');
   console.log(failed ? `${failed} FAILED` : 'all performance checks passed');
   fs.rmSync(tmp, { recursive: true, force: true });
   process.exit(failed ? 1 : 0);

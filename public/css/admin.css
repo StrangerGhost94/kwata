@@ -56,6 +56,22 @@ html.theme-dark :is(.ar.warn .ar-ic, .ar.warn .ar-v, .tone.warn) { color: #F2B54
 .fig { display: flex; flex-direction: column; gap: 1px; min-width: 0; padding: 13px 16px 14px; background: var(--ios-cell); }
 .fig:last-child { box-shadow: 100vw 0 0 100vw var(--ios-cell); clip-path: inset(0 -100vw 0 0); }
 .fig span { font-size: var(--fs-small); color: var(--ios-label2); } .fig b { font-size: 21px; font-weight: 600; letter-spacing: -.015em; line-height: 1.25; font-variant-numeric: tabular-nums; } .fig small { font-size: var(--fs-tiny); color: var(--ios-label2); }
+/* Home: one period, four numbers, one chart */
+.hm-seg { max-width: 460px; margin: 0 0 12px; }
+#hmNums { transition: opacity .15s; } #hmNums.wait { opacity: .5; }
+.hm-big .fig { position: relative; border: 0; text-align: left; font: inherit; color: var(--ink); cursor: pointer; }
+.hm-big .fig b { font-size: var(--fs-head); }
+.hm-big .fig::after { content: ''; position: absolute; left: 16px; right: 16px; bottom: 0; height: 3px; border-radius: 3px 3px 0 0; background: var(--accent-ink); opacity: 0; }
+.hm-big [aria-pressed="true"]::after { opacity: 1; } .hm-big [aria-pressed="true"] span { color: var(--accent-ink); font-weight: 600; }
+.hm-big .fig:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -3px; border-radius: 8px; }
+.hm-big em { font-style: normal; font-weight: 600; color: var(--go); } .hm-big em.down { color: var(--stop); }
+.hm .cols { margin: 0; padding: 44px 20px 10px 14px; border-top: 1px solid var(--ios-sep); } .hm .cols-plot { height: 190px; } .hm .cols-hit b { background: var(--accent-ink); }
+.hm-none { display: grid; place-items: center; min-height: 88px; border-top: 1px solid var(--ios-sep); color: var(--ios-label2); font-size: var(--fs-mid); }
+.hm .cols-tip { top: -36px; bottom: auto; background: var(--ios-cell); }
+.cols summary { list-style: none; color: var(--accent-ink); font-weight: 500; } .cols summary::-webkit-details-marker { display: none; }
+.table-wrap + .ag { margin-top: 26px; }
+.cols-gap { flex: 1 1 0; }
+.hm-type .ar-t i { display: block; height: 6px; margin-top: 7px; border-radius: 3px; background: var(--accent-ink); }
 #liveMap { height: 440px; border-radius: var(--r); overflow: hidden; isolation: isolate; }
 
 /* Company money */
@@ -157,6 +173,7 @@ main input[type=checkbox], .modal label.row input[type=checkbox] { appearance: n
   .m-ic { position: relative; } .m-ic .i { display: block; width: 25px; height: 25px; }
   .m-count { position: absolute; top: -4px; left: 15px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #C8271F; color: #fff; font: 600 11px/18px var(--font); text-align: center; }
   .figs, .figs.three:not(.keep) { grid-template-columns: 1fr 1fr; } .figs.keep .fig { padding-left: 12px; padding-right: 8px; } .kpis { grid-template-columns: 1fr 1fr; } .modal .kpis { grid-template-columns: 1fr 1fr; }
+  .hm-big .fig b { font-size: var(--fs-sub); white-space: nowrap; }
   #liveMap { height: 300px; } .take strong { font-size: 34px; }
   .pf-days { flex-wrap: nowrap; } .pf-days .btn { flex: 1; padding: 0 6px; } .pf-top { flex-wrap: wrap; }
   p.fold:not(.open) { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-bottom: 0 !important; }
