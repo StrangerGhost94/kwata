@@ -12,7 +12,7 @@ async function api(p, body, token) {
   const j = await r.json(); if (!r.ok) throw new Error(`${p}: ${j.error}`); return j;
 }
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
-const day = (n) => new Date(Date.now() + n * 86400e3).toISOString().slice(0, 10);
+const day = (n) => new Date(Date.now() + 3 * 3600e3 + n * 86400e3).toISOString().slice(0, 10);
 (async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'flytte-popups-'));
   const app = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], { cwd: dir, env: { ...process.env, PORT: String(PORT), DATABASE_URL: '', NODE_ENV: '' } });

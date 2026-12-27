@@ -82,7 +82,7 @@
     }
   };
 
-  window.FlytteAdmin = ({ can, go, form, tidy, me, live, night, counts }) => {
+  window.FlytteAdmin = ({ can, go, form, tidy, me, live, counts }) => {
     const toastErr = (e) => { if (e.code !== 'CANCELLED') K.toast(e.message, 6000); };
     // Runs what a button does: one press at a time, and says what went wrong.
     const press = (el, fn) => { if (el) el.onclick = async () => { el.disabled = true; try { await fn(el); } catch (e) { toastErr(e); if (e.code === 'NEED_KEY') go('security'); } el.disabled = false; }; };
@@ -96,23 +96,78 @@
       drivers: ['idcard', (n) => `${plural(n, 'driver')} to approve`, 'drivers'], expired: ['receipt', (n) => `${plural(n, 'driver document')} out of date`, 'drivers'],
       changes: ['camera', (n) => `${plural(n, 'photo or plate change')} to check`, 'checks'], reports: ['flag', (n) => `${plural(n, 'report')} about drivers`, 'checks'], issues: ['help', (n) => `${plural(n, 'help request')} to answer`, 'help'],
     };
+    const SPANS = [['day', 'Today'], ['week', '7 days'], ['month', '30 days'], ['all', 'All']];
+    const compact = (n) => (n >= 1e6 ? `${+(n / 1e6).toFixed(1)}M` : n >= 1e4 ? `${+(n / 1e3).toFixed(1)}K` : n.toLocaleString());
+    const count = (n) => Number(n).toLocaleString();
+    // key, name, how it's written, and what the chart calls it
+    const BIG = [['trips', 'Trips', count, 'trips'], ['fares', 'Fares', K.ugx, ''], ['commission', 'Commission', K.ugx, ''], ['joined', 'New riders', count, 'new riders']];
+    let span = 'day', shown = 'trips', homeTimer = 0;
     async function home(main) {
       const [h] = await Promise.all([K.api('/admin/home'), counts()]);
-      const n = h.now, w = h.was, s = live.stats();
-      const num = (label, v, was) => `<div class="fig"><span>${label}</span><b>${v}</b>${was != null ? `<small>${was} by now yesterday</small>` : ''}</div>`;
       main.innerHTML = `<h1>${new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Africa/Kampala' })}</h1>
-        <div class="two">
-        ${group('Needs you', h.need.length ? h.need.filter((x) => NEED[x.kind]).map((x) => { const [icon, t, to, tone] = NEED[x.kind]; return row({ icon, title: t(x.n), tone: tone || '', act: `data-to="${to}"` }); }).join('') : row({ icon: 'check', title: 'Nothing is waiting', tone: 'ok' }))}
-        ${group('Right now', `<div class="figs three keep">${num('Trips on the road', n.live)}${num('Drivers online', `${n.online}`)}${num('Booked for later', n.scheduled)}</div>`, `${plural(h.all.drivers, 'approved driver')} and ${plural(h.all.riders, 'rider')} in all.`)}
-        </div>
-        ${group('Today', `<div class="figs">${num('Trips', n.trips, w.trips)}${num('Fares', K.ugx(n.fares), K.ugx(w.fares))}${num('Commission', K.ugx(n.commission), K.ugx(w.commission))}${num('Discounts', K.ugx(n.discounts), K.ugx(w.discounts))}
-          ${num('Riders who rode', n.riders, w.riders)}${num('Drivers who drove', n.drivers, w.drivers)}${num('New riders', n.newRiders)}${num('New drivers', n.newDrivers)}</div>`, `${plural(n.lost, 'request')} ended without a trip today.`)}
-        <section class="ag"><h2 class="ag-h">Map</h2><div id="liveMap"></div><p class="ag-f">Black: free driver. Gold: on a trip. White: rider waiting.</p></section>
-        ${group('Since the start', `<div class="figs three">${num('Trips', s.allTime.trips.toLocaleString())}${num('Fares', K.ugx(s.allTime.gmv))}${num('Flytte’s share', K.ugx(s.allTime.revenue))}
-          ${s.fees ? num('Payment fees', K.ugx(s.fees.inAll + s.fees.outAll)) + num('Left after fees', signed(s.allTime.revenue - s.fees.inAll - s.fees.outAll)) : ''}${s.byService.map((x) => num(K.SERVICE_LABEL[x.service] || K.esc(x.service), x.trips.toLocaleString())).join('')}</div>`)}
-        ${night(s.nightShare)}`;
-      main.querySelectorAll('[data-to]').forEach((b) => b.onclick = () => go(b.dataset.to));
+        <div class="two" id="hmTop"></div>
+        <section class="hm" aria-label="How Flytte is doing"><div class="seg hm-seg" role="radiogroup" aria-label="Period">${SPANS.map(([id, t]) => `<button type="button" role="radio" data-span="${id}" aria-checked="${id === span}" tabindex="${id === span ? 0 : -1}">${t}</button>`).join('')}</div><div id="hmNums" aria-live="polite"></div></section>
+        <section class="ag"><h2 class="ag-h">Map</h2><div id="liveMap"></div><p class="ag-f">Black: free driver. Gold: on a trip. White: rider waiting.</p></section>`;
+      const links = (el) => el.querySelectorAll('[data-to]').forEach((b) => b.onclick = () => go(b.dataset.to));
+      const top = (x) => {
+        const el = K.$('#hmTop', main), num = (label, v) => `<div class="fig"><span>${label}</span><b>${v}</b></div>`;
+        el.innerHTML = group('Needs you', x.need.length ? x.need.filter((y) => NEED[y.kind]).map((y) => { const [icon, t, to, tone] = NEED[y.kind]; return row({ icon, title: t(y.n), tone: tone || '', act: `data-to="${to}"` }); }).join('') : row({ icon: 'check', title: 'Nothing is waiting', tone: 'ok' }))
+          + group('Right now', `<div class="figs three keep">${num('On the road', x.now.live)}${num('Drivers online', x.now.online)}${num('Booked for later', x.now.scheduled)}</div>`, `${plural(x.all.drivers, 'approved driver')} and ${plural(x.all.riders, 'rider')} in all.`);
+        links(el);
+      };
+      top(h);
+      const box = K.$('#hmNums', main), segs = [...main.querySelectorAll('[data-span]')];
+      const load = async () => {
+        const want = span; box.classList.add('wait');
+        const d = await K.api(`/admin/home/numbers?span=${want}`);
+        if (want === span && box.isConnected) { numbers(box, d); links(box); box.classList.remove('wait'); }
+      };
+      const choose = (id) => { span = id; segs.forEach((b) => { const on = b.dataset.span === id; b.setAttribute('aria-checked', on); b.tabIndex = on ? 0 : -1; }); load().catch((e) => { box.classList.remove('wait'); K.toast(e.message); }); };
+      segs.forEach((b, i) => { b.onclick = () => choose(b.dataset.span); b.onkeydown = (e) => { const s = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (s) { e.preventDefault(); const n = segs[(i + s + segs.length) % segs.length]; n.focus(); choose(n.dataset.span); } }; });
+      await load();
+      // Kept fresh while it's open, but never under your finger.
+      clearInterval(homeTimer);
+      homeTimer = setInterval(async () => {
+        if (!box.isConnected) return clearInterval(homeTimer);
+        if (document.hidden || document.querySelector('.overlay') || box.matches(':hover, :focus-within')) return;
+        try { top(await K.api('/admin/home')); await load(); } catch { box.classList.remove('wait'); }
+      }, 60e3);
       await live.start();
+    }
+    function numbers(box, d) {
+      const n = d.now, w = d.before, kla = { timeZone: 'Africa/Kampala' };
+      const date = (x, o) => new Date(x).toLocaleDateString('en-GB', { ...kla, ...o });
+      const versus = { day: 'yesterday by this time', week: 'the 7 days before', month: 'the 30 days before' }[d.span];
+      const change = (key) => {
+        if (!w) return '';
+        const a = n[key], b = w[key]; if (!a && !b) return '<small>No change</small>';
+        const pc = b ? Math.round((100 * (a - b)) / Math.abs(b)) : null;
+        return `<small>${a === b ? 'Same as before' : pc == null ? `<em>Up</em> from 0` : `<em class="${a > b ? 'up' : 'down'}">${a > b ? '▲' : '▼'} ${Math.abs(pc)}%</em> from ${compact(b)}`}</small>`;
+      };
+      const hr = (h) => `${h % 12 || 12}${h < 12 ? 'am' : 'pm'}`;
+      const name = (at) => {
+        if (d.by === 'hour') return { label: hr(+at), tip: `${hr(+at)} to ${hr((+at + 1) % 24)}` };
+        if (d.by === 'day') return { label: date(at, d.span === 'week' ? { weekday: 'short' } : { day: 'numeric', month: 'short' }), tip: date(at, { weekday: 'short', day: 'numeric', month: 'short' }) };
+        if (d.by === 'week') return { label: date(at, { day: 'numeric', month: 'short' }), tip: `Week of ${date(at, { day: 'numeric', month: 'short' })}` };
+        return { label: date(at, { month: 'short' }), tip: date(at, { month: 'long', year: 'numeric' }) };
+      };
+      const line = (title, value, cls = '') => row({ title, value, cls });
+      const cash = [['Commission', n.commission], ['Flytte Pass sales', n.passes], ['Cash-out fees from drivers', n.cashoutFees], ['Rider discounts', -n.discounts], ['Invite rewards', -n.rewards], ['Driver bonuses', -n.bonuses], ['Refunds', -n.refunds], ['Payment fees', -n.fees]].filter(([k, v]) => v || k === 'Commission');
+      const most = Math.max(1, ...d.services.map((s) => s.trips));
+      const secs = (v) => (v < 90 ? `${v} sec` : `${Math.round(v / 6) / 10} min`);
+      box.innerHTML = `<section class="ag"><div class="ag-box"><div class="figs hm-big" role="group" aria-label="Choose what the chart shows">${BIG.map(([k, t, show]) => `<button type="button" class="fig" data-show="${k}" aria-pressed="${k === shown}"><span>${t}</span><b>${show(n[k])}</b>${change(k)}</button>`).join('')}</div><div id="hmChart"></div></div>
+          <p class="ag-f">${versus ? `Compared with ${versus}.` : `Since ${date(d.from, { day: 'numeric', month: 'long', year: 'numeric' })}.`}</p></section>
+        <div class="two"><div>${group('What Flytte earned', cash.map(([k, v]) => line(k, signed(v))).join('') + line('Left for Flytte', signed(n.left), `total${n.left < 0 ? ' bad' : ''}`), 'Before salaries, marketing and hosting.')}
+          ${d.services.length ? group('Trips by type', d.services.map((s) => `<div class="ar hm-type"><span class="ar-t"><b>${K.SERVICE_LABEL[s.service] || K.esc(s.service)}</b><i style="width:${Math.max(2, (100 * s.trips) / most)}%"></i></span><span class="ar-v">${count(s.trips)}</span></div>`).join('')) : ''}</div>
+        <div>${group('Riders and drivers', line('Riders who rode', count(n.riders)) + line('Drivers who drove', count(n.drivers)) + line('New drivers', count(n.newDrivers)) + (n.servedPct == null ? '' : line('Requests that found a driver', `${n.servedPct}%`)) + (n.acceptSecs == null ? '' : line('Usual time to find a driver', secs(n.acceptSecs))) + (n.rating == null ? '' : line('Average driver rating', n.rating.toFixed(1))))}
+          ${can('performance') ? group('', row({ icon: 'trend', title: 'Full report', act: 'data-to="performance"' })) : ''}</div></div>`;
+      const draw = () => {
+        const [k, t, show, unit] = BIG.find(([x]) => x === shown), el = K.$('#hmChart', box);
+        if (!d.series.some((x) => x[k])) { el.className = 'hm-none'; el.textContent = { day: `No ${t.toLowerCase()} yet today`, all: `No ${t.toLowerCase()} yet` }[d.span] || `No ${t.toLowerCase()} in this time`; return; }
+        live.columns(el, d.series.map((x) => ({ ...name(x.at), value: x[k], more: k === 'trips' ? `${K.ugx(x.fares)} in fares` : k === 'joined' ? '' : plural(x.trips, 'trip') })), unit, [{ hour: 'Hour', day: 'Day', week: 'Week', month: 'Month' }[d.by], t], { show, short: compact, slots: d.by === 'hour' ? 24 : 0 });
+      };
+      box.querySelectorAll('[data-show]').forEach((b) => b.onclick = () => { shown = b.dataset.show; box.querySelectorAll('[data-show]').forEach((x) => x.setAttribute('aria-pressed', x === b)); draw(); });
+      draw();
     }
 
     // ---------- Company money ----------

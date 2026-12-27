@@ -26,10 +26,8 @@ module.exports = (r, { admin, wrap, bad, limit, clean, endSessions }) => {
 
   // ---------- Home ----------
   r.get('/admin/home', admin, staff.need('view'), wrap(async (req, res) => {
-    const from = money.dayStart(), before = new Date(from.getTime() - 86400e3), sameTime = new Date(Date.now() - 86400e3), can = (p) => staff.can(req.user, p);
-    const day = `SELECT COUNT(*)::int trips, COALESCE(SUM(fare),0)::bigint fares, COALESCE(SUM(commission),0)::bigint commission, COALESCE(SUM(discount),0)::bigint discounts, COUNT(DISTINCT rider_id)::int riders, COUNT(DISTINCT driver_id)::int drivers
-      FROM trips WHERE status = 'completed' AND completed_at >= $1 AND completed_at < $2`;
-    const [now, was, x, waiting, state] = await Promise.all([db.one(day, [from, new Date(Date.now() + 60e3)]), db.one(day, [before, sameTime]), db.one(`SELECT
+    const can = (p) => staff.can(req.user, p);
+    const [x, waiting, state] = await Promise.all([db.one(`SELECT
         (SELECT COUNT(*)::int FROM sos_alerts WHERE resolved = FALSE) sos,
         (SELECT COUNT(*)::int FROM trips WHERE status = 'requested' AND COALESCE(search_started_at, created_at) < NOW() - INTERVAL '2 minutes') unmatched,
         (SELECT COUNT(*)::int FROM trips WHERE status IN ('accepted','arrived','in_progress') AND created_at < NOW() - INTERVAL '3 hours') stuck,
@@ -39,14 +37,11 @@ module.exports = (r, { admin, wrap, bad, limit, clean, endSessions }) => {
         (SELECT COUNT(*)::int FROM trip_issues WHERE status = 'open') issues,
         (SELECT COUNT(*)::int FROM withdrawals WHERE status = 'pending') cashouts,
         (SELECT COUNT(*)::int FROM payments WHERE status = 'pending' AND created_at < NOW() - INTERVAL '10 minutes') payments,
-        (SELECT COUNT(*)::int FROM driver_docs dd JOIN drivers d ON d.user_id = dd.user_id WHERE d.status = 'approved' AND dd.expires_on < CURRENT_DATE) expired,
+        (SELECT COUNT(*)::int FROM driver_docs dd JOIN drivers d ON d.user_id = dd.user_id WHERE d.status = 'approved' AND dd.expires_on < (NOW() AT TIME ZONE 'Africa/Kampala')::date) expired,
         (SELECT COUNT(*)::int FROM trips WHERE status IN ('requested','accepted','arrived','in_progress')) live,
         (SELECT COUNT(*)::int FROM trips WHERE status = 'scheduled') scheduled,
-        (SELECT COUNT(*)::int FROM trips WHERE status IN ('cancelled','no_drivers') AND created_at >= $1) lost,
-        (SELECT COUNT(*)::int FROM users WHERE role = 'rider' AND created_at >= $1) "newRiders",
-        (SELECT COUNT(*)::int FROM drivers d JOIN users u ON u.id = d.user_id WHERE u.created_at >= $1) "newDrivers",
         (SELECT COUNT(*)::int FROM users WHERE role = 'rider' AND deleted_at IS NULL) riders,
-        (SELECT COUNT(*)::int FROM drivers WHERE status = 'approved') "driversAll"`, [from]),
+        (SELECT COUNT(*)::int FROM drivers WHERE status = 'approved') "driversAll"`),
     can('company') ? db.one("SELECT COUNT(*)::int n FROM company_withdrawals WHERE status = 'waiting'") : { n: 0 }, money.state()]);
     const need = [];
     const add = (n, kind, urgent) => { if (n) need.push({ kind, n, ...(urgent ? { urgent: true } : {}) }); };
@@ -59,8 +54,11 @@ module.exports = (r, { admin, wrap, bad, limit, clean, endSessions }) => {
     if (can('drivers.docs')) add(x.changes, 'changes');
     if (can('drivers.manage')) add(x.reports, 'reports');
     if (can('help')) add(x.issues, 'issues');
-    const num = (d) => Object.fromEntries(Object.entries(d).map(([k, v]) => [k, Number(v) || 0]));
-    res.json({ need, now: { ...num(now), online: rt.liveDrivers().length, live: x.live, scheduled: x.scheduled, lost: x.lost, newRiders: x.newRiders, newDrivers: x.newDrivers }, was: num(was), all: { riders: x.riders, drivers: x.driversAll } });
+    res.json({ need, now: { online: rt.liveDrivers().length, live: x.live, scheduled: x.scheduled }, all: { riders: x.riders, drivers: x.driversAll } });
+  }));
+  // Trips, money and people for today, 7 days, 30 days or since the start (src/performance.js).
+  r.get('/admin/home/numbers', admin, staff.need('view'), wrap(async (req, res) => {
+    res.json(await require('./performance').home(['day', 'week', 'month'].includes(req.query.span) ? req.query.span : 'all'));
   }));
 
   // ---------- Company money ----------
