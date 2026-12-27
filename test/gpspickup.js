@@ -15,13 +15,16 @@ const until = async (f, ms = 10000) => { for (const t = Date.now(); Date.now() -
   for (let i = 0; i < 160 && !/running on/.test(log); i++) await sleep(250);
   const sess = await (await fetch(BASE + '/api/auth/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Moses Okello', phone: '077' + String(Date.now()).slice(-7), password: 'secret1' }) })).json();
   const b = await chromium.launch({ executablePath: EXE, args: ['--no-sandbox'] });
-  const open = async (setup, w = 390) => {
-    const c = await b.newContext({ viewport: { width: w, height: 780 }, deviceScaleFactor: 2, serviceWorkers: 'block' }), p = await c.newPage(), errs = [];
+  const open = async (setup, w = 390, on = b) => {
+    const c = await on.newContext({ viewport: { width: w, height: 780 }, deviceScaleFactor: 2, serviceWorkers: 'block' }), p = await c.newPage(), errs = [];
     p.on('pageerror', (e) => errs.push(e.message));
-    const asked = []; p.on('request', (r) => { const m = r.url().match(/drivers\/nearby\?lat=([\d.]+)&lng=([\d.]+)/); if (m) asked.push(+m[1]); });   // the pickup in use
+    const asked = [], lost = []; p.on('request', (r) => { const m = r.url().match(/drivers\/nearby\?lat=([\d.]+)&lng=([\d.]+)/); if (m) asked.push(+m[1]); });   // the pickup in use
     await p.route(/^https?:\/\/(?!localhost)/, (r) => {
       const u = new URL(r.request().url()), lat = u.searchParams.get('lat'), cors = { 'Access-Control-Allow-Origin': '*' };
       if (lat) return r.fulfill({ headers: cors, contentType: 'application/json', body: JSON.stringify({ display_name: `Road ${(+lat).toFixed(3)}, Kampala`, address: { road: `Road ${(+lat).toFixed(3)}`, suburb: 'Kampala' } }) });
+      // The map starts, then every piece of it is lost, as on a very weak signal.
+      if (u.pathname === '/planet') return r.fulfill({ headers: cors, contentType: 'application/json', body: JSON.stringify({ tilejson: '3.0.0', minzoom: 0, maxzoom: 14, tiles: ['https://tiles.openfreemap.org/t/{z}/{x}/{y}.pbf'] }) });
+      if (/\/t\/\d+\//.test(u.pathname)) lost.push(u.pathname);
       return r.abort();
     });
     await p.addInitScript(([s, code]) => {
@@ -36,7 +39,7 @@ const until = async (f, ms = 10000) => { for (const t = Date.now(); Date.now() -
       (0, eval)(code);
     }, [JSON.stringify(sess), setup || '']);
     await p.goto(BASE + '/rider'); await p.waitForSelector('#whereBtn', { timeout: 20000 });
-    return { p, c, errs, asked, row: () => p.evaluate(() => (document.querySelector('.pick-set') || {}).innerText || ''), shot: (n) => process.env.SHOTS && sleep(700).then(() => p.screenshot({ path: `${process.env.SHOTS}/${n}.png` })) };
+    return { p, c, errs, asked, lost, row: () => p.evaluate(() => (document.querySelector('.pick-set') || {}).innerText || ''), shot: (n) => process.env.SHOTS && sleep(700).then(() => p.screenshot({ path: `${process.env.SHOTS}/${n}.png` })) };
   };
   const done = async (x, m) => { ok(!x.errs.length, `${m}: no errors ${x.errs.slice(0, 2).join(' | ')}`); await x.c.close(); };
   const choosePickup = async (p) => { await p.click('#chgPick'); await p.waitForSelector('#res .lrow'); await p.evaluate(() => [...document.querySelectorAll('#res .lrow')].find((r) => /Acacia Mall/.test(r.innerText)).click()); await sleep(200); await p.click('[data-x]'); await sleep(500); };
@@ -72,5 +75,10 @@ const until = async (f, ms = 10000) => { for (const t = Date.now(); Date.now() -
     const x = await open('navigator.geolocation.getCurrentPosition = (good, bad) => { G.calls++; setTimeout(() => bad({ code: 1 }), 50); }');
     ok(await until(() => x.p.$('#setPick')) && await x.p.evaluate(() => G.calls) === 1, 'location switched off: we say so and never guess a pickup'); await done(x, 'location off');
   })()]);
+  // On its own, so drawing the map doesn't slow the timed checks above.
+  const gb = await chromium.launch({ executablePath: EXE, args: ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] }), x = await open('', 390, gb);
+  ok(await until(() => x.p.evaluate(() => { const g = K._maps && K._maps[0]; if (!g) return false; const c = g.getCanvas().getBoundingClientRect(), b = document.querySelector('#map').getBoundingClientRect(); return c.width >= b.width && c.height >= b.height; })), 'the map fills the screen as soon as the app opens');
+  ok(await until(async () => x.lost.length > 0) && !(await sleep(1500)) && await x.p.evaluate(() => !!document.querySelector('.leaflet-gl-layer canvas') && !document.querySelector('.leaflet-tile')), 'losing pieces of it on a weak signal doesn’t swap it for the plain map');
+  await done(x, 'the map'); await gb.close();
   await b.close(); console.log(failed ? `\n${failed} failed` : '\nAll passed'); process.exit(failed ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

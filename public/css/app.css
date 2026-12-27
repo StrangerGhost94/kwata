@@ -2607,3 +2607,4 @@ html.theme-dark .er-goal button { color: var(--brand); }
 .check-big.due { background: var(--brand-soft); color: var(--brand); }
 .cash-ask { margin-top: 12px; }
 .cash-ask .error:empty { display: none; }
+.map-label.flip { transform: translateX(calc(-100% - 28px)); }
