@@ -54,7 +54,7 @@ const serve = (build) => (req, res, next) => {
 };
 
 // Made ready as the server starts, in the order an opening app needs them.
-const FIRST = ['/css/app.css', '/css/dark.css', '/vendor/leaflet/leaflet.css', '/js/common.js', '/js/rider.js', '/vendor/leaflet/leaflet.js', '/vendor/socket.io/socket.io.min.js', '/js/native.js', '/js/talk.js', '/js/driver.js', '/js/nav.js', '/js/maplibre.js',
+const FIRST = ['/css/app.css', '/css/dark.css', '/vendor/leaflet/leaflet.css', '/js/common.js', '/js/rider.js', '/vendor/leaflet/leaflet.js', '/vendor/socket.io/socket.io.min.js', '/js/native.js', '/js/talk.js', '/js/driver.js', '/js/apply.js', '/js/nav.js', '/js/maplibre.js',
   '/vendor/maplibre/maplibre-gl.css', '/vendor/maplibre-leaflet/leaflet-maplibre-gl.js', '/vendor/maplibre/maplibre-gl.mjs', '/vendor/maplibre/maplibre-gl-worker.mjs', '/js/i18n.js'];
 function warm() {
   for (const url of FIRST) { const f = find(url); try { prepare(url, f.file, f.own, fs.statSync(f.file).mtimeMs); } catch { /* sent the ordinary way */ } }

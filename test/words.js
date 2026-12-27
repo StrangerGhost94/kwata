@@ -20,7 +20,7 @@ My Flytte errand is|My Flytte parcel is|your location and|I need help. Follow my
 Bearer|Content-Type|Accept-Language|X-Session-Token|DOMContentLoaded|Escape|Tab|Enter|Notification|700 1em "Plus Jakarta Sans"`.split(/[|\n]/));
 const CODE = /^[a-z]+[A-Z]\w*$|^[A-Z][a-z]+[A-Z]\w*$|^OTPCredential$|&&|\|\||\(|^(page|btn|acct-photo) /;
 const missing = new Set(); let seen = 0;
-for (const f of ['common', 'rider', 'driver', 'talk']) {
+for (const f of ['common', 'rider', 'driver', 'talk', 'apply']) {
   const s = fs.readFileSync(`${DIR}${f}.js`, 'utf8').replace(/^\s*\/\/.*$/gm, '');
   const add = (raw) => {
     const t = raw.replace(/\s+/g, ' ').trim();

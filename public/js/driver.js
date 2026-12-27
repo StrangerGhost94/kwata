@@ -268,34 +268,34 @@
   // ---------- application status (screen 16 + review) ----------
   async function renderPending() {
     const st = S.driver ? S.driver.status : 'pending';
-    let docsKnown = true, info = null;
     if (st === 'pending') {
-      try { info = await K.api('/driver/documents'); } catch { docsKnown = false; }
-      const missing = info ? Object.keys(info.kinds).filter((k) => !info.uploaded[k]) : [];
-      if (missing.length) { K.verifyDocs(root, { onDone: renderPending }); return; }
+      const again = () => start();
+      try {
+        await K.loadApply();
+        const info = await K.api('/driver/documents');
+        if (Object.keys(info.kinds).some((k) => !info.uploaded[k])) K.apply.docs(root, { onDone: again });
+        else K.apply.sent(root, { user: S.user, driver: S.driver, supportPhone: S.config.supportPhone, onDone: again });
+      } catch (e) {
+        root.innerHTML = `<div class="onb" style="text-align:center"><div class="state-box" role="alert" style="margin-top:30vh"><b>Couldn’t open Flytte Driver</b><span>${K.esc(e.message)}</span><button class="btn btn-primary btn-sm" onclick="location.reload()">Try again</button></div></div>`;
+      }
+      return;
     }
     const ask = S.config.supportPhone ? 'Call driver support' : 'Contact the Flytte team';
     const msg = {
-      pending: ['Application under review', 'Thank you. We’re reviewing your documents. We’ll show it here as soon as you’re approved, and we may call you to confirm a few details.'],
       suspended: ['Your account is paused', `${ask} to find out why and how to get back on the road.`],
       rejected: ['We couldn’t approve your account', `${ask} for details.`],
     }[st] || ['Account not active', ''];
     root.innerHTML = `<div class="onb onb-enter" style="text-align:center">
-      <div class="illu" style="margin-top:30px">${st === 'pending' ? `<span style="width:110px;height:70px;display:block">${K.artFor(null, S.driver.vehicleType)}</span>` : K.ic('shield').replace('class="i "', 'class="i" style="width:60px;height:60px;stroke-width:1.6"')}</div>
+      <div class="illu" style="margin-top:30px">${K.ic('shield').replace('class="i "', 'class="i" style="width:60px;height:60px;stroke-width:1.6"')}</div>
       <h1>${msg[0]}</h1><p class="lead" style="max-width:32ch;margin:0 auto 18px">${msg[1]}</p>
       <div style="text-align:left">
         <div class="kv"><span>Vehicle</span><b>${K.esc([S.driver.vehicleColor, S.driver.vehicleMake].filter(Boolean).join(' ') || (S.driver.vehicleType === 'car' ? 'Car' : 'Boda boda'))}</b></div>
         <div class="kv"><span>Number plate</span><b>${K.esc(S.driver.plate)}</b></div>
-        ${st === 'pending' ? `<div class="kv"><span>Documents</span>${docsKnown ? '<b style="color:var(--go)">All uploaded ✓</b>' : '<b class="muted">Couldn’t check right now</b>'}</div>` : ''}
-        <div class="kv"><span>Status</span><b><span class="badge ${st === 'pending' ? 'warn' : 'bad'}">${st === 'pending' ? 'In review' : st}</span></b></div>
+        <div class="kv"><span>Status</span><b><span class="badge bad">${st}</span></b></div>
       </div>
       <div class="spacer"></div>
-      ${st === 'pending' ? '<button class="btn btn-primary btn-block btn-lg" id="check">Check again</button>' : ''}
       ${S.config.supportPhone ? `<a class="btn btn-outline btn-block btn-lg" style="margin-top:8px" href="tel:${K.esc(S.config.supportPhone.replace(/\s/g, ''))}">Call driver support</a>` : ''}
-      <button class="btn btn-link btn-block" id="docs">Update my documents</button>
       <button class="btn btn-link btn-block" id="out" style="color:var(--stop)">Log out</button></div>`;
-    const c = K.$('#check'); if (c) c.onclick = () => location.reload();
-    K.$('#docs').onclick = () => K.verifyDocs(root, { onDone: renderPending, back: renderPending });
     K.$('#out').onclick = () => K.logout();
   }
 
@@ -1349,7 +1349,7 @@
           return `<div class="doc-row ${al ? (al.expired ? 'bad' : 'warn') : ''}">
             <div class="dr-top"><span class="grow"><b>${K.esc(label)}${info.optional[k] ? ' <span class="tiny muted">optional</span>' : ''}</b>
               <span class="small muted">${up ? `Uploaded ${K.when(up)}` : 'Not uploaded'}${al ? ` · <b style="color:${al.expired ? 'var(--stop)' : '#8A5200'}">${al.expired ? 'Expired' : `Expires in ${al.days} day${al.days === 1 ? '' : 's'}`}</b>` : ''}</span></span>
-              ${k === 'photo' || (k === 'vehicle' && up) ? '<button class="btn btn-sm btn-outline" data-idp>Manage</button>'
+              ${k === 'photo' || (/^vehicle/.test(k) && up) ? '<button class="btn btn-sm btn-outline" data-idp>Manage</button>'
                 : `<label class="btn btn-sm btn-outline">${up ? 'Replace' : 'Upload'}<input type="file" accept="image/*" data-k="${k}" hidden capture="environment"></label>`}</div>
             ${expiring ? `<div class="dr-exp"><label for="e-${k}">Expiry date</label><div class="row"><input type="date" id="e-${k}" value="${exp || ''}" class="fill"><button class="btn btn-sm" data-save="${k}" ${up ? '' : 'disabled'}>Save</button></div></div>` : ''}
           </div>`;

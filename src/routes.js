@@ -161,6 +161,22 @@ async function endSessions(user, { only = null, keep = null } = {}) {
   }
   rt.dropPhones(user.id, (sid) => (only ? sid === only : !keep || sid !== keep));
 }
+// The vehicle part of a driver's application, checked. Returns { error } or the details.
+async function driverDetails(body, phone) {
+  const { vehicleType, plate, vehicleMake, vehicleColor, licenseNo, momoNumber } = body;
+  if (!['boda', 'car'].includes(vehicleType)) return { error: 'Choose boda or car.' };
+  if (!plate || String(plate).trim().length < 4) return { error: 'Enter the number plate.' };
+  const s = await getSettings();
+  const services = Object.entries(s.services).filter(([, v]) => v.vehicle === vehicleType).map(([id]) => id);
+  const cc = auth.ccOf(phone), momo = momoNumber ? auth.normalizePhone(momoNumber, cc) : phone;
+  if (!momo) return { error: 'Enter a valid Mobile Money number, or leave it empty to use your phone number.' };
+  return {
+    vehicleType, services: services.join(','), plate: normPlate(plate),
+    vehicleMake: clean(vehicleMake, 60), vehicleColor: clean(vehicleColor, 30),
+    licenseNo: clean(licenseNo, 40) || null, momo,
+    woman: body.woman === true,   // for riders who ask for a woman driver; the team confirms it against the ID
+  };
+}
 // Builds a user (and driver profile) from a form. Returns { error } or { user }.
 async function createAccount(body, role, { approved = false } = {}) {
   const { name, phone, password, email } = body || {};
@@ -174,19 +190,10 @@ async function createAccount(body, role, { approved = false } = {}) {
 
   let driverInfo = null;
   if (role === 'driver') {
-    const { vehicleType, plate, vehicleMake, vehicleColor, licenseNo, momoNumber } = body;
-    if (!['boda', 'car'].includes(vehicleType)) return { error: 'Choose boda or car.' };
-    if (!plate || String(plate).trim().length < 4) return { error: 'Enter the number plate.' };
-    if (!licenseNo) return { error: 'Enter the driving permit number.' };
-    const s = await getSettings();
-    const services = Object.entries(s.services).filter(([, v]) => v.vehicle === vehicleType).map(([id]) => id);
-    if (momoNumber && !auth.normalizePhone(momoNumber, auth.ccOf(p))) return { error: 'Enter a valid Mobile Money number, or leave it empty to use your phone number.' };
-    driverInfo = {
-      vehicleType, services: services.join(','), plate: normPlate(plate),
-      vehicleMake: clean(vehicleMake, 60), vehicleColor: clean(vehicleColor, 30),
-      licenseNo: clean(licenseNo, 40), momo: auth.normalizePhone(momoNumber, auth.ccOf(p)) || p,
-      woman: body.woman === true,   // for riders who ask for a woman driver; the team confirms it against the ID
-    };
+    // An applicant gives the permit number with the photo of the permit. The team types it when adding a driver.
+    if (approved && !body.licenseNo) return { error: 'Enter the driving permit number.' };
+    driverInfo = await driverDetails(body, p);
+    if (driverInfo.error) return driverInfo;
   }
 
   const hash = await bcrypt.hash(String(password), 10);
@@ -234,7 +241,8 @@ r.post('/auth/register', limit(10, 10 * 60e3), wrap(async (req, res) => {
 }));
 
 // ---------- Driver documents ----------
-const DOC_KINDS = { national_id: 'National ID', license: 'Driving permit', vehicle: 'Vehicle photo', photo: 'Profile photo' };
+// Every one of these is needed before the team can approve an application.
+const DOC_KINDS = { license: 'Driving permit', national_id: 'National ID', vehicle: 'Vehicle front', vehicle_back: 'Vehicle back', photo: 'Profile photo' };
 const OPTIONAL_DOCS = { insurance: 'Insurance sticker' };
 const ALL_DOCS = { ...DOC_KINDS, ...OPTIONAL_DOCS };
 // Expiry dates (YYYY-MM-DD) for the documents that run out.
@@ -245,6 +253,32 @@ function expiryDate(v) {
   if (!Number.isFinite(t) || +m[1] < 2000 || +m[1] > 2100) return null;
   return m[0];
 }
+// The required ones a driver hasn't sent. A profile photo waiting for the team's check counts as sent.
+async function missingDocs(userId) {
+  const { rows } = await db.query(`SELECT kind FROM driver_docs WHERE user_id = $1
+    UNION SELECT kind FROM driver_changes WHERE driver_id = $1 AND kind = 'photo' AND status = 'pending'`, [userId]);
+  return Object.keys(DOC_KINDS).filter((k) => !rows.some((x) => x.kind === k));
+}
+// Tells the team once, when the last document of an application arrives.
+async function applicationSent(user, before) {
+  if (before.length && !(await missingDocs(user.id)).length) rt.io.to('admin').emit('admin:new_driver', { id: user.id, name: user.name, ready: true });
+}
+// Someone still applying can correct their details. Once approved, changes go through the team's check instead.
+r.post('/driver/application', auth.requireAuth('driver'), wrap(async (req, res) => {
+  const body = req.body || {}, name = clean(body.name, 80);
+  if (name.length < 2) return bad(res, 'Enter the full name.');
+  const d = await driverDetails(body, req.user.phone);
+  if (d.error) return bad(res, d.error);
+  const done = await db.tx(async (t) => {
+    const row = await t.one(`UPDATE drivers SET vehicle_type = $1, services = $2, plate = $3, vehicle_make = $4, vehicle_color = $5, momo_number = $6, woman = $7
+      WHERE user_id = $8 AND status = 'pending' AND approved_at IS NULL RETURNING user_id`,
+    [d.vehicleType, d.services, d.plate, d.vehicleMake, d.vehicleColor, d.momo, d.woman, req.user.id]);
+    if (row) await t.query('UPDATE users SET name = $1 WHERE id = $2', [name, req.user.id]);
+    return row;
+  });
+  if (!done) return bad(res, 'Your application was already checked. Contact the Flytte team to change these details.', 409);
+  res.json({ ok: true });
+}));
 r.post('/driver/documents/expiry', auth.requireAuth('driver'), wrap(async (req, res) => {
   const { kind } = req.body || {};
   if (!dtools.EXPIRING_KINDS.includes(kind)) return bad(res, 'That document has no expiry date.');
@@ -260,20 +294,28 @@ r.post('/driver/documents', auth.requireAuth('driver'), wrap(async (req, res) =>
   const m = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(String(image || ''));
   if (!m) return bad(res, 'Upload a photo (JPG or PNG).');
   if (m[2].length > 2.8e6) return bad(res, 'That photo is too large. Try again.');
-  const dv = await db.one('SELECT status FROM drivers WHERE user_id = $1', [req.user.id]);
+  const dv = await db.one('SELECT status, license_no FROM drivers WHERE user_id = $1', [req.user.id]);
+  const applying = !!dv && dv.status === 'pending', before = applying ? await missingDocs(req.user.id) : [];
   if (kind === 'photo') {
     // Every profile photo, at sign-up too, is checked by the team against the ID before riders see it.
     // A driver who already has an approved photo keeps it until the new one is approved.
     await db.query("UPDATE driver_changes SET status = 'replaced', decided_at = NOW() WHERE driver_id = $1 AND kind = 'photo' AND status = 'pending'", [req.user.id]);
     await db.query("INSERT INTO driver_changes(driver_id, kind, data) VALUES ($1,'photo',$2)", [req.user.id, JSON.stringify({ mime: m[1], data: m[2] })]);
     rt.io.to('admin').emit('admin:change', { id: req.user.id, name: req.user.name, kind: 'photo' });
+    await applicationSent(req.user, before);
     return res.json({ ok: true, pending: true });
   }
-  if (dv && dv.status === 'approved' && kind === 'vehicle') return bad(res, 'To change your vehicle photo, use “Change vehicle or number plate” on your profile. The Flytte team checks it first.');
+  if (dv && dv.status === 'approved' && (kind === 'vehicle' || (kind === 'vehicle_back' && await db.one("SELECT 1 AS x FROM driver_docs WHERE user_id = $1 AND kind = 'vehicle_back'", [req.user.id])))) return bad(res, 'To change your vehicle photo, use “Change vehicle or number plate” on your profile. The Flytte team checks it first.');
   const exp = dtools.EXPIRING_KINDS.includes(kind) ? expiryDate((req.body || {}).expiresOn) : null;
+  if (kind === 'license' && applying) {
+    const no = clean((req.body || {}).licenseNo, 40);
+    if (!no && !dv.license_no) return bad(res, 'Enter the driving permit number.');
+    if (exp && Date.parse(exp) < Date.now() - 864e5) return bad(res, 'This permit has expired. Upload a valid one.');
+    if (no) await db.query('UPDATE drivers SET license_no = $1 WHERE user_id = $2', [no, req.user.id]);
+  }
   await db.query(`INSERT INTO driver_docs(user_id, kind, mime, data, expires_on) VALUES ($1,$2,$3,$4,$5)
     ON CONFLICT (user_id, kind) DO UPDATE SET mime = EXCLUDED.mime, data = EXCLUDED.data, created_at = NOW(), expires_on = COALESCE(EXCLUDED.expires_on, driver_docs.expires_on)`, [req.user.id, kind, m[1], m[2], exp]);
-  rt.io.to('admin').emit('admin:new_driver', { id: req.user.id, name: req.user.name });
+  await applicationSent(req.user, before);
   res.json({ ok: true });
 }));
 r.get('/driver/documents', auth.requireAuth('driver'), wrap(async (req, res) => {
@@ -685,6 +727,7 @@ r.get('/me', auth.requireAuth(), wrap(async (req, res) => {
     out.driver = d && {
       status: d.status, vehicleType: d.vehicle_type, services: d.services.split(','), plate: d.plate,
       vehicleMake: d.vehicle_make, vehicleColor: d.vehicle_color, momoNumber: d.momo_number, earningsBalance: d.earnings_balance,
+      ...(d.status === 'pending' ? { licenseNo: d.license_no, woman: !!d.woman } : {}),   // for finishing or correcting an application
     };
   }
   res.json(out);
@@ -2287,6 +2330,7 @@ r.get('/admin/drivers', admin, staff.need('drivers.view'), wrap(async (req, res)
     WHERE u.deleted_at IS NULL
     ORDER BY CASE d.status WHEN 'pending' THEN 0 ELSE 1 END, u.id DESC LIMIT 300`);
   res.json(rows.map((x) => ({
+    docsNeeded: Object.keys(DOC_KINDS).length,
     id: x.id, name: x.name, phone: x.phone, status: x.status, vehicleType: x.vehicle_type, plate: x.plate,
     vehicle: [x.vehicle_color, x.vehicle_make].filter(Boolean).join(' '), licenseNo: x.license_no, momoNumber: x.momo_number,
     balance: x.earnings_balance, trips: x.trips, rating: x.rating_count ? Math.round((x.rating_sum / x.rating_count) * 10) / 10 : null,
@@ -2332,6 +2376,7 @@ r.post('/admin/changes/:id', admin, staff.need('drivers.manage'), wrap(async (re
       await tx.query('UPDATE drivers SET plate = $1, vehicle_make = $2, vehicle_color = $3 WHERE user_id = $4', [d.plate, d.make || null, d.color || null, c.driver_id]);
       await tx.query(`INSERT INTO driver_docs(user_id, kind, mime, data) VALUES ($1,'vehicle',$2,$3)
         ON CONFLICT (user_id, kind) DO UPDATE SET mime = EXCLUDED.mime, data = EXCLUDED.data, created_at = NOW()`, [c.driver_id, d.mime, d.photo]);
+      await tx.query("DELETE FROM driver_docs WHERE user_id = $1 AND kind = 'vehicle_back'", [c.driver_id]);   // it shows the old vehicle: the driver adds a new one
     }
   });
   if (!c) return bad(res, 'This request was already handled.', 409);
@@ -2442,6 +2487,12 @@ r.post('/admin/drivers/:id/school', admin, staff.need('drivers.manage'), wrap(as
 r.post('/admin/drivers/:id/status', admin, staff.need('drivers.manage'), wrap(async (req, res) => {
   const status = req.body.status;
   if (!['approved', 'suspended', 'pending', 'rejected'].includes(status)) return bad(res, 'Invalid status.');
+  // Someone who applied can't be approved until every photo is in.
+  if (status === 'approved') {
+    const ap = await db.one("SELECT user_id FROM drivers WHERE user_id = $1 AND approved_at IS NULL", [Number(req.params.id)]);
+    const gaps = ap ? await missingDocs(ap.user_id) : [];
+    if (gaps.length) return bad(res, `This application isn’t complete. Still missing: ${gaps.map((k) => DOC_KINDS[k]).join(', ')}.`);
+  }
   // approved_at: the first approval starts a driver's "new driver" period (lower cash debt limit).
   const d = await db.one("UPDATE drivers SET status = $1, approved_at = CASE WHEN $1 = 'approved' THEN COALESCE(approved_at, NOW()) ELSE approved_at END WHERE user_id = $2 RETURNING user_id", [status, Number(req.params.id)]);
   if (!d) return bad(res, 'Driver not found.', 404);
