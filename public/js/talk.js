@@ -298,7 +298,7 @@
       o.sock().timeout(8000).emit('chat:send', { tripId: m.tripId, text: m.text, kind: m.kind, lat: m.lat, lng: m.lng, cid: m.cid }, (err, r) => {
         if (!err && r && r.ok) return got(r.message);
         const mine = S.messages.find((x) => x.cid === m.cid); if (!mine || !mine.wait) return;
-        mine.failed = true; if (r && r.error) K.toast(r.error); drawLog();
+        mine.failed = true; if (r && r.error) K.oops(r.error); drawLog();
       });
     }
     function open() {

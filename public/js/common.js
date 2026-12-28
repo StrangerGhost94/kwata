@@ -435,7 +435,7 @@
   K.pickBox = (id, name, label, v = '', tr = true) => `<label for="${id}" id="${id}-l">${label}</label><button type="button" class="pick-box" id="${id}" name="${name}" value="${K.esc(v)}" aria-haspopup="dialog" aria-labelledby="${id}-l ${id}-v"><span id="${id}-v"${tr ? '' : ' data-no-tr'}>${K.esc(v)}</span>${K.ic('chevDown', 'sm')}</button>`;
   K.setBox = (el, v) => { el.value = v; el.firstElementChild.textContent = v; el.dispatchEvent(new Event('input', { bubbles: true })); };
   K.bindBox = (el, list, kind) => { el.onclick = async () => {
-    try { await K.loadApply(); } catch (e) { K.toast(e.message, 5000); return; }
+    try { await K.loadApply(); } catch (e) { K.oops(e.message, 5000); return; }
     const v = await K.apply.choose(list, el.value, kind && kind()); if (v) K.setBox(el, v);
   }; };
   // People this phone has booked or sent to before (kept only on this phone, for this account).
@@ -464,14 +464,23 @@
   };
   K.etaMin = (a, b) => Math.max(1, Math.round(((K.km(a, b) * 1.3) / 20) * 60));
 
+  // ---------- alerts at the top ----------
+  // Drops from under the clock and goes away by itself; a tap or a flick up sends it away sooner.
+  // A tick for something done, an exclamation mark for something wrong, a bell for news.
+  const BAD = /^(Couldn’t|Can’t|Not enough|Location is off|We couldn’t)|didn’t|wasn’t|\bnot (saved|paid|completed)/, GOOD = /\b(saved|copied|received|paid|added|updated|changed|sent|removed|applied|topped up|active|ready|signed out|Refunded|Done)\b/i;
   let toastTimer;
-  K.toast = function (text, ms = 3500) {
-    let el = document.getElementById('toast');
-    if (el) el.remove();
-    el = document.createElement('div'); el.id = 'toast'; el.setAttribute('role', 'status');
-    el.textContent = text; document.body.appendChild(el);
-    clearTimeout(toastTimer); toastTimer = setTimeout(() => el.remove(), ms);
+  K.toast = function (text, ms = 3500, kind) {
+    text = String(text); kind = kind || (BAD.test(text) ? 'bad' : text.length < 60 && GOOD.test(text) ? 'ok' : '');
+    const old = document.getElementById('toast'); if (old) old.remove();
+    const el = document.createElement('div'); el.id = 'toast'; el.className = kind; el.setAttribute('role', kind === 'bad' ? 'alert' : 'status');
+    el.innerHTML = `<i class="t-ic" aria-hidden="true">${kind === 'ok' ? K.ic('check') : kind ? '!' : K.ic('bell')}</i><span></span>`;
+    el.lastChild.textContent = text; document.body.appendChild(el);
+    const go = () => { clearTimeout(toastTimer); el.classList.add('out'); setTimeout(() => el.remove(), K.reduced() ? 0 : 240); };
+    let y = null;
+    el.onpointerdown = (e) => { y = e.clientY; }; el.onpointermove = (e) => { if (y !== null && y - e.clientY > 8) { y = null; go(); } }; el.onclick = go;
+    clearTimeout(toastTimer); toastTimer = setTimeout(go, ms);
   };
+  K.oops = (text, ms = 4500) => K.toast(text, ms, 'bad');
 
   // ---------- Back button ----------
   // Every dialog, sheet page and tab page that opens gets a history entry, so Back (Android's button or
@@ -947,7 +956,7 @@
       // The launch screen is white when signed in, so it only counts as dark on the signed-out launch,
       // and stops counting the moment it starts fading (otherwise the bottom fade flashes black).
       const darkLaunch = document.documentElement.classList.contains('launch-dark') && q('.splash:not(.out)');
-      if (q('#req') || q('.onboard') || darkLaunch) c = STRIP.dark;
+      if (q('#req') || q('.onboard') || darkLaunch) c = !darkLaunch ? STRIP.dark : APP === 'rider' ? '#F9BC45' : '#04404F';   // the photo’s own colour
       else if (q('.page.grouped:not(.hidden)')) c = STRIP.grouped;
       else if (q('.page:not(.hidden)') || q('.onb')) c = STRIP.page;
       else if (q('#sheet.collapsed') || q('.sheet-dock.floating') || (q('#map') && !q('#sheet'))) c = STRIP.map;
@@ -1233,12 +1242,12 @@
     let draft = {}, dir = 'fwd';
     K.ready();
     // Auth layout: photo header with the logo, white card that slides up with the form.
-    const pic = role === 'driver' ? 'driver' : 'launch';   // drivers have their own photo
+    const pic = role === 'driver' ? 'drive' : 'ride';   // drivers have their own photo
     const shell = (inner, back, tall) => {
       // The very first screen arrives from the launch photo, so it doesn't also slide in.
       const first = !!document.querySelector('#splash:not(.out)');
       root.innerHTML = `<div class="auth2 ${tall ? 'tall ' : ''}${first ? '' : dir === 'back' ? 'nav-back' : 'nav-fwd'}">
-        <div class="auth-hero"><img src="/img/${pic}.webp" srcset="/img/${pic}-960.webp 960w, /img/${pic}.webp 1440w" sizes="max(100vw, 56.25vh)" alt="" decoding="async"><div class="auth-shade"></div>
+        <div class="auth-hero"><img src="/img/${pic}.webp" srcset="/img/${pic}-960.webp 960w, /img/${pic}.webp 1440w" sizes="max(100vw, 56.25vh)" alt="" decoding="async">
           ${back ? `<button class="glass-back" data-back aria-label="Back">${K.ic('back')}</button>` : ''}
           <div class="auth-logo">${K.wordmark(role === 'driver')}</div></div>
         <div class="auth-card">${inner}</div></div>`;
@@ -1947,7 +1956,7 @@
       if (al) al.onclick = async () => {
         K.haptic(); al.disabled = true;
         try { if (alertsOn) { await K.push.disable(); alertsOn = false; } else { await K.push.enable(); alertsOn = true; K.toast('Trip alerts are on'); } }
-        catch (e) { K.toast(e.message, 6000); }
+        catch (e) { K.oops(e.message, 6000); }
         draw();
       };
     };

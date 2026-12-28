@@ -168,16 +168,10 @@
   // ---------- location ----------
   // If we can't get the rider's location we never guess one: we say why and ask
   // them to set the pickup themselves before they can request a ride.
-  const LOC_MSG = {
-    denied: 'Location access is off for Flytte. Set your pickup point, or allow location for this site in your browser or phone settings and try again.',
-    unavailable: 'Your phone couldn’t find your position right now. Set your pickup point, or try again outside or near a window.',
-    timeout: 'Finding your position took too long. Set your pickup point, or try again.',
-    unsupported: 'This browser can’t share your location. Set your pickup point to continue.',
-  };
   function locate(userAsked) {
     const failed = (why) => {
       S.loc = why;
-      if (userAsked) K.toast(why === 'denied' ? 'Location is off. Set your pickup point instead.' : 'We couldn’t find your location. Set your pickup point instead.', 4500);
+      if (userAsked && (S.pickup || S.view !== 'home')) K.toast(why === 'denied' ? 'Location is off. Set your pickup point instead.' : 'We couldn’t find your location. Set your pickup point instead.', 4500);
       if (!S.pickup && !S.gps) map.setView([K.KAMPALA.lat, K.KAMPALA.lng], 13); // just a map view, never a pickup
       patchHome('loc');
     };
@@ -402,7 +396,7 @@
     if (S.pickup || S.loc === 'finding' || S.loc === 'ok' || !S.loc) return '';   // where you are: the pickup box in search says so
     return `<div class="loc-card" role="alert">
       <span class="ic" aria-hidden="true">${K.ic('locate')}</span>
-      <span class="grow"><b>We couldn’t find your location</b><span>${LOC_MSG[S.loc] || LOC_MSG.unavailable}</span></span>
+      <span class="grow"><b>${S.loc === 'denied' ? 'Location is off' : 'We couldn’t find your location'}</b><span>${S.loc === 'denied' ? 'Turn it on in Settings, or set your pickup.' : 'You can still set your pickup.'}</span></span>
       <span class="loc-actions"><button class="btn btn-primary btn-sm" id="setPick">Set pickup</button>${S.loc !== 'unsupported' ? '<button class="btn btn-sm" id="retryLoc">Try again</button>' : ''}</span>
     </div>`;
   }
@@ -604,7 +598,7 @@
           const out = await K.api('/me', { savedPlaces: { [saveAs]: { lat: p.lat, lng: p.lng, address: p.name, label: opts.label } } }, 'PATCH');
           saveUser(out.user); K.toast(`${opts.label || (saveAs === 'home' ? 'Home' : 'Work')} saved`); close();
           if (opts.onSaved) opts.onSaved(); else if (S.view === 'home') render();
-        } catch (e) { K.toast(e.message); }
+        } catch (e) { K.oops(e.message); }
         return;
       }
       sErr.textContent = '';
@@ -910,7 +904,7 @@
         m.el.querySelectorAll('[data-people]').forEach((x) => x.classList.toggle('btn-primary', x === b));
         K.$('#splitInfo', m.el).textContent = `${K.ugx(out.share)} each · ${out.paid} of ${out.people - 1} paid`;
         K.$('#splitSend', m.el).disabled = false; K.$('#splitCopy', m.el).disabled = false;
-      } catch (e) { K.toast(e.message); }
+      } catch (e) { K.oops(e.message); }
     });
     K.$('#splitSend', m.el).onclick = () => { if (!window.open('https://wa.me/?text=' + encodeURIComponent(text()), '_blank', 'noopener')) K.share(link, text()); };
     K.$('#splitCopy', m.el).onclick = async () => { try { await navigator.clipboard.writeText(text()); K.toast('Link copied'); } catch { prompt('Copy this link', link); } };
@@ -1056,7 +1050,7 @@
       try {
         const out = await K.api('/me', { savedPlaces: { [ps.key]: { lat: d.lat, lng: d.lng, address, label: ps.label } } }, 'PATCH');
         saveUser(out.user); K.toast(`${name} saved`); const after = ps.onSaved; leave(); if (after) after();
-      } catch (e) { K.toast(e.message); }
+      } catch (e) { K.oops(e.message); }
     };
   }
 
@@ -1093,8 +1087,8 @@
       btn.disabled = false; btn.textContent = `Request ${svcName(S.service)}`;
       if (e.code === 'WALLET_LOCK' || e.code === 'WALLET_SETUP') { book(); return; }   // the pass ran out: ask again
       if (e.code === 'NEED_REASON') { S.tripReason = null; const c2 = bizCompanies('business')[0]; if (c2) c2.requireReason = true; book(); return; }
-      if (e.code === 'UNPAID_TRIP') { if (await openUnpaid()) { K.toast(e.message, 5000); return; } }
-      if (/Prices have just changed/.test(e.message)) { K.toast(e.message, 5000); refreshQuote(); return; }
+      if (e.code === 'UNPAID_TRIP') { if (await openUnpaid()) { K.oops(e.message, 5000); return; } }
+      if (/Prices have just changed/.test(e.message)) { K.oops(e.message, 5000); refreshQuote(); return; }
       err.textContent = e.message;
     }
   }
@@ -1133,7 +1127,7 @@
         <button class="btn btn-ghost btn-block btn-lg" data-close>Not now</button></div>`, { ask: true });
       K.$('[data-on]', m.el).onclick = async () => {
         try { await K.push.enable(); m.close(); K.toast('Trip alerts are on'); }
-        catch (e) { m.close(); K.toast(e.message, 6000); }
+        catch (e) { m.close(); K.oops(e.message, 6000); }
       };
     }, 1400);
   }
@@ -1214,7 +1208,7 @@
       <div class="sheet-foot">${wait ? '' : `<button class="btn btn-primary btn-block btn-lg" id="payAgain" style="margin-bottom:8px">${pp.state === 'stale' ? 'Send the request again' : 'Try again'}</button>`}
         <button class="btn btn-outline btn-block btn-lg" id="payOther">Other ways to pay</button><button class="btn btn-ghost btn-block" id="payStop" style="margin-top:6px">Cancel</button></div>`;
     const here = () => S.view === 'paying' && S.trip && S.trip.id === t.id;
-    const fail = (e) => { const el = K.$('#err'); if (here() && el) el.textContent = e.message; else K.toast(e.message, 4500); };
+    const fail = (e) => { const el = K.$('#err'); if (here() && el) el.textContent = e.message; else K.oops(e.message, 4500); };
     const now = async () => { const x = await K.api(`/trips/${t.id}/now`).catch(() => null), p = x && x.payPrompt; if (x && here() && !(p && p.state === pp.state && p.txRef === pp.txRef)) onTrip(x); };
     if (wait) {
       let n = 0;
@@ -1232,7 +1226,7 @@
     };
     bindSend('#payAgain', send, fail);
     K.$('#payStop').onclick = async () => {
-      try { await K.api(`/trips/${t.id}/cancel`, { reason: 'rider' }); } catch (e) { K.toast(e.message, 4500); now(); return; }
+      try { await K.api(`/trips/${t.id}/cancel`, { reason: 'rider' }); } catch (e) { K.oops(e.message, 4500); now(); return; }
       if (!here()) return;
       S.trip = null;
       if (S.quote && S.route && S.drop) { S.view = 'choose'; render(); showRoute(); refreshQuote(); } else reset();
@@ -1288,7 +1282,7 @@
       try {
         const out = await K.api(`/trips/${t.id}/notify-me`, { on });
         t.waiting = on; t.waitAlerts = !!out.alerts; if (S.trip === t && S.view === 'none') vNone();
-      } catch (e) { K.toast(e.message); }
+      } catch (e) { K.oops(e.message); }
     };
     const tell = K.$('#tellMe'); if (tell) tell.onclick = () => { tell.disabled = true; waitFor(true); };
     const stopW = K.$('#stopWait'); if (stopW) stopW.onclick = () => waitFor(false);
@@ -1394,7 +1388,7 @@
           await K.api(`/trips/${t.id}/tip`, { amount, method: x.dataset.m, walletPass });
           if (x.dataset.m === 'wallet') S.user.walletBalance -= amount;
           S.trip.tip = amount; S.trip.tipMethod = x.dataset.m; m.close(); K.toast('Tip sent. Thank you.'); render();
-        } catch (e) { K.toast(e.message); }
+        } catch (e) { K.oops(e.message); }
       });
     });
   }
@@ -1564,7 +1558,7 @@
     clearTimeout(payTimer); clearTimeout(payTick);
     if (!needsPay) { if (paySheet) { paySheet.close(); paySheet = null; } return; }
     const here = () => S.view === 'done' && S.trip && S.trip.id === t.id && S.trip.paymentStatus !== 'paid';
-    const fail = (e) => { const el = K.$('#err'); if (el) el.textContent = e.message; else K.toast(e.message, 4500); };
+    const fail = (e) => { const el = K.$('#err'); if (el) el.textContent = e.message; else K.oops(e.message, 4500); };
     const paid = (method, text) => { S.trip.paymentStatus = 'paid'; if (method) S.trip.paymentMethod = method; K.toast(text); render(); };
     const pp = t.payPrompt;
     if (t.cashState === 'claimed') { /* the driver's answer arrives by itself */ } else if (pp && pp.state === 'waiting') {
@@ -1896,7 +1890,7 @@
         m.close(); reset();
         if (out.fee) K.toast(`Ride cancelled. ${K.ugx(out.fee)} cancellation fee paid to ${name}.`, 5000);
         else if (out.backToWallet) K.toast(`Ride cancelled. ${K.ugx(out.backToWallet)} is in your Flytte Wallet.`, 5000);
-      } catch (e) { K.toast(e.message); }
+      } catch (e) { K.oops(e.message); }
     };
   }
 
@@ -1951,7 +1945,7 @@
     go.onclick = async () => {
       const c = m.getCenter(), free = K.busy(go, 'Sending…');
       try { await K.api(`/trips/${t.id}/pickup`, { lat: c.lat, lng: c.lng, note: K.$('#spotNote', page).value }); close(); K.toast(`${name} now has your exact spot`); }
-      catch (e) { K.toast(e.message); free(); }
+      catch (e) { K.oops(e.message); free(); }
     };
   }
 
@@ -2042,7 +2036,7 @@
   function cancelScheduled(id) {
     const m = K.modal(`<h2>Cancel scheduled ride?</h2><p class="muted">There’s no charge for cancelling a scheduled ride.</p>
       <button class="btn btn-danger btn-block btn-lg" id="yes">Cancel ride</button><button class="btn btn-block" style="margin-top:8px" data-close>Keep it</button>`, { ask: true });
-    K.$('#yes', m.el).onclick = async () => { try { await K.api(`/trips/${id}/cancel`, {}); m.close(); K.toast('Scheduled ride cancelled'); loadUpcoming(); } catch (e) { K.toast(e.message); } };
+    K.$('#yes', m.el).onclick = async () => { try { await K.api(`/trips/${id}/cancel`, {}); m.close(); K.toast('Scheduled ride cancelled'); loadUpcoming(); } catch (e) { K.oops(e.message); } };
   }
 
   async function openInvite(onBack) {
@@ -2062,7 +2056,7 @@
     };
     sp.body.innerHTML = K.skeleton('list', 2);
     if (S.growth) draw(S.growth);
-    try { S.growth = await K.api('/me/growth'); draw(S.growth); } catch (e) { if (!S.growth) K.failed(sp.body, e.message, async () => { try { S.growth = await K.api('/me/growth'); draw(S.growth); } catch (x) { K.toast(x.message); } }); }
+    try { S.growth = await K.api('/me/growth'); draw(S.growth); } catch (e) { if (!S.growth) K.failed(sp.body, e.message, async () => { try { S.growth = await K.api('/me/growth'); draw(S.growth); } catch (x) { K.oops(x.message); } }); }
   }
 
   async function openRewards(onBack) {
@@ -2100,12 +2094,12 @@
       const rb = K.$('#redeem', sp.page); if (rb) rb.onclick = async () => {
         const btn = K.$('#redeem', sp.page); btn.disabled = true;
         try { const out = await K.api('/rewards/redeem', {}); S.user.walletBalance = out.walletBalance; K.toast(`${K.ugx(rw.redeemValue)} added to your wallet`); S.growth = await K.api('/me/growth'); draw(S.growth); }
-        catch (e) { K.toast(e.message); btn.disabled = false; }
+        catch (e) { K.oops(e.message); btn.disabled = false; }
       };
     };
     sp.body.innerHTML = K.skeleton('list', 2);
     if (S.growth) draw(S.growth);
-    try { S.growth = await K.api('/me/growth'); draw(S.growth); } catch (e) { if (!S.growth) K.failed(sp.body, e.message, async () => { try { S.growth = await K.api('/me/growth'); draw(S.growth); } catch (x) { K.toast(x.message); } }); }
+    try { S.growth = await K.api('/me/growth'); draw(S.growth); } catch (e) { if (!S.growth) K.failed(sp.body, e.message, async () => { try { S.growth = await K.api('/me/growth'); draw(S.growth); } catch (x) { K.oops(x.message); } }); }
   }
 
   // ---------- tabs: activity & account (screens 11–13) ----------
@@ -2207,7 +2201,7 @@
         const have = allTrips(), page = await K.api(`/trips/history?before=${Math.min(...have.map((t) => t.id))}`);
         S.older = [...have, ...page]; S.olderDone = page.length < 30;
         if (el.isConnected) paintActivity(el, el.dataset.filter);
-      } catch (e) { K.toast(e.message); if (old.isConnected) { old.disabled = false; old.textContent = 'Show older trips'; } }
+      } catch (e) { K.oops(e.message); if (old.isConnected) { old.disabled = false; old.textContent = 'Show older trips'; } }
     };
     // Each sketch becomes a real map picture of the trip as it scrolls into view.
     const showSnap = (box) => {
@@ -2354,17 +2348,17 @@
       const $ = (s) => K.$(s, sp.page);
       if ($('#send')) $('#send').onclick = () => sendDelivery(c0, d && d.shop, null, load);
       if ($('#copy')) $('#copy').onclick = async () => { try { await navigator.clipboard.writeText(d.link); K.toast('Link copied'); } catch { K.toast(d.link, 6000); } };
-      if ($('#usePay')) $('#usePay').onclick = async () => { try { S.user = (await K.api('/me', { payPref: 'business' }, 'PATCH')).user; K.toast(`${c0.name} is now your payment method`); } catch (e) { K.toast(e.message); } };
+      if ($('#usePay')) $('#usePay').onclick = async () => { try { S.user = (await K.api('/me', { payPref: 'business' }, 'PATCH')).user; K.toast(`${c0.name} is now your payment method`); } catch (e) { K.oops(e.message); } };
       if ($('#pay')) $('#pay').onclick = () => payStatement(d, load);
       if ($('#topup')) $('#topup').onclick = () => topUpCompany(d, load);
       if ($('#rules')) $('#rules').onclick = () => editRules(d, load);
-      sp.body.querySelectorAll('[data-uninvite]').forEach((b) => b.onclick = async () => { try { await K.api(`/business/${id}/invites/remove`, { phone: b.dataset.uninvite }); load(); } catch (e) { K.toast(e.message); } });
+      sp.body.querySelectorAll('[data-uninvite]').forEach((b) => b.onclick = async () => { try { await K.api(`/business/${id}/invites/remove`, { phone: b.dataset.uninvite }); load(); } catch (e) { K.oops(e.message); } });
       if ($('#add')) $('#add').onclick = () => addStaff(d, load);
       if ($('#stmt')) $('#stmt').onclick = () => openStatement(d);
       if ($('#edit')) $('#edit').onclick = () => editCompany(d, load);
       sp.body.querySelectorAll('[data-uid]').forEach((b) => b.onclick = () => editStaff(d, d.staff.find((x) => x.userId === +b.dataset.uid), load));
       sp.body.querySelectorAll('[data-rq]').forEach((b) => b.onclick = () => { const q = d.requests.find((x) => x.id === +b.dataset.rq); sendDelivery(c0, d.shop, q, load); });
-      sp.body.querySelectorAll('[data-dq]').forEach((b) => b.onclick = async () => { try { await K.api(`/business/${id}/requests/${b.dataset.dq}`, { status: 'declined' }); load(); } catch (e) { K.toast(e.message); } });
+      sp.body.querySelectorAll('[data-dq]').forEach((b) => b.onclick = async () => { try { await K.api(`/business/${id}/requests/${b.dataset.dq}`, { status: 'declined' }); load(); } catch (e) { K.oops(e.message); } });
       sp.body.querySelectorAll('[data-wa]').forEach((b) => b.onclick = () => notifyCustomer(id, +b.dataset.wa));
     };
     sp.body.innerHTML = K.skeleton('list', 4);
@@ -2386,7 +2380,7 @@
       const out = await K.api(`/business/${companyId}/deliveries/${tripId}/notify`, {});
       if (out.texted) K.toast('Texted to the customer');
       else window.open(waLink(out.phone, out.text), '_blank', 'noopener');
-    } catch (e) { K.toast(e.message); }
+    } catch (e) { K.oops(e.message); }
   }
 
   // Book a shop delivery: the customer, what it is and where. Billed to the shop account.
@@ -2584,7 +2578,7 @@
         if (a === 'driver' && !(await K.ask('Change driver?', 'Find a different usual driver from the next ride?', 'Change driver'))) return;
         if (a === 'code' && !(await K.ask('New code?', 'Make a new handover code? Send the new one to the school.', 'New code'))) return;
         try { const p = await K.api(`/school/plans/${id}`, body, 'PATCH'); S.plans = S.plans.map((x) => (x.id === id ? p : x)); draw(); K.toast({ pause: 'School run paused', resume: 'School run back on', driver: 'We’ll match a new driver on the next ride', code: 'New code made. Send it to the school.' }[a]); }
-        catch (e) { K.toast(e.message); }
+        catch (e) { K.oops(e.message); }
       }));
     };
     sp.body.innerHTML = K.skeleton('list', 3);
@@ -2648,7 +2642,7 @@
           ${perks}
           <div class="set-card list" style="margin-top:14px"><button class="set-row" id="ar" role="switch" aria-checked="${p.autoRenew}"><span class="row-ic">${K.ic('wallet', 'sm')}</span><span class="grow"><b>Renew from my wallet</b><small>${p.autoRenew ? `${K.ugx(pc.price)} on ${dayMonth(p.endsAt)}, if your wallet has it` : 'Off · your pass ends on ' + dayMonth(p.endsAt)}</small></span><span class="set-switch${p.autoRenew ? ' on' : ''}" aria-hidden="true"><i></i></span></button></div>
           ${passBuyable() ? `<button class="btn btn-block" id="more" style="margin-top:12px">Add another ${pc.days} days</button>` : ''}`;
-        K.$('#ar', sp.page).onclick = async () => { try { S.pass = await K.api('/me/pass/renew', { on: !p.autoRenew }); draw(S.pass); } catch (e) { K.toast(e.message); } };
+        K.$('#ar', sp.page).onclick = async () => { try { S.pass = await K.api('/me/pass/renew', { on: !p.autoRenew }); draw(S.pass); } catch (e) { K.oops(e.message); } };
         const mb = K.$('#more', sp.page); if (mb) mb.onclick = () => buyPass(draw);
         return;
       }
@@ -2808,12 +2802,12 @@
           ${!S.config.smsLogin ? row('pw', 'lock', 'Password', 'Change your password') : ''}
         </div>`;
       K.$('#pic', sp.body).onclick = () => pickPhoto(draw);
-      const del = K.$('#picDel', sp.body); if (del) del.onclick = async () => { try { saveUser((await K.api('/me', { photo: null }, 'PATCH')).user); draw(); } catch (e) { K.toast(e.message); } };
+      const del = K.$('#picDel', sp.body); if (del) del.onclick = async () => { try { saveUser((await K.api('/me', { photo: null }, 'PATCH')).user); draw(); } catch (e) { K.oops(e.message); } };
       const nm = K.$('#nm', sp.body), ns = K.$('#nf button', sp.body);
       nm.oninput = () => { ns.hidden = !nm.value.trim() || nm.value.trim() === S.user.name; };
       K.$('#nf', sp.body).onsubmit = async (e) => {
         e.preventDefault(); if (ns.hidden) { nm.blur(); return; }
-        try { saveUser((await K.api('/me', { name: nm.value }, 'PATCH')).user); ns.hidden = true; nm.blur(); K.toast('Name saved'); } catch (x) { K.toast(x.message); }
+        try { saveUser((await K.api('/me', { name: nm.value }, 'PATCH')).user); ns.hidden = true; nm.blur(); K.toast('Name saved'); } catch (x) { K.oops(x.message); }
       };
       sp.body.querySelectorAll('[data-a]').forEach((b) => b.onclick = () => {
         if (b.dataset.a === 'phone') changePhone(draw);
@@ -2886,7 +2880,7 @@
     const p = { ...(S.user.ridePrefs || {}) }; let last = Promise.resolve(), sp;
     const save = () => {
       const now = { ...p };
-      last = last.then(async () => { try { saveUser((await K.api('/me', { ridePrefs: now }, 'PATCH')).user); S.note = ''; applyPrefs(); } catch (e) { K.toast(e.message); } });
+      last = last.then(async () => { try { saveUser((await K.api('/me', { ridePrefs: now }, 'PATCH')).user); S.note = ''; applyPrefs(); } catch (e) { K.oops(e.message); } });
       return last;
     };
     const note = () => { const v = K.$('#pn', sp.body).value.trim(); if (v === (p.note || '')) return last; p.note = v; return save(); };
@@ -2915,7 +2909,7 @@
     K.$('#on', m.el).onclick = (e) => { on = !on; const b = e.currentTarget; b.setAttribute('aria-checked', on); b.querySelector('.set-switch').classList.toggle('on', on); };
     K.$('#sv', m.el).onclick = async () => {
       try { saveUser((await K.api('/me', { nightShare: { on, from: K.$('#fr', m.el).value } }, 'PATCH')).user); m.close(); K.toast(on ? 'Night trips will be shared' : 'Night sharing is off'); after && after(); }
-      catch (e) { K.toast(e.message); }
+      catch (e) { K.oops(e.message); }
     };
   }
 
@@ -2965,13 +2959,13 @@
           ${x.current ? '' : `<button class="btn btn-sm" data-out="${K.esc(x.id)}">Sign out</button>`}</div>`).join('') || '<p class="small muted" style="padding:14px 0;margin:0">Only this phone.</p>'}</div>
         ${d.legacy ? '<p class="tiny muted" style="margin:10px 4px 0">Phones that signed in before this list existed don’t show here. “Sign out other devices” signs them out too.</p>' : ''}
         ${others.length || d.legacy ? '<button class="btn btn-block btn-lg" id="all" style="margin-top:16px;color:var(--stop)">Sign out other devices</button>' : ''}`;
-      sp.body.querySelectorAll('[data-out]').forEach((b) => b.onclick = async () => { try { await K.api(`/me/sessions/${b.dataset.out}/revoke`, {}); K.toast('Signed out'); load(); } catch (e) { K.toast(e.message); } });
+      sp.body.querySelectorAll('[data-out]').forEach((b) => b.onclick = async () => { try { await K.api(`/me/sessions/${b.dataset.out}/revoke`, {}); K.toast('Signed out'); load(); } catch (e) { K.oops(e.message); } });
       const all = K.$('#all', sp.body); if (all) all.onclick = async () => {
         try {
           const out = await K.api('/me/sessions/revoke-others', {});
           if (out.token) { const s = K.session.get(); if (s) { s.token = out.token; K.session.set(s); } }
           K.toast(others.length || d.legacy ? 'Other devices are signed out' : 'No other devices'); load();
-        } catch (e) { K.toast(e.message); }
+        } catch (e) { K.oops(e.message); }
       };
     };
     load();
@@ -3030,7 +3024,7 @@
         await K.api('/feedback', { stars, note: K.$('#nt', m.el).value });
         m.close(); K.toast(stars >= 4 ? 'Thank you! Tell a friend about Flytte too.' : 'Thank you. The team reads every message.', 4000);
         if (stars === 5) setTimeout(shareFlytte, 900);
-      } catch (e) { K.toast(e.message); }
+      } catch (e) { K.oops(e.message); }
     };
   }
   async function shareFlytte() {
@@ -3055,12 +3049,12 @@
       <button class="btn btn-block red" id="rm">Remove email</button></div>`);
     K.$('#rcpt', m.el).onclick = async () => {
       try { const out = await K.api('/me/email/settings', { receipts: !S.user.emailReceipts }); apply(out.user); m.close(); setTimeout(() => openEmail(after), 280); after && after(); }
-      catch (e) { K.toast(e.message); }
+      catch (e) { K.oops(e.message); }
     };
     K.$('#chg', m.el).onclick = () => { const host = m.el.querySelector('.email-modal'); K.emailFlow(host, { onDone: (nu) => { apply(nu); m.close(); after && after(); } }); };
     K.$('#rm', m.el).onclick = async () => {
       try { const out = await K.api('/me/email/settings', { remove: true }); apply(out.user); m.close(); K.toast('Email removed'); after && after(); }
-      catch (e) { K.toast(e.message); }
+      catch (e) { K.oops(e.message); }
     };
   }
 
@@ -3095,7 +3089,7 @@
         ${S.config.paymentsDemo ? '<p class="tiny faint" style="margin-top:10px">Test mode: Mobile Money and card payments complete instantly without charging you.</p>' : ''}`;
       sp.body.querySelectorAll('[data-p]').forEach((b) => b.onclick = async () => {
         if (onPick) { sp.close(); onPick(b.dataset.p); return; }
-        try { S.user = (await K.api('/me', { payPref: b.dataset.p }, 'PATCH')).user; } catch (e) { K.toast(e.message); return; }
+        try { S.user = (await K.api('/me', { payPref: b.dataset.p }, 'PATCH')).user; } catch (e) { K.oops(e.message); return; }
         draw();
       });
       if (live) { K.$('#top', sp.page).onclick = () => openTopup(draw); K.$('#momoCh', sp.page).onclick = () => changeMomo(() => { draw(); if (S.view === 'choose') render(); }); }
@@ -3119,7 +3113,7 @@
         <p class="tiny muted" style="margin:10px 4px 0">Your places show on Home and at the top of search.</p>`;
       sp.body.querySelectorAll('[data-set]').forEach((b) => b.onclick = () => openSearch({ saveAs: b.dataset.set, label: b.dataset.label, onSaved: draw }));
       sp.body.querySelectorAll('[data-del]').forEach((b) => b.onclick = async () => {
-        try { saveUser((await K.api('/me', { savedPlaces: { [b.dataset.del]: null } }, 'PATCH')).user); draw(); } catch (e) { K.toast(e.message); }
+        try { saveUser((await K.api('/me', { savedPlaces: { [b.dataset.del]: null } }, 'PATCH')).user); draw(); } catch (e) { K.oops(e.message); }
       });
       const add = K.$('#addPl', sp.body);
       if (add) add.onclick = () => {
@@ -3187,7 +3181,7 @@
       bindWalletLock({ el: sp.body }, load);
     };
     const load = async () => {
-      let w; try { w = await K.api('/wallet'); } catch (e) { if (!S.wallet) K.failed(sp.body, 'Couldn’t load your wallet', load); else K.toast(e.message); return; }
+      let w; try { w = await K.api('/wallet'); } catch (e) { if (!S.wallet) K.failed(sp.body, 'Couldn’t load your wallet', load); else K.oops(e.message); return; }
       try { const st = await K.api('/wallet/lock'); S.user.walletPin = !!st.pinSet; S.user.walletLock = !!st.enabled; } catch {}
       S.wallet = w; S.user.walletBalance = w.balance;
       if (sp.body.isConnected) draw(w);

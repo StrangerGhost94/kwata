@@ -83,7 +83,7 @@
   };
 
   window.FlytteAdmin = ({ can, go, form, tidy, me, live, counts }) => {
-    const toastErr = (e) => { if (e.code !== 'CANCELLED') K.toast(e.message, 6000); };
+    const toastErr = (e) => { if (e.code !== 'CANCELLED') K.oops(e.message, 6000); };
     // Runs what a button does: one press at a time, and says what went wrong.
     const press = (el, fn) => { if (el) el.onclick = async () => { el.disabled = true; try { await fn(el); } catch (e) { toastErr(e); if (e.code === 'NEED_KEY') go('security'); } el.disabled = false; }; };
     const all = (root, sel, fn) => root.querySelectorAll(sel).forEach((el) => press(el, fn));
@@ -128,7 +128,7 @@
         const d = await K.api(`/admin/home/numbers?span=${want}`);
         if (want === span && box.isConnected) { numbers(box, d); links(box); box.classList.remove('wait'); }
       };
-      const choose = (id) => { span = id; segs.forEach((b) => { const on = b.dataset.span === id; b.setAttribute('aria-checked', on); b.tabIndex = on ? 0 : -1; }); load().catch((e) => { box.classList.remove('wait'); K.toast(e.message); }); };
+      const choose = (id) => { span = id; segs.forEach((b) => { const on = b.dataset.span === id; b.setAttribute('aria-checked', on); b.tabIndex = on ? 0 : -1; }); load().catch((e) => { box.classList.remove('wait'); K.oops(e.message); }); };
       segs.forEach((b, i) => { b.onclick = () => choose(b.dataset.span); b.onkeydown = (e) => { const s = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (s) { e.preventDefault(); const n = segs[(i + s + segs.length) % segs.length]; n.focus(); choose(n.dataset.span); } }; });
       await load();
       // Kept fresh while it's open, but never under your finger.
