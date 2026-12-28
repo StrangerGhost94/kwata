@@ -447,7 +447,7 @@
   }
   function closeOffer() { S.offer = null; clearInterval(offerTimer); clearTarget(); render(); }
 
-  // A small sketch of the trip: you → pickup (dashed) → destination (gold).
+  // A small sketch of the trip: you → pickup (dashed) → destination (gold). Its dots match the ones in the list below it.
   function routeSketch(o) {
     const pts = [S.loc, o.pickup, o.drop && o.drop.lat != null ? o.drop : null].filter(Boolean);
     const W = 300, H = 92, pad = 14;
@@ -463,8 +463,8 @@
       ${you ? `<line x1="${you[0]}" y1="${you[1]}" x2="${px}" y2="${py}" stroke="#8E8E93" stroke-width="2.5" stroke-dasharray="4 5" stroke-linecap="round"/>` : ''}
       ${o.drop && o.drop.hidden ? '' : `<line x1="${px}" y1="${py}" x2="${dx}" y2="${dy}" stroke="#F2B544" stroke-width="4" stroke-linecap="round"/>`}
       ${you ? `<circle cx="${you[0]}" cy="${you[1]}" r="6" fill="#0A84FF" stroke="#fff" stroke-width="2.5"/>` : ''}
-      <circle cx="${px}" cy="${py}" r="6.5" fill="#fff" stroke="#073B42" stroke-width="3"/>
-      ${o.drop && o.drop.hidden ? '' : `<rect x="${(dx - 6).toFixed(1)}" y="${(dy - 6).toFixed(1)}" width="12" height="12" rx="2" fill="#073B42"/>`}</svg>`;
+      <circle class="sk-pick" cx="${px}" cy="${py}" r="7" stroke-width="3"/>
+      ${o.drop && o.drop.hidden ? '' : `<circle class="sk-drop" cx="${dx}" cy="${dy}" r="7" stroke-width="3"/>`}</svg>`;
   }
 
   function vOffer() {
@@ -472,10 +472,11 @@
     const pickMin = Math.max(1, Math.round((o.pickupKm * 1.3 / 20) * 60));
     const totalMin = pickMin + Math.round(o.durationMin);
     const perKm = Math.round(o.earning / Math.max(0.5, o.pickupKm + o.distanceKm) / 10) * 10;
+    const cash = o.paymentMethod === 'cash';
     let el = K.$('#req');
     if (!el) { el = document.createElement('div'); el.id = 'req'; el.className = 'req'; el.setAttribute('role', 'alertdialog'); el.setAttribute('aria-label', 'New ride request'); root.querySelector('#app').appendChild(el); }
     el.innerHTML = `
-      <svg class="timer" viewBox="0 0 54 54" aria-label="Seconds left"><circle class="bg" cx="27" cy="27" r="24"/><circle class="fg" id="ringFg" cx="27" cy="27" r="24" stroke-dasharray="151" style="stroke-dashoffset:${151 * (1 - o.left / o.expiresIn)}"/>
+      <svg class="timer" viewBox="0 0 54 54" role="img" aria-label="Seconds left"><circle class="bg" cx="27" cy="27" r="24"/><circle class="fg" id="ringFg" cx="27" cy="27" r="24" stroke-dasharray="151" style="stroke-dashoffset:${151 * (1 - o.left / o.expiresIn)}"/>
         <text id="ringTx" x="27" y="33" text-anchor="middle" font-weight="800" font-size="17" fill="#fff">${o.left}</text></svg>
       <h2>New ${o.service === 'parcel' ? 'delivery' : o.service === 'errand' ? 'errand' : 'ride'} request</h2>
       <div class="req-card">
@@ -484,7 +485,7 @@
         <div class="away">${K.ic('nav')}<span class="grow">${pickMin} min to ${o.service === 'errand' ? 'the shop' : 'pickup'}</span><span class="small muted" style="font-weight:600">${o.pickupKm} km</span></div>
         <div class="row" style="margin:6px 0 2px"><span class="avatar" style="width:38px;height:38px;font-size:.8rem">${K.initials(o.rider.name)}</span>
           <span class="grow"><b>${K.esc(K.first(o.rider.name))}</b><br>${K.rating(o.rider.rating)}</span>
-          <span class="badge" style="background:var(--ink);color:#fff">${K.esc(K.SERVICE_LABEL[o.service])}</span></div>
+          <span class="badge" style="background:var(--ink);color:var(--card)">${K.esc(K.SERVICE_LABEL[o.service])}</span></div>
         <div class="stops">
           <div class="stop"><span class="s-ic"><span class="dot-pick"></span></span><span><small>${o.service === 'errand' ? 'Buy at' : 'Pickup'}</small><b class="ellipsis">${K.esc(o.pickup.address)}</b></span></div>
           <div class="stop"><span class="s-ic"><span class="dot-drop"></span></span><span><small>Destination${(o.stops || []).length ? ` · ${o.stops.length} stop${o.stops.length > 1 ? 's' : ''} on the way` : ''} · ${o.distanceKm.toFixed(1)} km, ${Math.round(o.durationMin)} min</small><b class="ellipsis">${o.drop.hidden ? 'Shown after you accept' : K.esc(o.drop.address)}</b></span></div>
@@ -492,9 +493,9 @@
         ${o.notes ? `<p class="note-line">${K.ic('msg', 'sm')}<span><small>Pickup note</small>${K.esc(o.notes)}</span></p>` : ''}
         ${o.errand ? `<div class="errand-offer">${K.ic('receipt', 'sm')}<span><b>Buy ${o.errand.items.length} item${o.errand.items.length > 1 ? 's' : ''} · budget ${K.ugx(o.errand.budget)}</b><small>You pay at the shop and get it back in full on delivery</small></span></div>` : ''}
         <div class="est"><div class="est-row"><span><small>You earn</small><b>${K.ugx(o.earning)}</b></span>
-          <span class="est-side"><b>${totalMin} min</b><small>in total</small><b>${K.ugx(perKm)}</b><small>per km</small></span></div>
-          <span class="small muted" style="display:block">${o.paymentMethod === 'cash' && o.discount ? `Collect ${K.ugx(o.payable)}${o.errand ? ' + the items' : ''} cash · Flytte pays the ${K.ugx(o.discount)} discount` : `Fare ${K.ugx(o.fare)} · ${o.paymentMethod === 'cash' ? 'Cash' : o.prepaid ? 'Already paid' : K.PAY_LABEL[o.paymentMethod]}`}</span>
-          ${o.bookedBy ? `<span class="small muted" style="display:block">Booked by ${K.esc(K.first(o.bookedBy))} for ${K.esc(o.rider.name)}</span>` : ''}</div>
+          <span class="est-side"><b>${totalMin} min</b><small>in total</small><b>${K.ugx(perKm)}</b><small>per km</small></span></div></div>
+        <div class="req-cash"><span>${cash ? 'Collect in cash' : 'Payment'}</span><b>${cash ? `${K.ugx(o.payable)}${o.errand ? ' + items' : ''}` : o.prepaid ? 'Already paid' : K.PAY_LABEL[o.paymentMethod]}</b></div>
+          ${o.bookedBy ? `<span class="small muted" style="display:block">Booked by ${K.esc(K.first(o.bookedBy))} for ${K.esc(o.rider.name)}</span>` : ''}
       </div>
       <div class="spacer" style="flex:1"></div>
       <div class="btns"><button class="btn btn-danger btn-lg" id="no">Decline</button><button class="btn btn-primary btn-lg" id="yes">Accept</button></div>`;
@@ -638,6 +639,7 @@
     const nx = S.next;
     const nextChip = nx ? `<div class="next-chip">${K.ic('clock', 'sm')}<span class="grow">Next: pickup at <b>${K.esc(String(nx.pickup.address).split(',')[0])}</b> after this trip</span></div>` : '';
     const toPickup = t.status !== 'in_progress';
+    const here = t.status === 'arrived' && t.service !== 'errand';   // waiting for them: the clock and the PIN come first
     const lt = legTarget(t);
     showTarget(lt, toPickup ? 'pickup' : 'drop');
     const parcel = t.parcel ? `<div class="card small" style="margin:10px 0">${K.ic('gift', 'sm')} <b>${K.esc(t.parcel.item)}</b><br>Deliver to ${K.esc(t.parcel.recipientName)} · <a href="tel:${K.esc(t.parcel.recipientPhone)}"><b>${K.esc(prettyPhone(t.parcel.recipientPhone))}</b></a></div>` : '';
@@ -652,9 +654,11 @@
       ${parcel}
       ${t.errand ? errandCard(t) : ''}
       ${t.notes && t.status !== 'in_progress' ? `<p class="note-line">${K.ic('msg', 'sm')}<span><small>Pickup note from ${K.esc(K.first(r.name))}</small>${K.esc(t.notes)}</span></p>` : ''}
-      ${t.status === 'arrived' && t.service !== 'errand' ? '<div class="wait-box" id="wait" role="timer" aria-live="off"></div>' : ''}
+      ${here ? `<div class="wait-box" id="wait" role="timer" aria-live="off"></div>
+        <label for="pin" style="text-align:center">${t.school ? (t.school.leg === 'afternoon' ? 'Ask the school for the handover code' : 'Ask the parent for the 4-digit PIN') : `Ask the ${customer(t)} for their 4-digit PIN`}</label>
+        <input id="pin" class="pin-input" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="····" aria-label="Trip PIN">` : ''}
       <div class="stops">
-        <div class="stop"><span class="s-ic"><span class="dot-pick"></span></span><span><small>${t.service === 'errand' ? 'Shop' : 'Pickup'}</small><b class="ellipsis">${K.esc(t.pickup.address)}</b></span></div>
+        ${here ? '' : `<div class="stop"><span class="s-ic"><span class="dot-pick"></span></span><span><small>${t.service === 'errand' ? 'Shop' : 'Pickup'}</small><b class="ellipsis">${K.esc(t.pickup.address)}</b></span></div>`}
         ${stopRowsD(t)}
         <div class="stop"><span class="s-ic"><span class="dot-drop"></span></span><span><small>Destination</small><b class="ellipsis">${K.esc(t.drop.address)}</b></span></div>
       </div>
@@ -669,9 +673,6 @@
         <input id="gtotal" type="text" inputmode="numeric" data-money autocomplete="off" placeholder="Up to ${t.errand.budget.toLocaleString()}">
         <input type="file" id="gphoto" accept="image/*" capture="environment" hidden>
         <button class="btn btn-block" id="gphotoBtn" style="margin-top:8px">${K.ic('camera', 'sm')} Add a photo of the receipt</button>` : ''}
-      ${t.status === 'arrived' && t.service !== 'errand' ? `
-        <label for="pin" style="text-align:center">${t.school ? (t.school.leg === 'afternoon' ? 'Ask the school for the handover code' : 'Ask the parent for the 4-digit PIN') : `Ask the ${customer(t)} for their 4-digit PIN`}</label>
-        <input id="pin" class="pin-input" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="····" aria-label="Trip PIN">` : ''}
       <div class="sheet-foot"><p class="error" id="err" style="margin:0 0 6px;min-height:0"></p>
       <div id="action"></div>
       <div class="row" style="margin-top:6px">

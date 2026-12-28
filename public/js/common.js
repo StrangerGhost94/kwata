@@ -467,7 +467,7 @@
   // ---------- alerts at the top ----------
   // Drops from under the clock and goes away by itself; a tap or a flick up sends it away sooner.
   // A tick for something done, an exclamation mark for something wrong, a bell for news.
-  const BAD = /^(Couldn’t|Can’t|Not enough|Location is off|We couldn’t)|didn’t|wasn’t|\bnot (saved|paid|completed)/, GOOD = /\b(saved|copied|received|paid|added|updated|changed|sent|removed|applied|topped up|active|ready|signed out|Refunded|Done)\b/i;
+  const BAD = /^(Couldn’t|Can’t|Not enough|Location is off|We couldn’t)|didn’t|wasn’t|hasn’t|haven’t|\bnot (saved|paid|completed)/, GOOD = /\b(saved|copied|received|paid|added|updated|changed|sent|removed|applied|topped up|active|ready|signed out|Refunded|Done)\b/i;
   let toastTimer;
   K.toast = function (text, ms = 3500, kind) {
     text = String(text); kind = kind || (BAD.test(text) ? 'bad' : text.length < 60 && GOOD.test(text) ? 'ok' : '');
@@ -956,7 +956,7 @@
       // The launch screen is white when signed in, so it only counts as dark on the signed-out launch,
       // and stops counting the moment it starts fading (otherwise the bottom fade flashes black).
       const darkLaunch = document.documentElement.classList.contains('launch-dark') && q('.splash:not(.out)');
-      if (q('#req') || q('.onboard') || darkLaunch) c = !darkLaunch ? STRIP.dark : APP === 'rider' ? '#F9BC45' : '#04404F';   // the photo’s own colour
+      if (q('.onboard') || darkLaunch) c = !darkLaunch ? STRIP.dark : APP === 'rider' ? '#F9BC45' : '#04404F';   // the photo’s own colour
       else if (q('.page.grouped:not(.hidden)')) c = STRIP.grouped;
       else if (q('.page:not(.hidden)') || q('.onb')) c = STRIP.page;
       else if (q('#sheet.collapsed') || q('.sheet-dock.floating') || (q('#map') && !q('#sheet'))) c = STRIP.map;
@@ -968,6 +968,7 @@
         if (!(tabs.nextElementSibling && tabs.nextElementSibling.classList.contains('dock-edge'))) { const e = document.createElement('div'); e.className = 'dock-edge'; e.setAttribute('aria-hidden', 'true'); tabs.after(e); }
         if (!tabs.classList.contains('hidden') && c !== STRIP.dark) c = q('.page.grouped:not(.hidden)') ? STRIP.grouped : q('.page:not(.hidden)') ? STRIP.page : STRIP.map;
       }
+      if (q('#req')) c = '#05262B';   // a new request fills the screen, in its own colour
       document.documentElement.style.setProperty('--edge', c);
       // Under the clock: no shade where the top of the screen is already dark.
       document.documentElement.classList.toggle('top-dark', !!(q('.splash:not(.out)') || q('#req') || q('.onboard') || q('.auth2')));
