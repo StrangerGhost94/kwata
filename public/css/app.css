@@ -41,7 +41,8 @@
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 /* The only text sizes in the apps: page title, big figure, pop-up title, sub-heading, normal text and buttons,
    labels and second lines, small print, tiny. (test/type.js checks nothing else creeps in.) */
-:root { --fs-title: 30px; --fs-big: 26px; --fs-head: 22px; --fs-sub: 19px; --fs-body: 16px; --fs-mid: 14px; --fs-small: 13px; --fs-tiny: 12px; }
+/* --ts is the phone's own text size, 1 to 1.4 (set in rider.html and driver.html). Headings grow less than reading text, as on iPhone. */
+:root { --ts: 1; --th: calc(1 + (var(--ts) - 1) * .5); --fs-title: calc(30px * var(--th)); --fs-big: calc(26px * var(--th)); --fs-head: calc(22px * var(--th)); --fs-sub: calc(19px * var(--th)); --fs-body: calc(16px * var(--ts)); --fs-mid: calc(14px * var(--ts)); --fs-small: calc(13px * var(--ts)); --fs-tiny: calc(12px * var(--ts)); }
 html, body { margin: 0; height: 100%; }
 #root { min-height: 100%; }
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
@@ -2063,17 +2064,13 @@ html.lite .page-head::before, html.lite .nav-bar::before { -webkit-backdrop-filt
 .pass-card .acct-pill { margin-top: 0; flex: none; }
 .pass-tick { flex: none; width: 30px; height: 30px; border-radius: 50%; background: #F2B544; color: #073B42; display: grid; place-items: center; }
 .pass-tick .i { color: #073B42; }
-.pass-hero { position: relative; overflow: hidden; border-radius: 22px; padding: 22px 18px; margin-bottom: 14px; color: #fff; background: #073B42; }
-.pass-hero small { font-size: var(--fs-mid); font-weight: 600; color: #F2B544; }
-.pass-hero h2 { margin: 6px 0 4px; font-size: var(--fs-big); color: #fff; }
-.pass-hero p { margin: 0; opacity: .9; }
-.pass-price { font-size: var(--fs-sub); color: #F2B544; }
-.pass-hero .stats3 { margin: 16px 0 0; border-color: rgba(255,255,255,.18); }
-.pass-hero .stats3 b { color: #fff; }
-.pass-hero .stats3 span { color: rgba(255,255,255,.75); }
-.pass-perk { display: flex; gap: 12px; align-items: flex-start; padding: 10px 0; }
-.pass-perk + .pass-perk { border-top: 1px solid var(--line); }
-.pass-perk b { display: block; }
+.pass-hero { margin: 0 0 20px; padding: 24px 20px; border-radius: 26px; background: #073B42; color: #fff; }
+.pass-hero h2 { margin: 0; font-size: var(--fs-big); letter-spacing: -.02em; color: #fff; } .pass-hero p { margin: 6px 0 0; color: rgba(255,255,255,.82); } .pass-price { font-size: var(--fs-sub); color: #F2B544; }
+.pass-hero .stats3 { margin: 18px 0 0; padding-bottom: 0; border-color: rgba(255,255,255,.18); border-bottom: 0; } .pass-hero .stats3 b { color: #fff; } .pass-hero .stats3 span { color: rgba(255,255,255,.75); }
+.pass-foot { margin: 20px 0 0; text-align: center; } .pass-foot p { margin: 10px 0 0; font-size: var(--fs-small); color: var(--ios-label2); }
+.pass-perk { display: flex; gap: 14px; align-items: center; padding: 12px 0; }
+.pass-perk + .pass-perk { border-top: .5px solid var(--ios-sep); }
+.pass-perk b { display: block; font-weight: 600; }
 .pass-perk small { display: block; color: var(--muted); font-size: var(--fs-small); margin-top: 2px; }
 
 /* ---------- Flytte for Business / Shops ---------- */
@@ -2843,3 +2840,11 @@ html.theme-dark :is(.sh, .page.grouped) .set-row:not([role="radio"], [aria-curre
 .done-pay { margin: 8px 0 18px; } .done-pay .amt { font-size: 2.6rem; font-weight: 800; letter-spacing: -.035em; line-height: 1.15; } .done-wrap > .check-big { width: 56px; height: 56px; margin: 4px auto 10px; } .done-wrap > .check-big svg { width: 28px; height: 28px; }
 .done-how { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 6px 10px; font-size: var(--fs-mid); font-weight: 600; } .done-how .deal { font-size: var(--fs-mid); }
 .rate-card { text-align: left; } .rate-card .stars { margin: 0; padding: 10px 0; justify-content: space-around; } #tipHost[hidden] { display: none; } .rate-card .tip-box { margin: 0; padding: 12px 0; background: none; border-radius: 0; } .rate-card .tip-chips { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; } .rate-card .tip-chips .chip { min-width: 0; min-height: 44px; padding: 0 2px; font-size: var(--fs-small); white-space: nowrap; box-shadow: none; background: var(--card); justify-content: center; text-align: center; } @media (max-width: 350px) { .rate-card .tip-chips { grid-template-columns: 1fr 1fr; } } .rate-card #tipHost > p { padding: 12px 0; margin: 0 !important; }
+
+/* ---------- Large text on the phone: rows stack and wrap instead of cutting words ---------- */
+.big-text .rate-card .tip-chips { grid-template-columns: 1fr 1fr; }
+.big-text .est-row { flex-wrap: wrap; gap: 4px 12px; } .big-text .est-side { display: flex; flex-wrap: wrap; gap: 0 6px; width: 100%; } .big-text .est-side small { white-space: nowrap; margin-right: 8px; }
+.big-text .opt .meta, .big-text .opt .meta * { white-space: normal; overflow: visible; } .big-text .opt-seats { display: block; margin: 0; }
+.big-text .svc-t :is(b, span) { font-size: calc(var(--fs-small) / var(--ts)); }
+.big-text .trip-banner b, .big-text[data-app] .trip-banner b, .big-text [data-app] .trip-banner b, .big-text .trip-banner .btn { font-size: calc(var(--fs-body) / var(--ts)); } .big-text .trip-banner .btn { padding: 0 13px; }
+@media (max-height: 700px) { .big-text .req .route-sketch { display: none; } }

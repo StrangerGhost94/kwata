@@ -540,9 +540,15 @@
     }
     if (kind === 'back') netTimer = setTimeout(() => K.netBanner(null), 1600);
   };
-  addEventListener('offline', () => K.netBanner('off'));
-  addEventListener('online', () => K.netBanner('back'));
-  if (navigator.onLine === false) setTimeout(() => K.netBanner('off'), 0);
+  // A phone can say it is offline when it isn't, so ask our own server once before telling anyone.
+  let netAsk = 0;
+  const netOff = () => {
+    const n = ++netAsk, say = () => { if (n === netAsk) K.netBanner('off'); }, slow = setTimeout(say, 3000);
+    fetch('/api/config', { cache: 'no-store' }).then(() => { clearTimeout(slow); if (n === netAsk) K.netBanner('back'); }, () => { clearTimeout(slow); say(); });
+  };
+  addEventListener('offline', netOff);
+  addEventListener('online', () => { netAsk++; K.netBanner('back'); });
+  if (navigator.onLine === false) netOff();
 
   // iOS-style navigation: pages slide in from the right and back out to the right.
   K.reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -2140,7 +2146,7 @@
     const sock = K.BASE ? io(K.BASE, { auth: { token }, transports: ['websocket', 'polling'] }) : io({ auth: { token }, transports: ['websocket', 'polling'] });
     let t;
     sock.on('disconnect', () => { clearTimeout(t); t = setTimeout(() => { if (!sock.connected && navigator.onLine !== false) K.netBanner('wait'); }, 4000); });
-    sock.on('connect', () => { clearTimeout(t); if (navigator.onLine !== false) K.netBanner('back'); });
+    sock.on('connect', () => { clearTimeout(t); netAsk++; K.netBanner('back'); });   // connected, whatever the phone says
     return sock;
   };
 

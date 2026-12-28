@@ -67,6 +67,14 @@ async function api(p, body, token) {
   ok(!/\$\{/.test(await text(p, '.modal')) && !!(await p.$('#mm img, #mm svg')), 'paying for Flytte Pass shows the MTN and Airtel logos, not code');
   await p.context().close();
 
+  // Large text on the phone: words grow, nothing runs off the side, and the tip buttons and Pass page still fit.
+  p = await open({ w: 360, h: 720, ...lots }); const before = await p.evaluate(() => parseFloat(getComputedStyle(document.querySelector('.menu-item, .set-row')).fontSize));
+  await p.evaluate(() => { document.documentElement.style.setProperty('--ts', '1.4'); document.documentElement.classList.add('big-text'); }); await sleep(300); await shot(p, 'big-text');
+  const wide = () => p.evaluate(() => { const g = [...document.querySelectorAll('.page')].pop(); return g.scrollWidth - g.clientWidth; });
+  ok((await p.evaluate(() => parseFloat(getComputedStyle(document.querySelector('.menu-item, .set-row')).fontSize))) > before * 1.3 && (await wide()) <= 0, 'large text on the phone makes the words bigger, and the page still fits');
+  await p.click('.page[data-tabpage] [data-a="pass"]'); await p.waitForSelector('#buy'); await sleep(500); await shot(p, 'big-pass'); ok((await wide()) <= 0, 'so does Flytte Pass');
+  await p.context().close();
+
   for (const [w, lang, theme] of [[320, 'en', 'light'], [360, 'lg', 'light'], [360, 'sw', 'dark'], [390, 'en', 'dark'], [1280, 'en', 'light']]) {
     p = await open({ w, h: w > 700 ? 800 : 720, lang, theme, ...lots, user: { ...lots.user, emergencyContact: null } }); await shot(p, `${w}-${lang}-${theme}`);
     const r = await p.evaluate(() => {

@@ -2632,9 +2632,9 @@
     const pc = S.config.pass;
     const perk = (ic, t, s) => `<div class="pass-perk"><span class="row-ic">${K.ic(ic, 'sm')}</span><span><b>${t}</b><small>${s}</small></span></div>`;
     const draw = (p) => {
-      const perks = `<div class="set-card">${perk('tag', `${pc.percent}% off every ride`, `Up to ${K.ugx(pc.maxDiscount)} a trip, on boda, car and deliveries`)}${perk('chart', 'Never busy-time prices', 'Rain, rush hour, Friday night: you pay the standard price')}${perk('clock', 'Free cancellations', 'No cancellation fee. Flytte still pays your driver')}</div>`;
+      const perks = `<div class="set-card">${perk('tag', `${pc.percent}% off every ride`, `Up to ${K.ugx(pc.maxDiscount)} a trip`)}${perk('chart', 'Never busy-time prices', 'You pay the standard price')}${perk('clock', 'Free cancellations', 'Your driver still gets paid')}</div>`;
       if (p.active) {
-        sp.body.innerHTML = `<div class="pass-hero on"><small>Flytte Pass</small><h2>You’re a member</h2><p>Active until <b>${new Date(p.endsAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}</b></p>
+        sp.body.innerHTML = `<div class="pass-hero on"><h2>You’re a member</h2><p>Active until <b>${new Date(p.endsAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}</b></p>
             <div class="stats3"><div><b>${K.ugx(p.saved).replace('UGX ', '')}</b><span>Saved (UGX)</span></div><div><b>${p.trips}</b><span>Trips with a saving</span></div><div><b>${Math.max(0, Math.ceil((new Date(p.endsAt) - Date.now()) / 864e5))}</b><span>Days left</span></div></div></div>
           ${perks}
           <div class="set-card list" style="margin-top:14px"><button class="set-row" id="ar" role="switch" aria-checked="${p.autoRenew}"><span class="row-ic">${K.ic('wallet', 'sm')}</span><span class="grow"><b>Renew from my wallet</b><small>${p.autoRenew ? `${K.ugx(pc.price)} on ${dayMonth(p.endsAt)}, if your wallet has it` : 'Off · your pass ends on ' + dayMonth(p.endsAt)}</small></span><span class="set-switch${p.autoRenew ? ' on' : ''}" aria-hidden="true"><i></i></span></button></div>
@@ -2643,13 +2643,11 @@
         const mb = K.$('#more', sp.page); if (mb) mb.onclick = () => buyPass(draw);
         return;
       }
-      sp.body.innerHTML = `<div class="pass-hero"><small>Flytte Pass</small><h2>Ride more, pay less</h2><p><b class="pass-price">${K.ugx(pc.price)}</b> for ${pc.days} days</p></div>
+      sp.body.innerHTML = `<div class="pass-hero"><h2>Ride more, pay less</h2><p><b class="pass-price">${K.ugx(pc.price)}</b> for ${pc.days} days</p></div>
         ${perks}
-        <p class="small muted" style="margin:14px 2px">At ${pc.percent}% off, it pays for itself after about ${Math.ceil(pc.price / Math.max(100, Math.min(pc.maxDiscount, (10000 * pc.percent) / 100)))} rides of ${K.ugx(10000)}, before any busy-time savings. Switch off renewal any time.</p>
-        ${passBuyable() ? '<button class="btn btn-primary btn-block btn-lg" id="buy">Get Flytte Pass</button>' : `<div class="pass-soon" role="status"><b>Paying by Mobile Money is coming soon</b>
-          <span>You can already get Flytte Pass from your Flytte Wallet once it has ${K.ugx(pc.price)}. You have ${K.ugx(S.user.walletBalance)}. Invite friends to earn wallet credit, and we’ll tell you as soon as Mobile Money is on.</span></div>
-          <button class="btn btn-block btn-lg" id="inv" style="margin-top:12px">${K.ic('gift', 'sm')} Invite friends for credit</button>`}
-        ${p.endedAt ? `<p class="tiny faint" style="text-align:center;margin-top:10px">Your last pass ended on ${dayMonth(p.endedAt)}.</p>` : ''}`;
+        <div class="pass-foot">${passBuyable() ? '<button class="btn btn-primary btn-block btn-lg" id="buy">Get Flytte Pass</button><p>Renews from your wallet. Turn it off any time.</p>' : `<button class="btn btn-primary btn-block btn-lg" id="inv">Invite friends for credit</button>
+          <p>Mobile Money is coming soon. Until then, pay with ${K.ugx(pc.price)} in your Flytte Wallet. You have ${K.ugx(S.user.walletBalance)}.</p>`}
+        ${p.endedAt ? `<p>Your last pass ended on ${dayMonth(p.endedAt)}.</p>` : ''}</div>`;
       const bb = K.$('#buy', sp.page); if (bb) bb.onclick = () => buyPass(draw);
       const ib = K.$('#inv', sp.page); if (ib) ib.onclick = () => openInvite();
     };
@@ -2659,10 +2657,9 @@
   }
   function buyPass(after) {
     const pc = S.config.pass, enough = S.user.walletBalance >= pc.price;
-    const m = K.modal(`<h2>Pay for Flytte Pass</h2><p class="money">${K.ugx(pc.price)}</p><p class="small muted">${pc.days} days of ${pc.percent}% off, normal prices at busy times and free cancellations.</p>
-      <button class="btn btn-primary btn-block btn-lg" id="w" ${enough ? '' : 'disabled'}>${K.ic('wallet', 'sm')} Flytte Wallet · ${K.ugx(S.user.walletBalance)}</button>
-      ${enough ? '' : '<p class="tiny muted" style="margin:6px 2px 0">Your wallet doesn’t have enough.</p>'}
-      ${S.config.paymentsAvailable ? `<button class="btn btn-block btn-lg momo-btn" id="mm" style="margin-top:8px">${K.momoPair()}<span>Mobile Money</span></button>` : ''}
+    const m = K.modal(`<h2>Pay for Flytte Pass</h2><p class="money">${K.ugx(pc.price)}</p><p class="small muted">${pc.days} days</p>
+      ${S.config.paymentsAvailable ? `<button class="pay-item" id="mm">${K.momoPair()}<span class="grow"><b>Mobile Money</b><span>MTN or Airtel</span></span>${K.ic('chev', 'sm')}</button>` : ''}
+      <button class="pay-item" id="w" ${enough ? '' : 'disabled'}>${PAY.wallet.logo}<span class="grow"><b>Flytte Wallet</b><span>${enough ? `Balance ${K.ugx(S.user.walletBalance)}` : `Not enough, you have ${K.ugx(S.user.walletBalance)}`}</span></span>${enough ? K.ic('chev', 'sm') : ''}</button>
       <p class="error" id="err" role="alert"></p>`);
     const go = async (method, b) => {
       b.disabled = true;

@@ -79,6 +79,8 @@ const api = async (path, body, token) => {
   await p.screenshot({ path: (process.env.SHOTS || '/tmp') + '/ui-payments.png' });
 
   // ---- 4. Offline banner
+  await p.evaluate(() => { Object.defineProperty(navigator, 'onLine', { value: false, configurable: true }); dispatchEvent(new Event('offline')); }); await p.waitForTimeout(900);
+  ok(await p.evaluate(() => { const e = document.getElementById('netBanner'); delete navigator.onLine; return !e || e.classList.contains('out') || !/No internet/.test(e.textContent); }), 'a phone that wrongly says it is offline shows no “No internet” message');
   await c.setOffline(true); await p.waitForTimeout(400);
   ok(/No internet connection/.test(await p.evaluate(() => (document.getElementById('netBanner') || {}).textContent || '')), 'offline banner appears when the connection drops');
   await c.setOffline(false); await p.waitForTimeout(2200);
