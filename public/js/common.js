@@ -976,6 +976,11 @@
       }
       if (q('#req')) c = '#05262B';   // a new request fills the screen, in its own colour
       document.documentElement.style.setProperty('--edge', c);
+      // Android colours the bar under the clock from theme-color, so it follows the photo and the request screen.
+      if (K.android && APP !== 'admin') {
+        const top = q('#req') ? '#05262B' : darkLaunch || q('.auth2 .auth-hero') ? (APP === 'rider' ? '#F9BC45' : '#04404F') : K.dark() ? '#000000' : '#FFFFFF', tc = q('meta[name=theme-color]');
+        if (tc && tc.content !== top) tc.content = top;
+      }
       // Under the clock: no shade where the top of the screen is already dark.
       document.documentElement.classList.toggle('top-dark', !!(q('.splash:not(.out)') || q('#req') || q('.onboard') || q('.auth2')));
       // iOS colours the status-bar strip from the page background when the app opens and keeps it,

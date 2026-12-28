@@ -2008,7 +2008,6 @@ html.theme-dark .night-card.ok { background: rgba(255,255,255,.06); border-color
 html.theme-dark .night-card small { color: #C7C7CC; }
 html.theme-dark .night-how { background: rgba(242,181,68,.12); color: #F5F5F7; }
 html.theme-dark .night-how.ok { background: rgba(48,209,88,.14); color: #F5F5F7; }
-=======
 
 /* Inter, served by Flytte itself (see server.js /fonts). iPhones keep the system font (first in --font);
    Android and others get Inter straight away instead of Roboto, then a jump when Google's copy loads. */
@@ -2527,7 +2526,7 @@ html.standalone #root:has(> .auth2) { display: grid; grid-template-columns: minm
 .auth2.tall .auth-body .error:empty { display: none; }
 .auth2.tall .phone-first .phone-field { margin-top: 4px; }
 @media (max-width: 759px) {
-  .auth2.tall:not(.intro) .auth-hero { height: calc(100vh - 260px - var(--sab)); height: calc(100dvh - 260px - var(--sab)); min-height: 200px; max-height: none; }
+  .auth2.tall:not(.intro) .auth-hero { height: calc(100vh - 260px * var(--ts) - var(--sab)); height: calc(100dvh - 260px * var(--ts) - var(--sab)); min-height: 200px; max-height: none; }
   .auth2.tall .auth-hero img { object-position: 50% 100%; }
   /* Typing: the photo steps back so the number and the button stay above the keyboard. */
   @media (pointer: coarse) { .auth2.tall:has(.phone-first:focus-within) .auth-hero { height: 24vh; min-height: 160px; } .auth2.tall:has(.phone-first:focus-within) .auth-hero img { object-position: 50% 48%; } .auth2.tall:has(.phone-first:focus-within) .auth-logo { opacity: 0; } }
@@ -2847,4 +2846,6 @@ html.theme-dark :is(.sh, .page.grouped) .set-row:not([role="radio"], [aria-curre
 .big-text .opt .meta, .big-text .opt .meta * { white-space: normal; overflow: visible; } .big-text .opt-seats { display: block; margin: 0; }
 .big-text .svc-t :is(b, span) { font-size: calc(var(--fs-small) / var(--ts)); }
 .big-text .trip-banner b, .big-text[data-app] .trip-banner b, .big-text [data-app] .trip-banner b, .big-text .trip-banner .btn { font-size: calc(var(--fs-body) / var(--ts)); } .big-text .trip-banner .btn { padding: 0 13px; }
-@media (max-height: 700px) { .big-text .req .route-sketch { display: none; } }
+@media (max-height: 780px) { .big-text .req .route-sketch { display: none; } }
+.big-text .driver-card b { white-space: normal; overflow: visible; overflow-wrap: anywhere; } .big-text .driver-card .plate-chip { font-size: calc(var(--fs-body) / var(--ts)); }
+.big-text .tool-card { flex-wrap: wrap; } .big-text .tool-card .grow { flex: 1 1 60%; } .big-text .tool-card > .btn { flex: 1 1 100%; }

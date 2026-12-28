@@ -27,6 +27,12 @@
    "sizes": "512x512",
    "type": "image/png",
    "purpose": "maskable"
+  },
+  {
+   "src": "/icons/flytte-mono-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "monochrome"
   }
  ],
  "shortcuts": [
@@ -38,5 +44,32 @@
    "name": "Send a parcel",
    "url": "/?service=parcel"
   }
+ ],
+ "screenshots": [
+  {
+   "src": "/img/install/rider-home.webp",
+   "sizes": "720x1480",
+   "type": "image/webp",
+   "form_factor": "narrow",
+   "label": "Book a ride in Kampala"
+  },
+  {
+   "src": "/img/install/rider-choose.webp",
+   "sizes": "720x1480",
+   "type": "image/webp",
+   "form_factor": "narrow",
+   "label": "See the price before you book"
+  },
+  {
+   "src": "/img/install/rider-trip.webp",
+   "sizes": "720x1480",
+   "type": "image/webp",
+   "form_factor": "narrow",
+   "label": "Follow your driver on the map"
+  }
+ ],
+ "categories": [
+  "travel",
+  "navigation"
  ]
 }
