@@ -788,7 +788,7 @@
     const sel = q.options.find((o) => o.id === S.service);
     const p = pref(), P = PAY[p];
     // Arrival first: how soon the driver comes and when you'd get there. Seats sit next to the name.
-    const seats = (o) => (o.id === 'errand' ? '' : o.seats ? `${o.seats} seat${o.seats > 1 ? 's' : ''}` : 'Up to 10 kg');
+    const seats = (o) => (o.id === 'errand' ? '' : o.seats ? (o.seats > 1 ? `${o.seats} seats` : '') : 'Up to 10 kg');
     const meta = (o) => o.etaMin == null ? 'No drivers nearby'
       : `<b>${o.etaMin} min</b> <span class="nowrap">· drop-off ${K.clock(new Date(Date.now() + (o.etaMin + o.durationMin) * 60e3))}</span>`;
     // One promo for every option (e.g. first ride 50% off) is said once, above the list.
@@ -802,36 +802,38 @@
     const hidden = pool.length - shown.length;
     sheet.innerHTML = `
       <div class="grabber"></div>
-      <div class="row" style="margin-bottom:12px;align-items:baseline"><h2 style="margin:0" class="grow">${S.service === 'errand' ? 'Your errand' : 'Choose a ride'}</h2>
-        <span class="tiny muted">${[q.raining ? '🌧 Raining' : '', { rush: 'Rush hour traffic', busy: 'Busy roads', clear: 'Clear roads' }[q.traffic] || ''].filter(Boolean).join(' · ')}</span></div>
-      ${q.pass && S.service !== 'errand' ? `<p class="promo-band pass-band">${K.ic('star', 'sm')}<span>Flytte Pass · never busy-time prices${q.options.some((o) => o.passSaved > 0) ? ', you’re skipping a price rise now' : ''}</span></p>` : ''}
-      ${sharedPromo ? `<p class="promo-band">${K.ic('tag', 'sm')}<span>${K.esc(sharedPromo)} · applied to every ride</span></p>` : ''}
-      <div class="opts" role="radiogroup" aria-label="Ride type">
+      <div class="row" style="margin-bottom:${sharedPromo || (q.pass && S.service !== 'errand') ? 2 : 10}px;align-items:baseline"><h2 style="margin:0" class="grow">${S.service === 'errand' ? 'Your errand' : 'Choose a ride'}</h2>
+        <span class="tiny muted">${[q.raining ? '🌧 Raining' : '', { rush: 'Rush hour traffic', busy: 'Busy roads' }[q.traffic] || ''].filter(Boolean).join(' · ')}</span></div>
+      ${q.pass && S.service !== 'errand' ? `<p class="opt-say"><span>Flytte Pass · never busy-time prices${q.options.some((o) => o.passSaved > 0) ? ', you’re skipping a price rise now' : ''}</span></p>` : ''}
+      ${sharedPromo ? `<p class="opt-say">${K.esc(sharedPromo)}</p>` : ''}
+      <div class="opts rides" role="radiogroup" aria-label="Ride type">
       ${shown.map((o) => `
         <button class="opt${o.etaMin == null ? ' none' : ''}" data-s="${o.id}" aria-pressed="${o.id === S.service}">
           <span class="art">${K.artFor(o.id, o.vehicle)}</span>
           <span class="grow"><span class="name" style="display:block">${K.esc(svcName(o.id))} <span class="opt-seats">${seats(o)}</span></span>
             <span class="meta">${meta(o)}</span>${o.surge > 1 && !S.when ? `<span class="surge" style="display:block">${surgeText(o)}</span>` : ''}${o.discount && !sharedPromo ? `<span class="deal" style="display:block">${K.ic('tag', 'sm')} ${K.esc(o.promoLabel)}</span>` : ''}</span>
           <span class="price">${priceHtml(o)}</span>
-          <span class="tick">${K.ic('check', 'sm')}</span>
         </button>`).join('')}
       ${hidden > 0 ? `<button class="more-opts" id="moreOpts">More options (${hidden}) ${K.ic('chevDown', 'sm')}</button>` : ''}
       </div>
-      <button class="payrow" id="pickRow" style="padding-bottom:4px"><span class="dot-pick" style="margin:0 12px 0 11px"></span><span class="grow"><span class="tiny muted" style="display:block;font-weight:500">${S.service === 'errand' ? 'Buy at' : 'Pickup'}</span><span class="ellipsis" id="pickLabel" style="display:block">${K.esc(S.pickup.address)}</span></span><span class="small muted">Change</span></button>
-      ${(S.stops || []).map((x, i) => `<div class="payrow stop-row"><span class="stop-num" aria-hidden="true">${i + 1}</span><span class="grow"><span class="tiny muted" style="display:block;font-weight:500">Stop ${i + 1}</span><span class="ellipsis" style="display:block">${K.esc(x.address)}</span></span><button class="btn icon-btn btn-ghost" data-rmstop="${i}" aria-label="Remove stop ${i + 1}">${K.ic('x', 'sm')}</button></div>`).join('')}
-      <button class="payrow" id="dropRow"><span class="dot-drop" style="margin:0 12px 0 11px"></span><span class="grow"><span class="tiny muted" style="display:block;font-weight:500">${['parcel', 'errand'].includes(S.service) ? 'Deliver to' : 'To'}</span><span class="ellipsis" style="display:block">${K.esc(S.drop.address)}</span></span><span class="small muted">Change</span></button>
-      ${S.service === 'errand' ? `<button class="payrow" id="errandRow"><span class="paylogo wallet">${K.ic('receipt', 'sm')}</span><span class="grow">${S.errand ? `${S.errand.items.length} item${S.errand.items.length > 1 ? 's' : ''} · budget ${K.ugx(S.errand.budget)}<span class="tiny muted" style="display:block;font-weight:500">Plus the items, up to your budget, paid when they arrive</span>` : 'Add what to buy'}</span>${K.ic('chev', 'sm')}</button>` : ''}
-      ${!['parcel', 'errand'].includes(S.service) && (S.stops || []).length < 2 ? `<button class="payrow add-stop" id="addStop"><span class="paylogo note-ic">${K.ic('plus', 'sm')}</span><span class="grow">Add a stop<span class="tiny muted" style="display:block;font-weight:500">${K.ugx((S.config && S.config.stopFee) || 0)} per stop, plus the extra distance</span></span></button>` : ''}
-      <button class="payrow note-row" id="noteBtn"><span class="paylogo note-ic">${K.ic('msg', 'sm')}</span><span class="grow ellipsis">${S.note ? K.esc(S.note) : `<span class="muted">${S.service === 'errand' ? 'Add a note for the courier' : 'Add a pickup note'}</span>`}</span>${S.note ? '<span class="small muted">Edit</span>' : K.ic('chev', 'sm')}</button>
-      ${S.service === 'parcel' ? `<button class="payrow" id="parcelRow"><span class="paylogo wallet">${K.ic('gift', 'sm')}</span><span class="grow">${S.parcel ? `Package for ${K.esc(S.parcel.recipientName)}` : 'Add delivery details'}</span>${K.ic('chev', 'sm')}</button>` : ''}
       <div class="chip-row">
         <button class="pill-opt ${S.when ? 'on' : ''}" id="whenBtn">${K.ic('clock', 'sm')}<span>${S.when ? K.esc(whenLabel(S.when)) : 'Now'}</span>${K.ic('chevDown', 'sm')}</button>
         ${S.service === 'errand' ? '' : `<button class="pill-opt ${S.passenger ? 'on' : ''}" id="whoBtn">${K.ic('person', 'sm')}<span>${S.passenger ? K.esc(K.first(S.passenger.name)) : 'For me'}</span>${K.ic('chevDown', 'sm')}</button>`}
         <button class="pill-opt ${S.promoCode ? 'on' : ''}" id="promoBtn">${K.ic('tag', 'sm')}<span>${S.promoCode ? K.esc(S.promoCode) : 'Promo'}</span></button>
       </div>
+      <div class="t-card trip-set">
+      <button class="payrow" id="pickRow"><span class="dot-pick" style="margin:0 12px 0 11px"></span><span class="grow"><span class="tiny muted" style="display:block;font-weight:500">${S.service === 'errand' ? 'Buy at' : 'Pickup'}</span><span class="ellipsis" id="pickLabel" style="display:block">${K.esc(S.pickup.address)}</span></span><span class="small muted">Change</span></button>
+      ${(S.stops || []).map((x, i) => `<div class="payrow stop-row"><span class="stop-num" aria-hidden="true">${i + 1}</span><span class="grow"><span class="tiny muted" style="display:block;font-weight:500">Stop ${i + 1}</span><span class="ellipsis" style="display:block">${K.esc(x.address)}</span></span><button class="btn icon-btn btn-ghost" data-rmstop="${i}" aria-label="Remove stop ${i + 1}">${K.ic('x', 'sm')}</button></div>`).join('')}
+      <button class="payrow" id="dropRow"><span class="dot-drop" style="margin:0 12px 0 11px"></span><span class="grow"><span class="tiny muted" style="display:block;font-weight:500">${['parcel', 'errand'].includes(S.service) ? 'Deliver to' : 'To'}</span><span class="ellipsis" style="display:block">${K.esc(S.drop.address)}</span></span><span class="small muted">Change</span></button>
+      ${!['parcel', 'errand'].includes(S.service) && (S.stops || []).length < 2 ? `<button class="payrow add-stop" id="addStop"><span class="paylogo note-ic">${K.ic('plus', 'sm')}</span><span class="grow">Add a stop<span class="tiny muted" style="display:block;font-weight:500">${K.ugx((S.config && S.config.stopFee) || 0)} per stop, plus the extra distance</span></span></button>` : ''}
+      </div><div class="t-card trip-set">
+      ${S.service === 'errand' ? `<button class="payrow" id="errandRow"><span class="paylogo wallet">${K.ic('receipt', 'sm')}</span><span class="grow">${S.errand ? `${S.errand.items.length} item${S.errand.items.length > 1 ? 's' : ''} · budget ${K.ugx(S.errand.budget)}<span class="tiny muted" style="display:block;font-weight:500">Plus the items, up to your budget, paid when they arrive</span>` : 'Add what to buy'}</span>${K.ic('chev', 'sm')}</button>` : ''}
+      ${S.service === 'parcel' ? `<button class="payrow" id="parcelRow"><span class="paylogo wallet">${K.ic('gift', 'sm')}</span><span class="grow">${S.parcel ? `Package for ${K.esc(S.parcel.recipientName)}` : 'Add delivery details'}</span>${K.ic('chev', 'sm')}</button>` : ''}
+      <button class="payrow note-row" id="noteBtn"><span class="paylogo note-ic">${K.ic('msg', 'sm')}</span><span class="grow ellipsis">${S.note ? K.esc(S.note) : `<span class="muted">${S.service === 'errand' ? 'Add a note for the courier' : 'Add a pickup note'}</span>`}</span>${S.note ? '<span class="small muted">Edit</span>' : K.ic('chev', 'sm')}</button>
       <button class="payrow" id="womanBtn" role="switch" aria-checked="${!!S.womanDriver}"><span class="paylogo note-ic">${K.ic('shield', 'sm')}</span><span class="grow">Woman driver<span class="tiny muted" style="display:block;font-weight:500">${S.womanDriver ? 'Only women drivers get your request' : 'Ask only women drivers'}</span></span><span class="set-switch${S.womanDriver ? ' on' : ''}" aria-hidden="true"><i></i></span></button>
-      <button class="payrow" id="payRow">${P.logo}<span class="grow">${['mtn', 'airtel'].includes(p) ? K.momoName(p) : P.name}${p === 'wallet' ? ` · ${K.ugx(S.user.walletBalance)}` : ''}${['mtn', 'airtel'].includes(p) ? `<span class="tiny muted" style="display:block;font-weight:500">${K.esc(K.prettyPhone(myMomo()))}, pay before the ride</span>` : ''}</span>${K.ic('chev', 'sm')}</button>
-      <div class="sheet-foot"><p class="tiny muted" style="margin:0;text-align:center">Upfront price · you pay what you see · <button class="link-btn tiny" id="whyPrice">How it’s priced</button></p><p class="error" id="err" style="margin:0 0 6px;min-height:0"></p>
+      </div>
+      <p class="tiny muted" style="margin:0;text-align:center">Upfront price · you pay what you see · <button class="link-btn tiny" id="whyPrice">How it’s priced</button></p>
+      <div class="sheet-foot"><button class="payrow pay-pick" id="payRow">${P.logo}<span class="grow">${['mtn', 'airtel'].includes(p) ? K.momoName(p) : P.name}${p === 'wallet' ? ` · ${K.ugx(S.user.walletBalance)}` : ''}${['mtn', 'airtel'].includes(p) ? `<span class="tiny muted" style="display:block;font-weight:500">${K.esc(K.prettyPhone(myMomo()))}, pay before the ride</span>` : ''}</span>${K.ic('chev', 'sm')}</button><p class="error" id="err" style="margin:0;min-height:0"></p>
       <button class="btn btn-primary btn-block btn-lg" id="request">${S.when ? 'Schedule' : 'Request'} ${K.esc(svcName(sel.id))} · ${K.ugx(payOf(sel))}</button></div>`;
     sheet.querySelectorAll('[data-s]').forEach((b) => b.onclick = () => {
       if (b.dataset.s === S.service) return;
@@ -1603,40 +1605,34 @@
     if (driverMarker) { map.removeLayer(driverMarker); driverMarker = null; }
     const needsPay = t.paymentStatus === 'pending' && ['momo', 'card'].includes(t.paymentMethod);
     const claimed = needsPay && t.cashState === 'claimed', P = claimed ? PAY.cash : PAY[payOfTrip(t)];
-    const colors = ['#F2B544', '#073B42', '#0E6E73', '#12A150', '#FF8A00'];
-    const confetti = Array.from({ length: 26 }, (_, i) => `<i style="background:${colors[i % 5]};--x:${Math.round(Math.cos(i * 0.9) * (90 + (i % 4) * 30))}px;--y:${Math.round(Math.sin(i * 0.9) * 60 - 20)}px;--r:${i * 47}deg;animation-delay:${(i % 6) * 0.03}s"></i>`).join('');
     sheet.innerHTML = `
       <div class="grabber"></div>
       <div class="done-wrap">
-        ${needsPay ? `<div class="check-big due">${K.ic('receipt')}</div>` : `<div class="confetti">${confetti}</div><div class="check-big">${K.ic('check')}</div>`}
+        ${needsPay ? `<div class="check-big due">${K.ic('receipt')}</div>` : `<div class="check-big">${K.ic('check')}</div>`}
         <h2>${t.school ? `${K.esc((t.passenger || {}).name || 'Your child')} ${t.school.leg === 'morning' ? 'is at school' : 'is home'}` : t.service === 'parcel' ? 'Parcel delivered' : t.service === 'errand' ? 'Your items are here' : 'You’ve arrived'}</h2>
-        <p class="small muted">${t.service === 'parcel' ? 'Your package has been handed over' : t.service === 'errand' ? `${K.ugx(t.goodsTotal || 0)} of items, plus the delivery` : 'Thanks for riding with Flytte'}</p>
-        <div class="fare-card">
-          <span class="small muted">${t.paymentMethod === 'cash' ? (t.cashState === 'confirmed' ? 'Paid in cash' : 'Pay in cash') : needsPay ? 'Amount due' : 'Total paid'}</span>
+        ${t.service === 'errand' ? `<p class="small muted">${K.ugx(t.goodsTotal || 0)} of items, plus the delivery</p>` : ''}
+        <div class="done-pay">
+          <span class="muted">${t.paymentMethod === 'cash' ? (t.cashState === 'confirmed' ? 'Paid in cash' : 'Pay in cash') : needsPay ? 'Amount due' : 'Total paid'}</span>
           <div class="amt">${K.ugx(t.payable)}</div>
-          ${t.discount ? `<span class="deal" style="display:block;margin-top:2px">${K.ic('tag', 'sm')} You saved ${K.ugx(t.discount)}${t.promoLabel ? ' · ' + K.esc(t.promoLabel) : ''}</span>` : ''}
-          <span class="row" style="justify-content:center;gap:8px;margin-top:6px">${P.logo}<span class="small bold">${P.name}</span></span>
-          ${t.pointsEarned ? `<span class="points-pill">★ +${t.pointsEarned} Flytte Rewards point${t.pointsEarned > 1 ? 's' : ''}</span>` : ''}
+          <span class="done-how">${P === PAY.cash ? '' : `${P.logo}<span>${P.name}</span>`}${t.discount ? `<span class="deal">You saved ${K.ugx(t.discount)}</span>` : ''}</span>
         </div>
-        ${!t.riderRated ? `
-          <h3 style="margin-top:6px">Rate your ${who(t)}</h3>
-          <div class="row" style="justify-content:center;gap:8px">${photo(d, 'photo')}<span style="text-align:left"><b>${K.esc(d.name || '')}</b><br><span class="small muted">${K.esc(d.plate || '')}</span></span></div>
-          <div class="stars" role="radiogroup" aria-label="Rate your ${who(t)}">${[1, 2, 3, 4, 5].map((n) => `<button data-n="${n}" role="radio" aria-checked="${n === S.rating}" aria-label="${n} star${n > 1 ? 's' : ''}" class="${n <= S.rating ? 'on' : ''}">${K.starSvg}</button>`).join('')}</div>` : ''}
-        ${tipHtml(t)}
+        ${t.riderRated ? '' : `<div class="t-card rate-card"><div class="driver-card">${photo(d, 'photo')}<span class="grow"><b>Rate your ${who(t)}</b><span class="small muted">${K.esc([d.name, d.plate].filter(Boolean).join(' · '))}</span></span></div>
+          <div class="stars" role="radiogroup" aria-label="Rate your ${who(t)}">${[1, 2, 3, 4, 5].map((n) => `<button data-n="${n}" role="radio" aria-checked="${n === S.rating}" aria-label="${n} star${n > 1 ? 's' : ''}" class="${n <= S.rating ? 'on' : ''}">${K.starSvg}</button>`).join('')}</div>
+          <div id="tipHost"${S.rating || t.tip ? '' : ' hidden'}>${tipHtml(t)}</div></div>`}
+        ${t.riderRated ? tipHtml(t) : ''}
         <button class="btn btn-link btn-block" id="details" style="min-height:36px">View details</button>
         <button class="link-report" data-report style="margin:0 auto">Driver or vehicle didn’t match?</button>
       </div>
       ${needsPay && !claimed ? splitRow(t) : ''}
       <div class="sheet-foot">
         ${needsPay ? payPanel(t, P) : ''}
-        ${!t.riderRated ? `<button class="btn ${needsPay ? '' : 'btn-primary'} btn-block btn-lg${needsPay && !claimed && !S.rating ? ' hidden' : ''}" id="rate">${S.rating || (needsPay && !claimed) ? `Rate ${who(t)}` : 'Done'}</button>
-          ${needsPay ? '' : `<p class="small muted" id="rateHint" style="text-align:center;margin:6px 0 0">${S.rating ? '' : 'Rating is optional'}</p>`}` : (!needsPay || claimed ? `<button class="btn ${claimed ? '' : 'btn-primary '}btn-block btn-lg" id="done">Done</button>` : '')}
+        ${!t.riderRated ? `<button class="btn ${needsPay ? '' : 'btn-primary'} btn-block btn-lg${needsPay && !claimed && !S.rating ? ' hidden' : ''}" id="rate">${S.rating || (needsPay && !claimed) ? `Rate ${who(t)}` : 'Done'}</button>` : (!needsPay || claimed ? `<button class="btn ${claimed ? '' : 'btn-primary '}btn-block btn-lg" id="done">Done</button>` : '')}
       </div>`;
     sheet.querySelectorAll('[data-n]').forEach((b) => b.onclick = () => {
       S.rating = +b.dataset.n;
       sheet.querySelectorAll('[data-n]').forEach((x) => { x.classList.toggle('on', +x.dataset.n <= S.rating); x.setAttribute('aria-checked', String(+x.dataset.n === S.rating)); });
       const rb = K.$('#rate'); rb.disabled = false; rb.classList.remove('hidden'); rb.textContent = `Rate ${who(t)}`;
-      const h = K.$('#rateHint'); if (h) h.textContent = '';
+      const tip = K.$('#tipHost'); tip.hidden = false; tip.scrollIntoView({ block: 'center', behavior: K.reduced() ? 'auto' : 'smooth' });   // the tip is asked for once there’s a rating
     });
     bindPay(t, needsPay);
     const rate = K.$('#rate');
@@ -1681,6 +1677,7 @@
       ${t.backToWallet ? `<div class="kv"><span>Back to your wallet</span><b>${K.ugx(t.backToWallet)}</b></div>` : ''}
       ${off ? '' : `<div class="kv"><span>Fare</span><b>${K.ugx(t.fare)}</b></div>`}
       ${t.discount && !off ? `<div class="kv"><span>${K.esc(t.promoLabel || 'Discount')}</span><b class="pos">−${K.ugx(t.discount)}</b></div>` : ''}
+      ${t.pointsEarned ? `<div class="kv"><span>Flytte Rewards</span><b>+${t.pointsEarned}</b></div>` : ''}
       ${t.tip ? `<div class="kv"><span>Tip (${t.tipMethod === 'wallet' ? 'wallet' : 'cash'})</span><b>${K.ugx(t.tip)}</b></div>` : ''}
       ${off && !fee ? '' : `<div class="big-total"><span class="bold">${off ? (t.noShowFee ? 'No-show fee' : 'Cancellation fee') : t.status === 'completed' && t.paymentStatus === 'paid' ? 'You paid' : 'Total'}</span><b>${K.ugx(off ? fee : t.payable + (t.tip || 0))}</b></div>`}
       <div class="trip-acts">
