@@ -27,6 +27,39 @@
    "sizes": "512x512",
    "type": "image/png",
    "purpose": "maskable"
+  },
+  {
+   "src": "/icons/flytte-mono-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "monochrome"
   }
+ ],
+ "screenshots": [
+  {
+   "src": "/img/install/driver-offer.webp",
+   "sizes": "720x1480",
+   "type": "image/webp",
+   "form_factor": "narrow",
+   "label": "See what you earn before you accept"
+  },
+  {
+   "src": "/img/install/driver-trip.webp",
+   "sizes": "720x1480",
+   "type": "image/webp",
+   "form_factor": "narrow",
+   "label": "Clear directions to every pickup"
+  },
+  {
+   "src": "/img/install/driver-earn.webp",
+   "sizes": "720x1480",
+   "type": "image/webp",
+   "form_factor": "narrow",
+   "label": "What you earned, after every trip"
+  }
+ ],
+ "categories": [
+  "travel",
+  "navigation"
  ]
 }

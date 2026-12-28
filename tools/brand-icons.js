@@ -21,6 +21,9 @@ const ICONS = [
   ['public/icons/flytte-driver-apple-touch-icon.png', tile(180, TEAL, GOLD, 0.7)],
   // staff console: ink tile, gold F
   ['public/icons/flytte-admin-apple-touch-icon.png', tile(180, INK, GOLD, 0.7)],
+  // Android: one-colour F for the notification bar and for themed home screens (transparent behind)
+  ['public/icons/flytte-badge-96.png', tile(96, null, '#FFFFFF', 0.86)],
+  ['public/icons/flytte-mono-512.png', tile(512, null, '#FFFFFF', 0.56)],
   // pages with no icon of their own: iPhones look for this name
   ['public/apple-touch-icon.png', tile(180, GOLD, TEAL, 0.7)],
 ];
@@ -42,7 +45,7 @@ svg { width: .746em; height: 1.41em; margin-right: .3em; transform: translateY(.
   for (const [file, svg] of ICONS) {
     const size = +svg.match(/width="(\d+)"/)[1];
     await page.setContent(`<html><body style="margin:0">${svg}</body></html>`);
-    await page.screenshot({ path: path.join(ROOT, file), clip: { x: 0, y: 0, width: size, height: size } });
+    await page.screenshot({ path: path.join(ROOT, file), clip: { x: 0, y: 0, width: size, height: size }, omitBackground: true });
     console.log('wrote', file);
   }
   fs.writeFileSync(path.join(ROOT, 'public/icon.svg'), tile(100, GOLD, TEAL, 0.7).replace(/ width="100" height="100"/, '') + '\n');
