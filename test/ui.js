@@ -31,7 +31,7 @@ const api = async (path, body, token) => {
   }, JSON.stringify(user));
   await p.goto(BASE + '/rider');
   await p.waitForSelector('.loc-card', { timeout: 15000 });
-  ok(/couldn’t find your location/i.test(await p.textContent('.loc-card')), 'location denied: home explains it instead of guessing');
+  ok(/Location is off/.test(await p.textContent('.loc-card')) && !(await p.$('#toast')), 'location denied: home explains it once, instead of guessing');
   ok(await p.evaluate(() => !document.querySelector('.pick-set')), 'no pickup is set automatically');
 
   // "Set pickup" → "Set pickup on map" → Back: nothing unconfirmed sticks

@@ -26,7 +26,7 @@
     const LIVE = ['scheduled', 'requested', 'accepted', 'arrived', 'in_progress'];
     const fact = (title, value, sub) => (value == null || value === '' ? '' : row({ title, value, sub }));
     const link = (title, act, red) => row({ title, act, cls: red ? 'red' : 'link', go: false });
-    const toastErr = (e) => { if (e.code !== 'CANCELLED') K.toast(e.message, 6000); };
+    const toastErr = (e) => { if (e.code !== 'CANCELLED') K.oops(e.message, 6000); };
     // Buttons in a sheet: data-do="name" runs fns[name].
     const bind = (el, fns) => el.querySelectorAll('[data-do]').forEach((b) => { if (fns[b.dataset.do]) press(b, () => fns[b.dataset.do](b)); });
     const kept = {};   // the search and filter of the page you're on, so an action doesn't lose your place

@@ -181,7 +181,7 @@
     try { return await K.api(`/admin/drivers/${id}/status`, body); }
     catch (e) {
       if (e.code === 'SAME_PLATE' && await extra.sure('Same number plate', `${K.esc(e.message)} Approve only if they share this vehicle.`, 'Approve', false)) return decide(id, { ...body, samePlateOk: true });
-      if (e.code !== 'SAME_PLATE') K.toast(e.message, 6000);
+      if (e.code !== 'SAME_PLATE') K.oops(e.message, 6000);
       return null;
     }
   }
@@ -288,11 +288,11 @@
       m.dress();
       K.$('#wd', m.el).onchange = async (e) => {
         try { await K.api(`/admin/drivers/${id}/woman`, { woman: e.target.checked }); K.toast(e.target.checked ? 'Marked as a woman driver' : 'No longer marked as a woman driver'); }
-        catch (err) { e.target.checked = !e.target.checked; K.toast(err.message); }
+        catch (err) { e.target.checked = !e.target.checked; K.oops(err.message); }
       };
       K.$('#sd', m.el).onchange = async (e) => {
         try { await K.api(`/admin/drivers/${id}/school`, { school: e.target.checked }); K.toast(e.target.checked ? 'Vetted for school runs' : 'No longer on school runs'); }
-        catch (err) { e.target.checked = !e.target.checked; K.toast(err.message); }
+        catch (err) { e.target.checked = !e.target.checked; K.oops(err.message); }
       };
       m.el.querySelectorAll('[data-st]').forEach((b) => b.onclick = async () => {
         if (b.dataset.st === 'rejected') { why.hidden = false; K.$('#acts', m.el).classList.add('hidden'); why.rn.focus(); return; }
@@ -368,7 +368,7 @@
       const why = (x) => x.reasons.map((r) => ({ demand: 'Few drivers free', rain: 'Rain' }[r] || r)).join(', ') || 'Normal fares', set = c.rainSet == null ? '' : c.rainSet > 0 ? '4' : '0';
       box.innerHTML = extra.group('Central Kampala now', extra.row({ title: 'Boda and parcel', sub: why(c.boda), value: `×${c.boda.mult}` }) + extra.row({ title: 'Cars', sub: why(c.car), value: `×${c.car.mult}` }) + extra.row({ title: 'Rain', value: c.raining ? `${c.rainMm} mm an hour` : 'Dry' })
         + `<div class="ar"><div class="seg" role="radiogroup" aria-label="Rain">${[['', 'Live weather'], ['4', 'Raining'], ['0', 'Dry']].map(([v, t]) => `<button type="button" role="radio" data-rain="${v}" aria-checked="${v === set}">${t}</button>`).join('')}</div></div>`, 'Choose Raining or Dry only when the live weather is wrong.');
-      box.querySelectorAll('[data-rain]').forEach((b) => { b.disabled = !can('settings'); b.onclick = async () => { try { await K.api('/admin/pricing/rain', { mm: b.dataset.rain === '' ? null : +b.dataset.rain }); await live(); } catch (e) { if (e.code !== 'CANCELLED') K.toast(e.message); } }; });
+      box.querySelectorAll('[data-rain]').forEach((b) => { b.disabled = !can('settings'); b.onclick = async () => { try { await K.api('/admin/pricing/rain', { mm: b.dataset.rain === '' ? null : +b.dataset.rain }); await live(); } catch (e) { if (e.code !== 'CANCELLED') K.oops(e.message); } }; });
     };
     live();
     extra.press(K.$('#save'), async () => {

@@ -40,7 +40,7 @@
       if (!silent) K.toast('Ride alerts are on. Requests will ring even when your phone is locked.', 5000);
       return true;
     } catch (e) {
-      if (!silent) K.toast(e.message, 6000);
+      if (!silent) K.oops(e.message, 6000);
       return false;
     } finally { pushBusy = false; }
   }
@@ -56,7 +56,7 @@
       if (S.ov) S.ov.push = false;
       K.toast('Ride alerts are off. Keep the app open to get requests.', 4500);
       return true;
-    } catch (e) { K.toast(e.message); return false; }
+    } catch (e) { K.oops(e.message); return false; }
     finally { pushBusy = false; }
   }
   // Keeps the server in step with this phone, without ever undoing the driver's choice.
@@ -114,7 +114,7 @@
       pay: payDebt,
       docs: openDocs,
       home: chooseHome,
-      homeoff: async () => { try { await K.api('/driver/home', { on: false }); S.ov.home = null; K.toast('Heading home is off.'); vHome(); } catch (e) { K.toast(e.message); } },
+      homeoff: async () => { try { await K.api('/driver/home', { on: false }); S.ov.home = null; K.toast('Heading home is off.'); vHome(); } catch (e) { K.oops(e.message); } },
     })[b.dataset.t]());
   }
 
@@ -155,7 +155,7 @@
       S.ov.home = r.home; S.ov.homeUsesLeft = r.usesLeft;
       K.toast(`Heading home to ${String(r.home.address).split(',')[0]}. You’ll only get trips going your way.`, 4500);
       vHome();
-    } catch (e) { K.toast(e.message, 5000); }
+    } catch (e) { K.oops(e.message, 5000); }
   }
 
   async function start() {
@@ -204,7 +204,7 @@
     sock = K.socket(K.token());
     sock.on('connect', async () => {
       if (S.loc) sock.emit('driver:location', S.loc);   // position first: the server needs it to go online
-      if (S.online) sock.emit('driver:online', true, (r) => { if (r && !r.ok) { S.online = false; K.toast(r.error); render(); } });
+      if (S.online) sock.emit('driver:online', true, (r) => { if (r && !r.ok) { S.online = false; K.oops(r.error); render(); } });
       catchUp();
     });
     sock.on('trip:offer', onOffer);
@@ -321,11 +321,9 @@
   function locHtml() {
     if (S.loc) return S.manual ? '<p class="tiny faint" style="text-align:center;margin:0 0 8px">Using the position you set on the map. Tap the map to move it.</p>' : '';
     if (!S.gpsState || S.gpsState === 'finding') return '<p class="loc-finding" role="status"><span class="spin" aria-hidden="true"></span>Finding your location…</p>';
-    const why = { denied: 'Location access is off for Flytte Driver. Allow location in your browser or phone settings, or tap the map to set where you are.',
-      unsupported: 'This browser can’t share your location. Tap the map to set where you are.',
-      unavailable: 'Your phone couldn’t find your position. Try again outside, or tap the map to set where you are.' }[S.gpsState];
+    const off = S.gpsState === 'denied';
     return `<div class="loc-card" role="alert"><span class="ic" aria-hidden="true">${K.ic('locate')}</span>
-      <span class="grow"><b>Location needed to go online</b><span>${why}</span></span>
+      <span class="grow"><b>${off ? 'Location is off' : 'We couldn’t find your location'}</b><span>${off ? 'Turn it on in Settings to go online, or tap the map to set where you are.' : 'Tap the map to set where you are.'}</span></span>
       ${S.gpsState !== 'unsupported' ? '<span class="loc-actions"><button class="btn btn-sm" id="retryGps">Try again</button></span>' : ''}</div>`;
   }
   function setLoc(lat, lng, heading) {
@@ -346,7 +344,7 @@
     if (!on) { S.online = false; sock.emit('driver:online', false, () => {}); releaseWake(); render(); return; }
     if (!S.loc) { K.toast(S.gpsState === 'finding' ? 'Still finding your location…' : 'Set your position first: turn on location or tap the map.', 4000); return; }
     sock.emit('driver:online', true, (res) => {
-      if (!res.ok) { K.toast(res.error); return; }
+      if (!res.ok) { K.oops(res.error); return; }
       S.online = true; keepAwake(); render(); loadOverview();
     });
   }
@@ -511,7 +509,7 @@
     if (accept) K.haptic('MEDIUM');
     sock.emit('trip:respond', { tripId: id, accept }, (res) => {
       S.offer = null;
-      if (!res.ok) { K.toast(res.error); clearTarget(); render(); return; }
+      if (!res.ok) { K.oops(res.error); clearTarget(); render(); return; }
       if (!accept) { clearTarget(); render(); }
     });
   }
@@ -754,14 +752,14 @@
   async function step(action, body) {
     K.$('#err').textContent = '';
     try { await K.api(`/trips/${S.trip.id}/${action}`, body || {}); }
-    catch (e) { const er = K.$('#err'); if (er) er.textContent = e.message; else K.toast(e.message); const s = K.$('#action'); if (s && s.reset) s.reset(); }
+    catch (e) { const er = K.$('#err'); if (er) er.textContent = e.message; else K.oops(e.message); const s = K.$('#action'); if (s && s.reset) s.reset(); }
   }
 
   function cancelTrip() {
     const m = K.modal(`<h2>Cancel this trip?</h2><p class="muted">The ${customer(S.trip)} will be matched with someone else. Cancellations count towards your cancellation rate, shown on your profile.</p>
       <button class="btn btn-danger btn-block btn-lg" id="yes">Cancel trip</button><button class="btn btn-block" style="margin-top:8px" data-close>Keep trip</button>`, { ask: true });
     K.$('#yes', m.el).onclick = async () => {
-      try { await K.api(`/trips/${S.trip.id}/cancel`, {}); m.close(); S.trip = S.next || null; S.next = null; routedFor = null; clearTarget(); render(); } catch (e) { K.toast(e.message); }
+      try { await K.api(`/trips/${S.trip.id}/cancel`, {}); m.close(); S.trip = S.next || null; S.next = null; routedFor = null; clearTarget(); render(); } catch (e) { K.oops(e.message); }
     };
   }
 
@@ -955,7 +953,7 @@
     // The statement and the download always hold every trip, however many there are.
     for (const [a, go] of [['stmt', statement], ['csv', downloadCsv]]) K.$(`[data-a="${a}"]`, el).onclick = async (ev) => {
       const b = ev.currentTarget, n = S.period || 7; b.disabled = true;
-      try { go(await K.api(`/driver/trips?days=${n}&all=1`)); } catch (x) { K.toast(x.message); }
+      try { go(await K.api(`/driver/trips?days=${n}&all=1`)); } catch (x) { K.oops(x.message); }
       b.disabled = false;
     };
     drawPeriod(el);
@@ -1091,7 +1089,7 @@
     if (mb) mb.onclick = async () => {
       mb.disabled = true; mb.textContent = 'Loading…';
       try { if (d.more && shown + 20 > items.length) { d = await K.api(`/driver/trips?days=${days}&all=1`); S.money[days] = d; } }
-      catch (x) { K.toast(x.message); mb.disabled = false; mb.textContent = 'Show more trips'; return; }
+      catch (x) { K.oops(x.message); mb.disabled = false; mb.textContent = 'Show more trips'; return; }
       if (!host.isConnected || (S.period || 7) !== days) return;
       drawTrips(host, d, days, shown + 20);
       const next = host.querySelector(`[data-t="${shown}"]`); if (next) next.focus({ preventScroll: true });
@@ -1270,7 +1268,7 @@
       if (r.pending) K.toast('Photo sent for review. Riders see your current photo until it’s approved.', 5000);
       else { S.hasPhoto = true; S.photoData = img; topbar(); K.toast('Photo saved'); }
       await loadChanges(); after && after();
-    } catch (e) { K.toast(e.message, 5000); }
+    } catch (e) { K.oops(e.message, 5000); }
   }
   function changeNote(kind) {
     const c = S.changes && S.changes[kind];
@@ -1412,7 +1410,7 @@
         : `<div class="empty"><div class="illu">${K.ART[S.driver.vehicleType === 'car' ? 'car' : 'boda']}</div><h3>No trips yet</h3><p class="small">Go online and your trips will show here.</p></div>`;
       body.querySelectorAll('[data-i]').forEach((b) => b.onclick = () => tripHelp(list[+b.dataset.i]));
       const old = K.$('#older', body);
-      if (old) old.onclick = async () => { const n = list.length, free = K.busy(old, 'Loading…'); try { await load(); K.$(`[data-i="${n}"]`, body)?.focus({ preventScroll: true }); } catch (e) { K.toast(e.message); free(); } };
+      if (old) old.onclick = async () => { const n = list.length, free = K.busy(old, 'Loading…'); try { await load(); K.$(`[data-i="${n}"]`, body)?.focus({ preventScroll: true }); } catch (e) { K.oops(e.message); free(); } };
     };
     const load = async () => {
       const page = await K.api('/trips/history' + (list.length ? `?before=${Math.min(...list.map((t) => t.id))}` : ''));
@@ -1425,7 +1423,7 @@
   // Help with a past trip: items left behind, unpaid trips, behaviour and safety.
   async function tripHelp(t) {
     let kinds = {}, issues = [];
-    try { const r = await K.api(`/trips/${t.id}/help`); kinds = r.kinds; issues = r.issues || []; } catch (e) { K.toast(e.message); return; }
+    try { const r = await K.api(`/trips/${t.id}/help`); kinds = r.kinds; issues = r.issues || []; } catch (e) { K.oops(e.message); return; }
     const list = issues.length ? `<h3 class="set-h" style="margin-top:16px">Your reports</h3>${issues.map((i) => `<div class="issue ${i.status}"><div class="row" style="justify-content:space-between;gap:8px"><b>${K.esc(i.label)}</b><span class="badge ${i.status === 'open' ? 'warn' : 'ok'}">${i.status === 'open' ? 'In review' : 'Resolved'}</span></div>
       <p class="small muted" style="margin:4px 0 0">${K.esc(i.details || '')}</p>${i.reply ? `<div class="issue-reply"><small>Flytte support</small>${K.esc(i.reply)}</div>` : ''}</div>`).join('')}` : '';
     const mm = K.modal(`<div class="help-sheet"><h2 data-done>Trip help</h2>

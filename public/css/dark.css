@@ -20,7 +20,6 @@ html.theme-dark .when-pill { background: #1C1C1E; }
 html.theme-dark .q-chip { background: #1C1C1E; }
 html.theme-dark .dock-edge { background: linear-gradient(180deg, transparent 0%, color-mix(in srgb, var(--edge, #0A1416) 70%, transparent) 45%, var(--edge, #0A1416) 100%); }
 html.theme-dark .tabbar button { color: #AEAEB2; }
-html.theme-dark .loc-card .ic { background: #1C1C1E; color: #FFB340; }
 html.theme-dark .pick-set { background: #1C1C1E; }
 html.theme-dark .tabbar button[aria-current="page"] svg { color: #F2B544; }
 html.theme-dark .page.grouped .menu-item:active { background: #3A3A3C; }
@@ -31,7 +30,6 @@ html.theme-dark .modal { background: rgba(28,28,30,.93); }
 html.theme-dark .sheet-foot::before { background: linear-gradient(180deg, rgba(253,252,251,0) 0, #1C1C1E 8px); }
 html.theme-dark .tool-card .ic { background: #1C1C1E; }
 html.theme-dark .tool-card.warn .ic { color: #FFB340; }
-html.theme-dark .tool-card.bad { background: #3B1513; }
 html.theme-dark .bonus-bar { background: rgba(28,28,30,.16); }
 html.theme-dark .route-sketch { background: #2C2C2E; }
 html.theme-dark .sum-grid > div { background: var(--ios-cell, #1C1C1E); }
@@ -72,3 +70,4 @@ html.theme-dark input.good:not(.pin-input) { background-image: url("data:image/s
 html.theme-dark .pw-field input.good { background-image: none !important; }
 html.theme-dark .pay-result.ok { background: #173A27; color: #7FD6A2; }
 html.theme-dark .pay-result.no { background: #46201D; color: #FF9A90; }
+html.theme-dark .loc-card .ic { color: #0A2A2F; }
